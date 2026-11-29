@@ -127,3 +127,7 @@ trivo-sync-elite-main/
 ## 12. Уведомления всего рабочего пространства (2026-11-30)
 
 - Index владеет единственной подпиской incoming-notifications на committed P2P events текущей identity. ChatRoom больше не создаёт отдельные системные уведомления. Monitor проверяет актуальную privacy policy и доступность parent перед показом, прекращает pending работу при teardown. P2P listener проверяет canonical deleted marker вместе с parent в одной read transaction. Native permission и hide-content сохраняются; это WebView-bound уведомления, не автономный native background механизм.
+
+## 13. Защищённые готовые вложения Android (2026-11-30)
+
+- putBlob/putReceivedBlob → Keystore-backed AES-GCM binary container, отдельные 1 MiB chunks, 12-byte nonce + 16-byte tag, AAD immutable metadata/generation/index → commit с повторной privacy проверкой. Чтение через getBlob аутентифицирует и повторно проверяет поколение; Tor reader ограничивает расшифровку одним 1 MiB cached chunk плюс текущий диапазон. Cache accounting учитывает ciphertext bytes; portable export декодирует после privacy filter. Имена, MIME, размер и индексы остаются видимыми. Legacy и backup-restored blobs пока не мигрированы, полный preview формирует Blob целиком. Полное шифрование messages/lifecycle ещё не включено.
