@@ -27,3 +27,13 @@ describe("Android Keystore inventory recognizes all protected contacts", () => {
     }
   });
 });
+
+import { isProtectedBlobRow, PROTECTED_BLOB_MIME } from "../protected-blob-format";
+describe("completed attachment inventory", () => {
+  it("blocks key reset on even a damaged encrypted attachment", () => {
+    expect(isProtectedBlobRow({ encrypted: 0 })).toBe(true);
+    expect(isProtectedBlobRow({ storageId: null })).toBe(true);
+    expect(isProtectedBlobRow({ data: new Blob([], { type: PROTECTED_BLOB_MIME }) })).toBe(true);
+    expect(isProtectedBlobRow({ data: new Blob(["legacy"]) })).toBe(false);
+  });
+});

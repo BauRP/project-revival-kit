@@ -5,6 +5,8 @@
  * records are preserved because their provenance cannot be proven. Received
  * media gets an hour of grace before optional cleanup.
  */
+import { validStoredBlobShape } from "./protected-blob-format";
+
 export const MEDIA_ORPHAN_GRACE_MS = 60 * 60 * 1000;
 
 export function canEvictUnreferencedMedia(
@@ -28,25 +30,22 @@ export function canEvictUnreferencedMedia(
  * if its signed metadata still matches the original.
  */
 export function isMatchingReceivedCache(
-  existing: { origin?: string; name: string; mimeType: string; size: number; data?: Blob },
+  existing: { origin?: string; name: string; mimeType: string; size: number; data?: Blob; encrypted?: unknown; storageId?: unknown },
   incoming: { name: string; mimeType: string; size: number },
 ): boolean {
   return existing.origin === "received" &&
     existing.name === incoming.name &&
     existing.mimeType === incoming.mimeType &&
     existing.size === incoming.size &&
-    existing.data instanceof Blob &&
-    existing.data.size === existing.size;
+    validStoredBlobShape(existing);
 }
 
 /** Count committed binary bytes, not sender-controlled metadata. Do not use
  * a corrupt size field to evade the local cache budget or delete unrelated
  * user media based on a false "free space" calculation.
  */
-export function verifiedBlobSize(row: { size: number; data: Blob }): number {
-  if (!(row.data instanceof Blob) ||
-      !Number.isSafeInteger(row.size) || row.size < 0 ||
-      row.size !== row.data.size)
+export function verifiedBlobSize(row: { size: number; data: Blob; encrypted?: unknown; storageId?: unknown }): number {
+  if (!validStoredBlobShape(row))
     throw new Error("Stored media size does not match committed attachment");
   return row.data.size;
 }
@@ -57,7 +56,7 @@ export function verifiedBlobSize(row: { size: number; data: Blob }): number {
  * healthy cached attachment. This is a repair, not a generic overwrite.
  */
 export function canRepairReceivedCache(
-  existing: { origin?: string; name: string; mimeType: string; size: number; data?: Blob },
+  existing: { origin?: string; name: string; mimeType: string; size: number; data?: Blob; encrypted?: unknown; storageId?: unknown },
   incoming: { name: string; mimeType: string; size: number },
   binary: Blob,
 ): boolean {
@@ -67,17 +66,15 @@ export function canRepairReceivedCache(
     Number.isSafeInteger(existing.size) && existing.size >= 0 &&
     existing.size === incoming.size &&
     binary instanceof Blob && binary.size === incoming.size &&
-    (!(existing.data instanceof Blob) || existing.data.size !== existing.size);
+    !validStoredBlobShape(existing);
 }
 
 /** Allow a damaged received cache to be refetched, but never confuse a
  * corrupt local upload with an absent file that may be silently replaced.
  */
 export function needsReceivedCacheRepair(
-  record: { origin?: string; size: number; data?: Blob },
+  record: { origin?: string; size: number; data?: Blob; encrypted?: unknown; storageId?: unknown },
 ): boolean {
   return record.origin === "received" &&
-    (!(record.data instanceof Blob) ||
-      !Number.isSafeInteger(record.size) || record.size < 0 ||
-      record.data.size !== record.size);
+    !validStoredBlobShape(record);
 }

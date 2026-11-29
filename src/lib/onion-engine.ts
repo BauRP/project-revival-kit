@@ -32,7 +32,8 @@ import {
 import {
   dxdb,
   getAllContacts,
-  getBlob,
+  getBlobTransferSize,
+  getBlobTransferSource,
   hasBlob,
   putReceivedBlob,
   setContactLastSeen,
@@ -844,14 +845,14 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
       // Authorize BEFORE fetching the Blob. A revoked peer must not force
       // repeated large reads of files they can no longer request.
       const parentId = await canPeerRequestBlob(from, fileId);
-      const available = parentId ? await getBlob(fileId) : undefined;
-      if (!parentId || !available) {
+      const availableSize = parentId ? await getBlobTransferSize(fileId) : undefined;
+      if (!parentId || availableSize === undefined) {
         await sendEphemeral(from, "blob_missing", { fileId });
         return;
       }
       const window = hasWindow
         ? boundedMediaTransferWindow(inner.body.windowStart, inner.body.windowCount,
-          Math.max(1, Math.ceil(available.data.size / BLOB_CHUNK_BYTES)))
+          Math.max(1, Math.ceil(availableSize / BLOB_CHUNK_BYTES)))
         : null;
       if (hasWindow && !window) return;
       {
@@ -1255,11 +1256,12 @@ async function sendBlob(
   peer: string, fileId: string, include: (index: number) => boolean,
   authorizedParentId: string,
 ) {
-  const rec = await getBlob(fileId);
+  const rec = await getBlobTransferSource(fileId);
   if (!rec) return;
   // Stream each slice separately. Never materialize a 1 GB attachment in RAM.
-  const totalChunks = Math.max(1, Math.ceil(rec.data.size / BLOB_CHUNK_BYTES));
+  const totalChunks = Math.max(1, Math.ceil(rec.size / BLOB_CHUNK_BYTES));
   let parentId = authorizedParentId;
+  try {
   for (let index = 0; index < totalChunks; index++) {
     if (!include(index)) continue;
     // A chat deletion or one-time revocation must stop an already-running
@@ -1271,9 +1273,10 @@ async function sendBlob(
       if (!replacement) return;
       parentId = replacement;
     }
-    const slice = new Uint8Array(await rec.data.slice(
-      index * BLOB_CHUNK_BYTES, (index + 1) * BLOB_CHUNK_BYTES,
-    ).arrayBuffer());
+    const slice = await rec.read(
+      index * BLOB_CHUNK_BYTES, Math.min(rec.size, (index + 1) * BLOB_CHUNK_BYTES),
+    );
+    if (!slice) return;
     // Blob.slice().arrayBuffer() is asynchronous: revoke access again if
     // this message was erased while its chunk was being read from disk.
     if (!(await mayContinueBlobSend(peer, fileId, parentId))) return;
@@ -1288,6 +1291,7 @@ async function sendBlob(
     });
     if (!ok) return;
   }
+  } finally { rec.close(); }
 }
 
 async function acceptBlobChunk(from: string, body: Record<string, unknown>): Promise<void> {

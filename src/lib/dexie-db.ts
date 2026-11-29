@@ -21,6 +21,7 @@ import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
 import { platform } from "./platform";
+import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader } from "./protected-blob-format";
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
 import { isValidOnion } from "./onion-id";
@@ -88,6 +89,9 @@ export interface BlobRecord {
    * old pre-origin-tag records may be the user's sole surviving copy.
    */
   origin?: "local" | "received";
+  /** Android authenticated binary envelope; absent on legacy and web rows. */
+  encrypted?: 1;
+  storageId?: string;
 }
 
 export interface LifecycleRecord {
@@ -330,26 +334,30 @@ export async function getContactLastSeen(onion: string): Promise<number | null> 
 
 // ─── Blob store ───────────────────────────────────────────────
 
+async function prepareCompletedBlob(row: BlobRecord): Promise<BlobRecord> {
+  const key = await dexieContactKey();
+  return key ? sealCompletedBlob(key, row) : row;
+}
+async function revealCompletedBlob(row: BlobRecord): Promise<BlobRecord> {
+  return openCompletedBlob(isProtectedBlobRow(row) ? await dexieContactKey() : null, row);
+}
+
 export async function putBlob(
   fileId: string,
   data: Blob,
   name: string,
   mimeType: string,
 ): Promise<void> {
-  // Serialize with the one-time purge so an in-flight download cannot
-  // recreate revoked media after the viewer has consumed it.
+  const prepared = await prepareCompletedBlob({
+    fileId, mimeType: mimeType || data.type || "application/octet-stream",
+    name: name || `file-${fileId}`, size: data.size, data,
+    storedAt: Date.now(), origin: "local",
+  });
+  // Recheck revocation AFTER crypto, in the same transaction as the write.
   await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.blobs], async () => {
     if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
       throw new Error("One-time attachment already viewed");
-    await dxdb.blobs.put({
-      fileId,
-      mimeType: mimeType || data.type || "application/octet-stream",
-      name: name || `file-${fileId}`,
-      size: data.size,
-      data,
-      storedAt: Date.now(),
-      origin: "local",
-    });
+    await dxdb.blobs.put(prepared);
   });
   // Opportunistic cache enforcement (non-blocking, errors swallowed).
   void enforceMediaCacheLimit().catch(() => undefined);
@@ -365,6 +373,25 @@ export async function putReceivedBlob(
   fileId: string, data: Blob, name: string, mimeType: string,
   sender: string, recipient: string,
 ): Promise<boolean> {
+  const incomingMeta = {
+    name: name || `file-${fileId}`,
+    mimeType: mimeType || data.type || "application/octet-stream", size: data.size,
+  };
+  const prior = await dxdb.blobs.get(fileId);
+  // Do not treat a same-length encrypted frame as authenticated merely
+  // because it passed a structural check. Verify the duplicate outside tx.
+  const priorMatching = !!prior && isMatchingReceivedCache(prior, incomingMeta);
+  if (prior && priorMatching && isProtectedBlobRow(prior)) {
+    const reader = createCompletedBlobReader(await dexieContactKey(), prior);
+    try {
+      if (prior.size === 0) await reader.read(0, 0);
+      for (let start = 0; start < prior.size; start += 1024 * 1024)
+        await reader.read(start, Math.min(prior.size, start + 1024 * 1024));
+    } finally { reader.close(); }
+  }
+  const prepared = priorMatching ? undefined : await prepareCompletedBlob({
+    fileId, ...incomingMeta, data, storedAt: Date.now(), origin: "received",
+  });
   let repaired = false;
   const saved = await dxdb.transaction("rw",
     [dxdb.messages, dxdb.lifecycle, dxdb.blobs], async () => {
@@ -383,31 +410,25 @@ export async function putReceivedBlob(
       for (const parent of parents) {
         if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))))
           continue;
-        const incomingMeta = {
-          name: name || `file-${fileId}`,
-          mimeType: mimeType || data.type || "application/octet-stream",
-          size: data.size,
-        };
         const existing = await dxdb.blobs.get(fileId);
         if (existing) {
           // Signed peer media must never overwrite the user's local upload
           // (or an older unknown-origin blob). Duplicate received frames
           // may reuse only the same previously validated metadata.
-          if (isMatchingReceivedCache(existing, incomingMeta)) return true;
-          if (!canRepairReceivedCache(existing, incomingMeta, data)) return false;
+          if (isMatchingReceivedCache(existing, incomingMeta)) {
+            if (!isProtectedBlobRow(existing)) return true;
+            return !!prior && sameProtectedBlobGeneration(prior, existing);
+          }
+          if (!prepared || !canRepairReceivedCache(existing, incomingMeta, data)) return false;
           // Parent metadata and consumed/deleted tombstones were verified
           // inside this SAME transaction. Repair only the damaged received
           // binary, never a local upload, healthy file or unrelated identity.
-          await dxdb.blobs.put({
-            fileId, ...incomingMeta, data, storedAt: Date.now(), origin: "received",
-          });
+          await dxdb.blobs.put(prepared);
           repaired = true;
           return true;
         }
-        await dxdb.blobs.add({
-          fileId, ...incomingMeta, data, storedAt: Date.now(),
-          origin: "received",
-        });
+        if (!prepared) return false;
+        await dxdb.blobs.add(prepared);
         return true;
       }
       return false;
@@ -428,17 +449,54 @@ export async function putReceivedBlob(
   return saved;
 }
 
-export async function getBlob(fileId: string): Promise<BlobRecord | undefined> {
+async function readAvailableStoredBlob(fileId: string): Promise<BlobRecord | undefined> {
   // Read the revocation marker and file from one database snapshot. Older
   // cached attachments must not be served after a one-time view.
   return dxdb.transaction("r", [dxdb.lifecycle, dxdb.blobs], async () => {
     if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
       return undefined;
-    const stored = await dxdb.blobs.get(fileId);
-    if (stored && needsReceivedCacheRepair(stored)) return undefined;
-    if (stored) verifiedBlobSize(stored);
-    return stored;
+    const row = await dxdb.blobs.get(fileId);
+    if (row && needsReceivedCacheRepair(row)) return undefined;
+    if (row) verifiedBlobSize(row);
+    return row;
   });
+}
+
+export async function getBlob(fileId: string): Promise<BlobRecord | undefined> {
+  const stored = await readAvailableStoredBlob(fileId);
+  if (!stored || !isProtectedBlobRow(stored)) return stored;
+  const opened = await revealCompletedBlob(stored);
+  const current = await dxdb.transaction("r", [dxdb.lifecycle, dxdb.blobs], async () => {
+    if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return undefined;
+    return dxdb.blobs.get(fileId);
+  });
+  return sameProtectedBlobGeneration(stored, current) ? opened : undefined;
+}
+
+/** Metadata-only lookup for transfer negotiation; actual reads authenticate
+ * ciphertext and recheck the generation after any slow crypto operation.
+ */
+export async function getBlobTransferSize(fileId: string): Promise<number | undefined> {
+  return (await readAvailableStoredBlob(fileId))?.size;
+}
+export async function getBlobTransferSource(fileId: string) {
+  const stored = await readAvailableStoredBlob(fileId);
+  if (!stored) return undefined;
+  const protectedRow = isProtectedBlobRow(stored);
+  const reader = createCompletedBlobReader(protectedRow ? await dexieContactKey() : null, stored);
+  return {
+    name: stored.name, mimeType: stored.mimeType, size: stored.size,
+    async read(start: number, end: number): Promise<Uint8Array | undefined> {
+      const bytes = await reader.read(start, end);
+      const current = await readAvailableStoredBlob(fileId);
+      if (!current || (protectedRow && !sameProtectedBlobGeneration(stored, current))) {
+        bytes.fill(0);
+        return undefined;
+      }
+      return bytes;
+    },
+    close: reader.close,
+  };
 }
 
 export async function hasBlob(fileId: string): Promise<boolean> {
@@ -680,7 +738,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
   // creating the extra Base64/JSON copies in the backup envelope.
   assertExportSnapshotSafe({
     contacts, messages: safe.messages, outbox: safeOutbox, lifecycle: safe.lifecycle, blobs: safe.blobs,
-  });
+  }, true);
   // Avoid starting a separate multi-megabyte ArrayBuffer conversion for
   // every attachment at once. Sequential encoding limits peak native and
   // WebView memory while preserving the exact V3 portable archive format.
@@ -692,7 +750,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
       name: b.name,
       size: b.size,
       storedAt: b.storedAt,
-      dataB64: await encodePortableMedia(b.data),
+      dataB64: await encodePortableMedia((await revealCompletedBlob(b)).data),
     });
   }
   return {

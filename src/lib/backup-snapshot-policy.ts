@@ -7,6 +7,7 @@
 import { assertPortableBackupFits } from "./backup-budget";
 import { looksLikeProtectedHistoryRow } from "./protected-history-record";
 import { validBlobFileId } from "./blob-request-policy";
+import { isProtectedBlobRow, validStoredBlobShape } from "./protected-blob-format";
 
 export interface BackupSnapshotRows {
   contacts: readonly unknown[];
@@ -21,6 +22,8 @@ export interface BackupSnapshotRows {
     mimeType: string;
     storedAt: number;
     origin?: "local" | "received";
+    encrypted?: 1;
+    storageId?: string;
   }[];
 }
 
@@ -34,7 +37,7 @@ function measuredCodeUnits(item: unknown): number {
 }
 
 /** Fail before allocating duplicate Base64 copies for all private media. */
-export function assertExportSnapshotSafe(snapshot: BackupSnapshotRows): void {
+export function assertExportSnapshotSafe(snapshot: BackupSnapshotRows, willDecryptStoredBlobs = false): void {
   let mediaBytes = 0;
   let metadataCodeUnits = 0;
   const tables = [snapshot.contacts,snapshot.messages,snapshot.outbox,snapshot.lifecycle];
@@ -58,8 +61,9 @@ export function assertExportSnapshotSafe(snapshot: BackupSnapshotRows): void {
     }
   }
   for (const row of snapshot.blobs) {
-    if (!(row.data instanceof Blob) || !Number.isSafeInteger(row.size) ||
-        row.size < 0 || row.size !== row.data.size)
+    if (isProtectedBlobRow(row) && !willDecryptStoredBlobs)
+      throw new Error("Device-bound attachment requires portable decryption before backup");
+    if (!validStoredBlobShape(row))
       throw new Error("Backup attachment size differs from committed media");
     // Validate file metadata BEFORE copying the Blob to a Base64 archive.
     // A corrupt legacy record must not cause work on an unusable backup.
