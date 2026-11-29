@@ -164,3 +164,42 @@ describe("malformed inbound Tor attachment runtime types", () => {
     expect(inspectAttachmentHeader("photo.jpg", "image/jpeg", bytes).safe).toBe(true);
   });
 });
+
+describe("offline PDF and media container verification", () => {
+  const bytes = (s: string) => [...new TextEncoder().encode(s)];
+  it("checks PDF even when an Android provider omits MIME", () => {
+    expect(check("doc.pdf", "application/pdf", bytes("%PDF-1.7\n")).safe).toBe(true);
+    expect(check("doc.pdf", "application/octet-stream", bytes("%PDF-2.0\n")).safe).toBe(true);
+    expect(check("doc.pdf", "application/pdf", bytes("not a pdf")).safe).toBe(false);
+    expect(check("untitled", "application/pdf", bytes("not a pdf")).safe).toBe(false);
+  });
+  it("verifies WAV and FLAC without treating other RIFF containers as WAV", () => {
+    expect(check("voice.wav", "audio/wav", bytes("RIFF0000WAVE")).safe).toBe(true);
+    expect(check("voice.wav", "audio/wav", bytes("RIFF0000AVI ")).safe).toBe(false);
+    expect(check("music.flac", "audio/flac", bytes("fLaC")).safe).toBe(true);
+    expect(check("music.flac", "audio/flac", bytes("invalid")).safe).toBe(false);
+  });
+  it("supports voice messages in Ogg, M4A and WebM containers", () => {
+    const ogg = [...bytes("OggS"), ...new Array(23).fill(0)];
+    expect(check("voice.ogg", "audio/ogg; codecs=opus", ogg).safe).toBe(true);
+    expect(check("voice.m4a", "audio/mp4", [0,0,0,24,...bytes("ftypM4A ")]).safe).toBe(true);
+    expect(check("voice.webm", "audio/webm;codecs=opus", [0x1a,0x45,0xdf,0xa3]).safe).toBe(true);
+    expect(check("voice.ogg", "audio/ogg", bytes("OggS")).safe).toBe(false);
+  });
+  it("rejects incompatible explicit MIME and suffix families", () => {
+    expect(check("video.mp4", "audio/wav", bytes("RIFF0000WAVE")).safe).toBe(false);
+    expect(check("doc.pdf", "video/mp4", bytes("%PDF-1.7")).safe).toBe(false);
+    expect(check("video.mp4", "video/mp4", bytes("plain text")).safe).toBe(false);
+    expect(check("video.webm", "video/webm", bytes("plain text")).safe).toBe(false);
+  });
+  it("accepts tagged and untagged MPEG audio headers", () => {
+    expect(check("music.mp3", "audio/mpeg", [...bytes("ID3"), ...new Array(7).fill(0)]).safe).toBe(true);
+    expect(check("music.mp3", "audio/mpeg", [0xff,0xfb,0x90,0x64]).safe).toBe(true);
+    expect(check("music.mp3", "audio/mpeg", [0xff,0xff,0xff,0xff]).safe).toBe(false);
+  });
+  it("preserves generic attachments and checks downloaded files before preview", async () => {
+    expect(check("archive.bin", "application/octet-stream", [1,2,3]).safe).toBe(true);
+    expect((await inspectAttachmentBlob("video.mp4", "video/mp4", new Blob(["wrong format"]))).safe).toBe(false);
+    expect((await inspectAttachmentBlob("doc.pdf", "application/pdf", new Blob(["%PDF-1.7\n"]))).safe).toBe(true);
+  });
+});

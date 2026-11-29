@@ -2,6 +2,8 @@
 // Layer 1: EXIF/metadata stripping (pre-upload)
 // Layer 2: Post-download threat simulation
 
+import { matchesDeclaredAttachmentFormat } from "./attachment-format-policy";
+
 export interface ScanResult {
   safe: boolean;
   threatType?: "virus" | "spyware" | "malware";
@@ -236,8 +238,9 @@ export function inspectAttachmentHeader(
       mime === "image/heif" ? "image/heic" : mime;
     if (!detectedImage || normalMime !== detectedImage) return blocked();
   }
-  // A PDF declaring itself to be an image or vice versa is rejected above.
-  // Non-image types are still untrusted attachments, never "scanned clean".
+  // Verify known document/audio/video container signatures as well as images.
+  if (!matchesDeclaredAttachmentFormat(name, mime, header)) return blocked();
+  // A matching header is not a full parser or proof of absence of malware.
   return { safe: true, fileName };
 }
 

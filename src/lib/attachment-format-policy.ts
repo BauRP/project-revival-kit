@@ -1,0 +1,68 @@
+/** Bounded offline format verification, not antivirus or full media decoding.
+ * Generic binary attachments remain supported. Explicit known formats must
+ * have matching headers, including when a provider leaves MIME unspecified.
+ */
+type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg";
+const MIME: Record<string, Family> = {
+  "application/pdf": "pdf", "audio/wav": "wave", "audio/x-wav": "wave",
+  "audio/wave": "wave", "audio/vnd.wave": "wave",
+  "audio/flac": "flac", "audio/x-flac": "flac",
+  "audio/ogg": "ogg", "video/ogg": "ogg", "application/ogg": "ogg",
+  "audio/opus": "ogg",
+  "audio/mp4": "mp4", "audio/x-m4a": "mp4", "video/mp4": "mp4",
+  "video/quicktime": "mp4", "video/3gpp": "mp4", "audio/3gpp": "mp4",
+  "audio/webm": "ebml", "video/webm": "ebml", "video/x-matroska": "ebml",
+  "audio/x-matroska": "ebml",
+  "audio/mpeg": "mpeg", "audio/mp3": "mpeg",
+};
+const EXTENSION: Record<string, Family> = {
+  pdf: "pdf", wav: "wave", wave: "wave", flac: "flac",
+  ogg: "ogg", oga: "ogg", ogv: "ogg", opus: "ogg",
+  mp4: "mp4", m4a: "mp4", m4v: "mp4", mov: "mp4", "3gp": "mp4",
+  webm: "ebml", mkv: "ebml", mka: "ebml", mp3: "mpeg",
+};
+function lookup(map: Record<string, Family>, value: string): Family | undefined {
+  return Object.prototype.hasOwnProperty.call(map, value) ? map[value] : undefined;
+}
+function matchesFamily(family: Family, header: Uint8Array): boolean {
+  const ascii = (at: number, length: number) =>
+    String.fromCharCode(...header.subarray(at, at + length));
+  switch (family) {
+    case "pdf":
+      // PDF readers can accept a header within the first 1024 bytes.
+      return /%PDF-[12]\.\d/.test(ascii(0, 1024));
+    case "wave":
+      return ["RIFF", "RF64", "BW64", "RIFX"].includes(ascii(0, 4)) &&
+        ascii(8, 4) === "WAVE" && header.length >= 12;
+    case "flac":
+      // Native FLAC may carry an ID3v2 tag. Do not reject it solely for
+      // that reason, since the actual stream can start beyond our prefix.
+      return ascii(0, 4) === "fLaC" || (ascii(0, 3) === "ID3" && header.length >= 10);
+    case "ogg":
+      return ascii(0, 4) === "OggS" && header.length >= 27 && header[4] === 0;
+    case "mp4":
+      // ISO BMFF / QuickTime may start with a padding or media atom.
+      return header.length >= 8 &&
+        ["ftyp", "moov", "mdat", "free", "skip", "wide"].includes(ascii(4, 4));
+    case "ebml":
+      return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
+        header[2] === 0xdf && header[3] === 0xa3;
+    case "mpeg":
+      if (ascii(0, 3) === "ID3") return header.length >= 10;
+      // MPEG audio frame sync; reserved version/layer/rate are invalid.
+      return header.length >= 4 && header[0] === 0xff &&
+        (header[1] & 0xe0) === 0xe0 && (header[1] & 0x18) !== 0x08 &&
+        (header[1] & 0x06) !== 0 && (header[2] & 0x0c) !== 0x0c &&
+        (header[2] & 0xf0) !== 0xf0;
+  }
+}
+export function matchesDeclaredAttachmentFormat(
+  name: string, mime: string, header: Uint8Array,
+): boolean {
+  const extension = name.match(/\.([a-z0-9]+)$/)?.[1] ?? "";
+  const byName = lookup(EXTENSION, extension);
+  const byMime = lookup(MIME, mime);
+  if (byName && byMime && byName !== byMime) return false;
+  const expected = byMime ?? byName;
+  return !expected || matchesFamily(expected, header);
+}
