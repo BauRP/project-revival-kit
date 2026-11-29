@@ -12,11 +12,11 @@ import localPeerCache from "./local-peer-cache";
 import { readStoredLocalProfile, saveStoredLocalProfile, assertStoredProfileOwner } from "./protected-local-profile";
 import { validateEditableProfile, nextProfileTimestamp } from "./profile-policy";
 import { mutateChatMeta } from "./p2p";
-import { getAllContacts, dxdb } from "./dexie-db";
+import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch } from "./onion-engine";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
-import { makeSharedProfile, validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
+import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile,
   looksLikeSealedRemoteProfile, sameRemoteProfileRow } from "./protected-remote-profile";
 
@@ -171,6 +171,10 @@ export function getProfile(userId: string): UserProfile | null {
 export async function hydrateRemoteProfile(userId: string): Promise<void> {
   const id = `profile::${userId}`;
   for (let attempt = 0; attempt < 6; attempt++) {
+    if (!await hasActiveProfileContact(userId)) {
+      remoteCache.delete(userId);
+      return;
+    }
     const row = await dxdb.lifecycle.get(id);
     if (!row) return;
     if (row.chatKey !== "remote-profile" || row.messageId !== userId)
@@ -181,13 +185,18 @@ export async function hydrateRemoteProfile(userId: string): Promise<void> {
       // Commit authenticated ciphertext only if another writer did not win.
       const next = await sealRemoteProfile(key, decoded);
       await openRemoteProfile(key, userId, next);
-      const committed = await dxdb.transaction("rw", dxdb.lifecycle, async () => {
+      const committed = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.contacts], async () => {
+        if (!await hasActiveProfileContact(userId)) return false;
         const latest = await dxdb.lifecycle.get(id);
         if (!sameRemoteProfileRow(latest, row)) return false;
         await dxdb.lifecycle.put({ ...row, data: { ...next } });
         return true;
       });
       if (!committed) continue;
+    }
+    if (!await hasActiveProfileContact(userId)) {
+      remoteCache.delete(userId);
+      return;
     }
     await handleIncoming(userId, decoded);
     return;
@@ -286,19 +295,18 @@ function releaseProfile(userId: string): void {
 async function publishProfileToContacts(profile: UserProfile): Promise<void> {
   if (!isValidOnion(profile.userId)) return;
   const shared = makeSharedProfile(profile);
-  const contacts = await getAllContacts();
-  const peers = contacts.filter((c) =>
-    canPublishProfileToPeer(c.onion) && c.onion !== profile.userId);
+  const peers = (await getProfileSharingPeers()).filter((peer) => peer !== profile.userId);
   const errors: unknown[] = [];
   // Limit simultaneous encryption/sealing, IndexedDB writes and Tor dials
   // rather than spawning thousands of outstanding promises on a large list.
   for (let i = 0; i < peers.length; i += 4) {
-    const results = await Promise.allSettled(peers.slice(i, i + 4).map(async (c) => {
+    const results = await Promise.allSettled(peers.slice(i, i + 4).map(async (peer) => {
       // A contact blocked since the last profile update must not receive
       // name, avatar or presence changes. Storage failure also blocks
       // publication rather than assuming a permissive default.
-      if (!chatAllowsOutbound(await getChatPreferences(c.onion))) return;
-      return onionSendDispatch(c.onion, {
+      if (!await hasActiveProfileContact(peer) ||
+          !chatAllowsOutbound(await getChatPreferences(peer))) return;
+      return onionSendDispatch(peer, {
         type: "profile_update", id: crypto.randomUUID(), profile: shared,
       });
     }));
@@ -314,8 +322,5 @@ onionRegisterIncomingListener((payload) => {
   const from = String(payload.from || "");
   const profile = validateSharedProfile(payload.profile, from);
   if (!profile || !isValidOnion(from)) return;
-  void getAllContacts().then((contacts) => {
-    if (!contacts.some((c) => c.onion === from)) return;
-    return hydrateRemoteProfile(from);
-  }).catch((error) => console.warn("[profile] invalid incoming update", error));
+  void hydrateRemoteProfile(from).catch((error) => console.warn("[profile] invalid incoming update", error));
 });

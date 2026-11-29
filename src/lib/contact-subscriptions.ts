@@ -13,16 +13,22 @@ export function subscribeContactIds(
   subscribeProfile: (id: string) => () => void,
 ): () => void {
   const cleanup: Array<() => void> = [];
+  const releaseAll = () => {
+    // Pop first: repeated cleanup is harmless and one bad callback must
+    // not prevent the remaining listeners from being released.
+    while (cleanup.length) {
+      try { cleanup.pop()!(); }
+      catch (error) { console.warn("[contacts] subscription cleanup failed", error); }
+    }
+  };
   try {
     for (const id of new Set(ids)) {
       cleanup.push(subscribePresence(id));
       cleanup.push(subscribeProfile(id));
     }
   } catch (error) {
-    for (const release of cleanup.reverse()) release();
+    releaseAll();
     throw error;
   }
-  return () => {
-    for (const release of cleanup.reverse()) release();
-  };
+  return releaseAll;
 }

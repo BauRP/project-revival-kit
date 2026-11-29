@@ -42,6 +42,7 @@ import {
 } from "./dexie-db";
 import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
+import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch } from "./chat-preferences";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
@@ -440,10 +441,9 @@ export async function onionSendDispatch(
     // Sealing is asynchronous. A user may delete the original message while
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
-    await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle], async () => {
-      if (kind === "profile_update" &&
-          hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(to))))
-        throw new Error("Profile update recipient has been removed");
+    await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts], async () => {
+      if (kind === "profile_update" && !await hasActiveProfileContact(to))
+        throw new Error("Profile update recipient is not an active contact");
       if (kind === "text_message" &&
           hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id))))
         throw new Error("Original message was deleted before it could be queued");
@@ -525,11 +525,10 @@ async function attemptOutbox(id: string): Promise<boolean> {
   }
 }
 async function sendOutboxOnce(id: string): Promise<boolean> {
-  const rec = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle], async () => {
+  const rec = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts], async () => {
     const queued = await dxdb.outbox.get(id);
     if (!queued) return undefined;
-    if (queued.kind === "profile_update" &&
-        hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(queued.peer)))) {
+    if (queued.kind === "profile_update" && !await hasActiveProfileContact(queued.peer)) {
       await dxdb.outbox.delete(id);
       return undefined;
     }
@@ -547,6 +546,7 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
   // ship queued user text/profile/reactions against the latest block choice.
   // Keep ciphertext durable and retryable; control events remain eligible.
   if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return false;
+  if (rec.kind === "profile_update" && !await hasActiveProfileContact(rec.peer)) return false;
   const ok = await ship(rec.peer, rec.frame, rec.id);
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new

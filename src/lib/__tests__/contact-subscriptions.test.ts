@@ -16,6 +16,7 @@ describe("contact profile and presence subscription lifecycle", () => {
     expect(presence).toHaveBeenCalledTimes(2);
     expect(profile).toHaveBeenCalledTimes(2);
     stop();
+    stop();
     expect(releases).toHaveLength(4);
     expect(new Set(releases).size).toBe(4);
   });
@@ -25,5 +26,20 @@ describe("contact profile and presence subscription lifecycle", () => {
       throw new Error("profile subscribe failed");
     })).toThrow("profile subscribe failed");
     expect(release).toHaveBeenCalledOnce();
+  });
+});
+
+describe("resilient contact subscription cleanup", () => {
+  it("releases all remaining listeners after one cleanup failure, exactly once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const presence = vi.fn();
+      const profile = vi.fn(() => { throw new Error("cleanup failure"); });
+      const stop = subscribeContactIds(["peer"], () => presence, () => profile);
+      expect(() => stop()).not.toThrow();
+      stop();
+      expect(presence).toHaveBeenCalledOnce();
+      expect(profile).toHaveBeenCalledOnce();
+    } finally { warn.mockRestore(); }
   });
 });

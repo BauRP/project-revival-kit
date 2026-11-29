@@ -24,9 +24,9 @@ import { platform } from "./platform";
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
 import { isValidOnion } from "./onion-id";
-import { mayCreateContact, type ContactMembershipOrigin } from "./contact-membership-policy";
+import { mayCreateContact, hasProfileSharingMembership, type ContactMembershipOrigin } from "./contact-membership-policy";
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
-import { validateSharedProfile } from "./profile-wire";
+import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
 
 export interface ContactRecord {
   onion: string;
@@ -252,6 +252,38 @@ export async function setContactLastSeen(onion: string, ts: number = Date.now())
   });
 }
 
+/** Use inside a transaction containing contacts and lifecycle, including the
+ * durable outbox transaction. Missing membership is not consent to publish.
+ */
+export async function hasActiveProfileContact(peer: string): Promise<boolean> {
+  if (!canPublishProfileToPeer(peer)) return false;
+  return dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle], async () => {
+    const [contact, revoked] = await Promise.all([
+      dxdb.contacts.get(peer), dxdb.lifecycle.get(removedContactKey(peer)),
+    ]);
+    return hasProfileSharingMembership(peer, contact, revoked);
+  });
+}
+
+/** Only keys are required for broadcasting our profile; do not unlock or
+ * migrate every contact's private name, or hold their encrypted rows in RAM.
+ * Recheck individual membership when actually queuing each event.
+ */
+export async function getProfileSharingPeers(): Promise<string[]> {
+  return dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle], async () => {
+    const keys = await dxdb.contacts.toCollection().primaryKeys();
+    const peers: string[] = [];
+    for (let i = 0; i < keys.length; i += 128) {
+      const batch = keys.slice(i, i + 128).filter(canPublishProfileToPeer);
+      const markers = await dxdb.lifecycle.bulkGet(batch.map(removedContactKey));
+      batch.forEach((peer, index) => {
+        if (!hasStoredContactRevocation(markers[index])) peers.push(peer);
+      });
+    }
+    return peers;
+  });
+}
+
 /** Read all contacts and, on Android, migrate legacy cleartext names safely. */
 export async function getAllContacts(): Promise<ContactRecord[]> {
   const stored = await dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle], async () => {
@@ -284,7 +316,7 @@ export async function getAllContacts(): Promise<ContactRecord[]> {
       return updateContact(row.onion, (prior) => {
         if (!prior) throw new Error("Contact vanished during encrypted migration");
         return prior;
-      });
+      }, "chat-summary");
     }));
     for (const contact of batch) if (contact) result.push(contact);
   }
