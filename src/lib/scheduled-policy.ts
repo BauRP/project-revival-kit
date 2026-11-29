@@ -78,11 +78,19 @@ export function nextBlockedScheduledCheck<T extends ScheduledRetryState>(
   return { ...item, nextAttemptAt };
 }
 
+// Android vault encodes a 12-byte IV, dot separator, and AES-GCM payload
+// including its 16-byte tag. A UTF-16 code unit can require three UTF-8 bytes.
+// Keep the bound consistent with the existing plaintext character limit.
+export const MAX_SCHEDULED_TEXT_UNITS = 200_000;
+export const MAX_SEALED_SCHEDULED_TEXT_LENGTH =
+  "TRIVO-SCHEDULED-V1:".length + 16 + 1 +
+  4 * Math.ceil((3 * MAX_SCHEDULED_TEXT_UNITS + 16) / 3);
+
 /** A durable schedule cannot be changed while its sealed Tor frame exists. */
 export function validateScheduledItem(item: { id: string; chatId: string; text: string; scheduledAt: number; silent: boolean }): void {
   if (typeof item.id !== "string" || !item.id || item.id.length > 128 || /[\u0000-\u001f\u007f]/.test(item.id)) throw new Error("Invalid scheduled message ID");
   if (typeof item.chatId !== "string" || !item.chatId || item.chatId.length > 128) throw new Error("Invalid scheduled destination");
-  if (typeof item.text !== "string" || !item.text.trim() || item.text.length > 200000) throw new Error("Invalid scheduled text");
+  if (typeof item.text !== "string" || !item.text.trim() || item.text.length > MAX_SCHEDULED_TEXT_UNITS) throw new Error("Invalid scheduled text");
   if (!Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0) throw new Error("Invalid scheduled time");
   if (typeof item.silent !== "boolean") throw new Error("Invalid scheduled notification mode");
 }
@@ -102,7 +110,7 @@ export function validateStoredScheduledItem(
   encrypted: boolean,
 ): void {
   validateScheduledItem(encrypted ? { ...item, text: "keystore-protected" } : item);
-  if (encrypted && (typeof item.text !== "string" || item.text.length > 512_000))
+  if (encrypted && (typeof item.text !== "string" || item.text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH))
     throw new Error("Corrupted encrypted scheduled message");
   if (!Number.isSafeInteger(item.createdAt) || item.createdAt <= 0 ||
       (item.attempts !== undefined &&

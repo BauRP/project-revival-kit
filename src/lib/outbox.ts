@@ -393,28 +393,51 @@ async function fireDue() {
         const decrypted = await revealScheduledText(current.text);
         const dispatch: ScheduledItem = { ...current, text: decrypted };
         validateScheduledItem(dispatch);
+
+        // Decryption and identity initialization can take time. Recheck the
+        // durable row and block setting as close to dispatch as possible.
+        // This also prevents a late callback from starting a send after wipe.
+        const stillAllowed = async (): Promise<boolean> => {
+          if (closed) return false;
+          const latest = await tx<ScheduledItem | undefined>(
+            "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
+          );
+          if (closed || !latest || !sameScheduledState(current, latest)) return false;
+          const allowed = chatAllowsOutbound(await getChatPreferences(current.chatId));
+          if (closed) return false;
+          if (!allowed) {
+            await updateScheduledIfCurrent(current, (store, row) => {
+              store.put(nextBlockedScheduledCheck(row, Date.now()));
+            });
+            return false;
+          }
+          return true;
+        };
+        if (!await stillAllowed()) return;
         const sender = senders.get(current.chatId);
         if (sender) {
           await sender(dispatch);
         } else {
-        // The scheduled message must not depend on the chat screen being open.
-        // The onion outbox becomes the durable owner after sendP2PMessage.
-        const [{ ensureLocalIdentity }, { sendP2PMessage }] = await Promise.all([
-          import("./onion-engine"), import("./p2p"),
-        ]);
-        if (!canScheduleRecipient(item.chatId))
-          throw new Error("Scheduled recipient is not a valid Tor address");
-        const self = await ensureLocalIdentity();
-        await sendP2PMessage(dispatch.chatId, {
-          id: dispatch.id,
-          from: self,
-          to: dispatch.chatId,
-          text: dispatch.text,
-          timestamp: dispatch.scheduledAt,
-          status: "pending",
-          silent: dispatch.silent,
-        });
-      }
+          // The scheduled message must not depend on the chat screen being open.
+          // The onion outbox becomes the durable owner after sendP2PMessage.
+          const [{ ensureLocalIdentity }, { sendP2PMessage }] = await Promise.all([
+            import("./onion-engine"), import("./p2p"),
+          ]);
+          if (closed) return;
+          if (!canScheduleRecipient(item.chatId))
+            throw new Error("Scheduled recipient is not a valid Tor address");
+          const self = await ensureLocalIdentity();
+          if (!await stillAllowed()) return;
+          await sendP2PMessage(dispatch.chatId, {
+            id: dispatch.id,
+            from: self,
+            to: dispatch.chatId,
+            text: dispatch.text,
+            timestamp: dispatch.scheduledAt,
+            status: "pending",
+            silent: dispatch.silent,
+          });
+        }
         await updateScheduledIfCurrent(current, (store) => {
           store.delete(current.id);
         });

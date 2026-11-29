@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextScheduledRetry, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, type ScheduledRetryState, sameScheduledIdentity, sameScheduledState } from "../scheduled-policy";
+import { MAX_SEALED_SCHEDULED_TEXT_LENGTH, nextScheduledRetry, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, type ScheduledRetryState, sameScheduledIdentity, sameScheduledState } from "../scheduled-policy";
 describe("durable scheduled message identity", () => {
   const original: ScheduledRetryState & {id:string;text:string}={id:"msg",text:"hi",scheduledAt:1000,attempts:0};
   it("never rewrites scheduledAt when Tor is unavailable",()=>{
@@ -75,7 +75,12 @@ describe("persisted scheduled ciphertext and retry validation", () => {
     const sealed = { ...original, text: "TRIVO-SCHEDULED-V1:" + "A".repeat(270_000) };
     expect(() => validateStoredScheduledItem(sealed, true)).not.toThrow();
     expect(() => validateScheduledItem(sealed)).toThrow();
-    expect(() => validateStoredScheduledItem({...sealed,text:"A".repeat(512_001)},true)).toThrow();
+    const largest = "TRIVO-SCHEDULED-V1:" + "A".repeat(16) + "." +
+      "A".repeat(4 * Math.ceil((new TextEncoder().encode("漢".repeat(200_000)).length + 16) / 3));
+    expect(largest.length).toBe(MAX_SEALED_SCHEDULED_TEXT_LENGTH);
+    expect(() => validateStoredScheduledItem({ ...sealed, text: largest }, true)).not.toThrow();
+    expect(() => validateStoredScheduledItem({ ...sealed, text: largest + "A" }, true)).toThrow();
+    expect(() => validateScheduledItem({ ...original, text: "漢".repeat(200_001) })).toThrow();
   });
   it("refuses corrupt retry metadata before an async delivery", () => {
     for (const wrong of [

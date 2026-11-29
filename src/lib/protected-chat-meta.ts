@@ -10,7 +10,7 @@
  * This protects chat summaries, not the whole message history in Dexie.
  */
 import type { ChatMeta } from "./p2p";
-import { dbGetStrict, dbGetAllStrict, dbPutIfUnchangedStrict, ConcurrentProtectedWriteError } from "./storage";
+import { dbGetStrict, dbGetAllStrict, dbReadBatchStrict, dbPutIfUnchangedStrict, ConcurrentProtectedWriteError } from "./storage";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { platform } from "./platform";
@@ -40,7 +40,9 @@ export function parseSealedChatMeta(value: unknown): SealedChatMeta {
       typeof value.friendId !== "string" || !record(value.sealed) ||
       value.sealed.version !== 1 || value.sealed.algorithm !== "AES-256-GCM" ||
       typeof value.sealed.nonce !== "string" ||
-      typeof value.sealed.ciphertext !== "string")
+      typeof value.sealed.ciphertext !== "string" ||
+      Object.keys(value).some((field) => !["kind", "version", "friendId", "sealed"].includes(field)) ||
+      Object.keys(value.sealed).some((field) => !["version", "algorithm", "nonce", "ciphertext"].includes(field)))
     throw new Error("Invalid encrypted chat metadata");
   return value as unknown as SealedChatMeta;
 }
@@ -100,10 +102,45 @@ export async function commitSealedChatMeta(
     decrypt: (value: unknown) => Promise<ChatMeta>;
   },
 ): Promise<void> {
+  // Authenticate the prepared replacement before it can overwrite the only
+  // plaintext copy. A bad envelope must not destroy a recoverable summary.
+  const prepared = await io.decrypt(envelope);
+  if (JSON.stringify(prepared) !== JSON.stringify(expected))
+    throw new Error("Prepared encrypted chat metadata verification mismatch");
   await io.write(envelope);
   const verified = await io.decrypt(await io.read());
   if (JSON.stringify(verified) !== JSON.stringify(expected))
     throw new Error("Encrypted chat metadata verification mismatch");
+}
+
+/** A concurrent migration of the same legacy row is successful only if the
+ * winning durable ciphertext authenticates and contains the identical state.
+ * Never overwrite a different edit, resurrect a deletion, or swallow I/O errors.
+ */
+export async function commitMigratedChatMeta(
+  expected: ChatMeta,
+  envelope: SealedChatMeta,
+  io: Parameters<typeof commitSealedChatMeta>[2],
+): Promise<ChatMeta> {
+  try {
+    await commitSealedChatMeta(expected, envelope, io);
+    return expected;
+  } catch (error) {
+    if (!(error instanceof ConcurrentProtectedWriteError)) throw error;
+    const winner = await io.read();
+    if (!isPotentialSealedChatMeta(winner)) throw error;
+    const verified = await io.decrypt(winner);
+    if (JSON.stringify(verified) !== JSON.stringify(expected))
+      throw new Error("Conflicting encrypted chat metadata requires recovery");
+    return verified;
+  }
+}
+
+/** Use the actual IndexedDB primary key, not an untrusted embedded identity. */
+export function requireChatMetaPrimaryKey(key: IDBValidKey, raw: unknown): string {
+  if (typeof key !== "string" || !record(raw) || raw.friendId !== key)
+    throw new Error("Stored chat metadata primary key mismatch");
+  return key;
 }
 
 /** Encrypt a legacy row in-place, atomically replacing exactly the value read. */
@@ -114,12 +151,11 @@ async function openOrUpgrade(
     return openChatMeta(key, friendId, original);
   assertValidChatMeta(original, friendId);
   const encrypted = await sealChatMeta(key, original);
-  await commitSealedChatMeta(original, encrypted, {
+  return commitMigratedChatMeta(original, encrypted, {
     write: (value) => dbPutIfUnchangedStrict(STORE, friendId, original, value),
     read: () => dbGetStrict(STORE, friendId),
     decrypt: (value) => openChatMeta(key, friendId, value),
   });
-  return original;
 }
 
 export async function readStoredChatMeta(friendId: string): Promise<ChatMeta | undefined> {
@@ -132,22 +168,26 @@ export async function readStoredChatMeta(friendId: string): Promise<ChatMeta | u
 
 /** Coherent legacy and encrypted records, decrypting in bounded batches. */
 export async function readAllStoredChatMetas(): Promise<ChatMeta[]> {
-  const entries = await dbGetAllStrict<unknown>(STORE);
-  if (platform() !== "android") return entries as ChatMeta[];
-  if (!entries.length) return [];
-  const key = await acquireLocalDataKey();
+  if (platform() !== "android") return dbGetAllStrict<ChatMeta>(STORE);
   const result: ChatMeta[] = [];
-  // Each original key is embedded for getAll; AES-GCM also authenticates the
-  // primary key through AAD, so swapping two rows cannot transplant a summary.
-  for (let i = 0; i < entries.length; i += 8) {
-    const group = await Promise.all(entries.slice(i, i + 8).map(async (raw) => {
-      if (!record(raw) || typeof raw.friendId !== "string")
-        throw new Error("Invalid stored chat metadata identifier");
-      return openOrUpgrade(key, raw.friendId, raw);
-    }));
-    result.push(...group);
+  let after: IDBValidKey | undefined;
+  let key: CryptoKey | undefined;
+  // Bound the number of cloned ciphertext/legacy rows in memory and use the
+  // actual cursor key for authentication. Keep WebCrypto outside IDB transactions.
+  for (;;) {
+    const entries = await dbReadBatchStrict<unknown>(STORE, after, 32);
+    if (!entries.length) return result;
+    const verifiedKeys = entries.map(({ key: primaryKey, value }) =>
+      requireChatMetaPrimaryKey(primaryKey, value));
+    const dataKey = key ?? (key = await acquireLocalDataKey());
+    for (let i = 0; i < entries.length; i += 8) {
+      const group = await Promise.all(entries.slice(i, i + 8).map(({ value }, index) =>
+        openOrUpgrade(dataKey, verifiedKeys[i + index], value)));
+      result.push(...group);
+    }
+    after = entries[entries.length - 1].key;
+    if (entries.length < 32) return result;
   }
-  return result;
 }
 
 /**

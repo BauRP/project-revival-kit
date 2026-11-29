@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { importLocalRecordKey } from "../local-record-crypto";
 import {
   assertValidChatMeta, sealChatMeta, openChatMeta, parseSealedChatMeta,
-  isPotentialSealedChatMeta, commitSealedChatMeta,
+  isPotentialSealedChatMeta, commitSealedChatMeta, commitMigratedChatMeta,
+  requireChatMetaPrimaryKey,
 } from "../protected-chat-meta";
 import { protectedContactsContainCiphertext } from "../protected-record-inventory";
 import type { ChatMeta } from "../p2p";
+import { ConcurrentProtectedWriteError } from "../storage";
 
 const peer = "a".repeat(56) + ".onion";
 const meta = (): ChatMeta => ({
@@ -87,5 +89,57 @@ describe("encrypted legacy chat-list metadata on Android", () => {
     expect(protectedContactsContainCiphertext([{ sealed: null }])).toBe(true);
     expect(protectedContactsContainCiphertext([{ kind: "unknown-encrypted-format" }]))
       .toBe(true);
+  });
+});
+
+describe("safe chat summary migration and actual primary keys", () => {
+  it("does not accept a swapped row or non-string physical key", async () => {
+    const sealed = await sealChatMeta(await key(45), meta());
+    expect(requireChatMetaPrimaryKey(peer, sealed)).toBe(peer);
+    expect(() => requireChatMetaPrimaryKey("other.onion", sealed)).toThrow("primary key");
+    expect(() => requireChatMetaPrimaryKey(7, meta())).toThrow("primary key");
+    expect(() => requireChatMetaPrimaryKey("other.onion", meta())).toThrow("primary key");
+  });
+
+  it("rejects protected rows retaining unencrypted or unknown fields", async () => {
+    const k = await key(46);
+    const sealed = await sealChatMeta(k, meta());
+    await expect(openChatMeta(k, peer, { ...sealed, lastMessage: "leaked" }))
+      .rejects.toThrow("Invalid encrypted");
+    await expect(openChatMeta(k, peer, { ...sealed, sealed: { ...sealed.sealed, text: "leaked" } }))
+      .rejects.toThrow("Invalid encrypted");
+  });
+
+  it("authenticates the candidate before replacing the only original row", async () => {
+    const k = await key(47);
+    const original = meta();
+    const wrong = await sealChatMeta(k, { ...original, unread: 9 });
+    const write = vi.fn(async () => undefined);
+    await expect(commitSealedChatMeta(original, wrong, {
+      write, read: async () => wrong, decrypt: (raw) => openChatMeta(k, peer, raw),
+    })).rejects.toThrow("Prepared encrypted chat metadata verification mismatch");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("accepts only an authenticated identical winner of a migration race", async () => {
+    const k = await key(48);
+    const original = meta();
+    const candidate = await sealChatMeta(k, original);
+    const winner = await sealChatMeta(k, original);
+    const write = vi.fn(async () => { throw new ConcurrentProtectedWriteError(); });
+    const io = { write, read: async () => winner, decrypt: (raw: unknown) => openChatMeta(k, peer, raw) };
+    await expect(commitMigratedChatMeta(original, candidate, io)).resolves.toEqual(original);
+    expect(write).toHaveBeenCalledOnce();
+    const different = await sealChatMeta(k, { ...original, unread: 5 });
+    await expect(commitMigratedChatMeta(original, candidate, {
+      ...io, read: async () => different,
+    })).rejects.toThrow("Conflicting encrypted chat metadata");
+    await expect(commitMigratedChatMeta(original, candidate, {
+      ...io, read: async () => undefined,
+    })).rejects.toBeInstanceOf(ConcurrentProtectedWriteError);
+    const wrongKeyWinner = await sealChatMeta(await key(49), original);
+    await expect(commitMigratedChatMeta(original, candidate, {
+      ...io, read: async () => wrongKeyWinner,
+    })).rejects.toThrow("authentication failed");
   });
 });
