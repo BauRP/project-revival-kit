@@ -123,3 +123,7 @@ trivo-sync-elite-main/
 ## 11. Реакции и уведомления (2026-11-30)
 
 - Reaction outbox проверяет каноническую локальную запись и текущий eventId перед отправкой; живой parent, участники, expiry и tombstones обязательны. UI hydration использует bounded bulkGet parent/tombstones и отменяет устаревшие результаты. Системное уведомление из открытого чата повторно проверяет текущие настройки и доступность сообщения после permission check; не является нативной фоновой службой уведомлений. Уже начатые сетевые и системные вызовы не отзываются.
+
+## 12. Уведомления всего рабочего пространства (2026-11-30)
+
+- Index владеет единственной подпиской incoming-notifications на committed P2P events текущей identity. ChatRoom больше не создаёт отдельные системные уведомления. Monitor проверяет актуальную privacy policy и доступность parent перед показом, прекращает pending работу при teardown. P2P listener проверяет canonical deleted marker вместе с parent в одной read transaction. Native permission и hide-content сохраняются; это WebView-bound уведомления, не автономный native background механизм.
