@@ -5,8 +5,8 @@
  */
 import { dxdb, type StoredMessage, type LifecycleRecord } from "./dexie-db";
 import { sameHistoryJson } from "./history-json-snapshot";
-import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, messageMediaFileId } from "./message-deletion-policy";
-import { consumedMediaKey, isConsumedMediaRecord } from "./one-time-policy";
+import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId } from "./message-deletion-policy";
+import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { looksLikeProtectedHistoryRow, type ProtectedMessageRecord, type ProtectedLifecycleRecord } from "./protected-history-record";
 import type { HistoryRowMigrationIO } from "./history-migration-commit";
 
@@ -33,6 +33,7 @@ export function isMigratableMessageLifecycle(row: LifecycleRecord): boolean {
     ) &&
     row.chatKey !== LOCAL_DELETED_CHAT_KEY &&
     row.chatKey !== "consumed-media" &&
+    row.chatKey !== "remote-profile" &&
     !row.chatKey.startsWith("reaction::") &&
     !row.chatKey.startsWith("history-protection") &&
     !row.chatKey.startsWith("removed-contact") &&
@@ -50,12 +51,12 @@ export function createMessageMigrationIO(
       return dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
         const current = await dxdb.messages.get(messageId);
         if (!sameLegacyHistorySnapshot(current, expected)) return false;
-        if (isDeletedMessageRecord(
-          (await dxdb.lifecycle.get(deletedMessageKey(messageId)))?.data,
+        if (hasStoredDeletedMessageMarker(
+          await dxdb.lifecycle.get(deletedMessageKey(messageId)),
         )) return false;
         const fileId = messageMediaFileId(expected);
-        if (fileId && isConsumedMediaRecord(
-          (await dxdb.lifecycle.get(consumedMediaKey(fileId)))?.data,
+        if (fileId && hasStoredConsumedMediaMarker(
+          await dxdb.lifecycle.get(consumedMediaKey(fileId)),
         )) return false;
         await dxdb.messages.put(sealed as unknown as StoredMessage);
         return true;
@@ -83,7 +84,7 @@ export function createLifecycleMigrationIO(
         // Never encrypt the edit mirror if a concurrent local deletion or
         // signed global deletion already made the underlying message terminal.
         const marker = await dxdb.lifecycle.get(deletedMessageKey(expected.messageId));
-        if (isDeletedMessageRecord(marker?.data)) return false;
+        if (hasStoredDeletedMessageMarker(marker)) return false;
         const message = await dxdb.messages.get(expected.messageId);
         if (!message || looksLikeProtectedHistoryRow(message)) return false;
         if (current?.data?.deletedForEveryone === true ||

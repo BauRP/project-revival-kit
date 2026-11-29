@@ -16,6 +16,7 @@ import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy } from "./backup-export-privacy";
+import { decodePortableHistory } from "./backup-protected-history";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
@@ -619,13 +620,15 @@ export async function exportDexieDump(): Promise<DexieDump> {
   }
   // Remove Android device-bound encryption from the password-encrypted,
   // portable V3 backup; a new phone has a different Keystore key.
-  const protectedProfilesExist = lifecycle.some((row) =>
+  const portableHistory = await decodePortableHistory(messages, lifecycle,
+    async () => contactKey ?? await dexieContactKey());
+  const protectedProfilesExist = portableHistory.lifecycle.some((row) =>
     row.chatKey === "remote-profile" && looksLikeSealedRemoteProfile(row.data));
   const remoteKey = protectedProfilesExist ? (contactKey ?? await remoteProfileDataKey()) : null;
   if (protectedProfilesExist && !remoteKey)
     throw new Error("Cannot export encrypted remote profiles without Keystore");
   const portableLifecycle: LifecycleRecord[] = [];
-  for (const row of lifecycle) {
+  for (const row of portableHistory.lifecycle) {
     if (row.chatKey !== "remote-profile") {
       portableLifecycle.push(row);
       continue;
@@ -639,7 +642,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
   // killed between consumption and cleanup. Never put those private bytes
   // in a NEW portable archive; keep the irreversible tombstone and strip its
   // old message preview. Inputs come from the same consistent DB snapshot.
-  const safe = sanitizePortableExportPrivacy(messages, portableLifecycle, blobs);
+  const safe = sanitizePortableExportPrivacy(portableHistory.messages, portableLifecycle, blobs);
   // Recheck real committed Blob lengths and all textual metadata before
   // creating the extra Base64/JSON copies in the backup envelope.
   assertExportSnapshotSafe({

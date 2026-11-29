@@ -46,6 +46,10 @@ export async function acquireProtectedStorageKey<K>(deps: KeyBootstrap<K>): Prom
   const existing = parsePersistedLocalKey(await deps.read());
   if (existing) return deps.open(existing.wrapped);
   if (!await deps.isProtectedStoreEmpty()) {
+    // Another WebView may have committed a key and begun writing protected
+    // data during the inventory scan. Use that durable key if it exists.
+    const winner = parsePersistedLocalKey(await deps.read());
+    if (winner) return deps.open(winner.wrapped);
     throw new Error("Protected messages exist without their original encryption key");
   }
   const created = await deps.create();
@@ -54,7 +58,6 @@ export async function acquireProtectedStorageKey<K>(deps: KeyBootstrap<K>): Prom
     throw new Error("Keystore returned an invalid wrapped key");
   try {
     await deps.insert({ version: 1, wrapped: created.wrapped });
-    return created.key;
   } catch (error) {
     // IDB can abort due to a competing startup or fail after a durable
     // commit. If a wrapper now exists, it is authoritative, not our new key.
@@ -62,6 +65,11 @@ export async function acquireProtectedStorageKey<K>(deps: KeyBootstrap<K>): Prom
     if (winner) return deps.open(winner.wrapped);
     throw error;
   }
+  // A successful insert is not sufficient if the stored wrapper cannot be
+  // independently read. Never release a new key on a missing durable record.
+  const committed = parsePersistedLocalKey(await deps.read());
+  if (!committed) throw new Error("Local encryption key was not durably committed");
+  return deps.open(committed.wrapped);
 }
 
 /**

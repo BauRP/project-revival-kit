@@ -19,15 +19,16 @@ describe("Keystore master key one-time durable bootstrap", () => {
   });
   it("persists wrapped material before returning its in-memory key", async () => {
     const steps: string[] = [];
+    let stored: unknown;
     const key = await acquireProtectedStorageKey({
-      read: async () => undefined,
+      read: async () => stored,
       isProtectedStoreEmpty: async () => true,
       create: async () => { steps.push("create"); return { key: "ephemeral", wrapped: "private-ciphertext" }; },
-      insert: async (record) => { steps.push("committed:" + record.wrapped); },
-      open: async () => { throw new Error("not expected"); },
+      insert: async (record) => { stored = record; steps.push("committed:" + record.wrapped); },
+      open: async (wrapper) => { steps.push("opened:" + wrapper); return "reopened"; },
     });
-    expect(key).toBe("ephemeral");
-    expect(steps).toEqual(["create", "committed:private-ciphertext"]);
+    expect(key).toBe("reopened");
+    expect(steps).toEqual(["create", "committed:private-ciphertext", "opened:private-ciphertext"]);
   });
   it("never regenerates a lost key if protected data is present", async () => {
     const create = vi.fn(async () => ({ key: "bad", wrapped: "new-ciphertext" }));
@@ -64,5 +65,37 @@ describe("Keystore master key one-time durable bootstrap", () => {
       insert: async () => { throw new Error("disk full"); },
       open: async () => "bad",
     })).rejects.toThrow("disk full");
+  });
+});
+
+describe("durable key recovery across concurrent startup", () => {
+  it("never returns a fresh key after a claimed insert with no durable record", async () => {
+    const open = vi.fn(async () => "bad");
+    await expect(acquireProtectedStorageKey({
+      read: async () => undefined, isProtectedStoreEmpty: async () => true,
+      create: async () => ({ key: "ephemeral", wrapped: "new-ciphertext" }),
+      insert: async () => undefined, open,
+    })).rejects.toThrow("not durably committed");
+    expect(open).not.toHaveBeenCalled();
+  });
+  it("opens the winner if protected rows appear during a concurrent bootstrap", async () => {
+    let reads = 0;
+    const create = vi.fn(async () => ({ key: "bad", wrapped: "bad-ciphertext" }));
+    const key = await acquireProtectedStorageKey({
+      read: async () => (++reads === 1 ? undefined : sealed("winner")),
+      isProtectedStoreEmpty: async () => false,
+      insert: async () => undefined, create, open: async (wrapped) => wrapped,
+    });
+    expect(key).toBe("winner-ciphertext");
+    expect(create).not.toHaveBeenCalled();
+  });
+  it("refuses to use even a committed wrapper when unlocking fails", async () => {
+    let stored: unknown;
+    await expect(acquireProtectedStorageKey({
+      read: async () => stored, isProtectedStoreEmpty: async () => true,
+      create: async () => ({ key: "ephemeral", wrapped: "new-ciphertext" }),
+      insert: async (record) => { stored = record; },
+      open: async () => { throw new Error("Keystore locked"); },
+    })).rejects.toThrow("Keystore locked");
   });
 });

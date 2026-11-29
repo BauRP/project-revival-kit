@@ -20,7 +20,7 @@ describe("Dexie migration conflict and security-row eligibility", () => {
     expect(isMigratableMessageLifecycle(edit)).toBe(true);
     for (const chatKey of [
       "deleted-message-local", "consumed-media", "reaction::peer",
-      "history-protection-local", "removed-contact",
+      "history-protection-local", "removed-contact", "remote-profile",
     ]) {
       expect(isMigratableMessageLifecycle({
         ...edit, chatKey, key: `${chatKey}::m`,

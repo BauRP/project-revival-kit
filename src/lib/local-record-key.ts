@@ -57,6 +57,16 @@ export async function createWrappedLocalRecordKey(): Promise<NewWrappedLocalReco
     const result = await vault.sealLocalDataKey({ keyBase64: encodeKey(material) });
     if (!result || typeof result.sealed !== "string" || !result.sealed)
       throw new Error("Keystore did not wrap local encryption key");
+    // The bridge must prove that its wrapper can recover the exact key before
+    // any durable wrapper or encrypted records can be created.
+    const recovered = await vault.openLocalDataKey({ sealed: result.sealed });
+    const reopened = decodeKey(recovered?.keyBase64);
+    try {
+      if (reopened.some((byte, index) => byte !== material[index]))
+        throw new Error("Local encryption key wrapper verification failed");
+    } finally {
+      reopened.fill(0);
+    }
     return { key, wrapped: result.sealed };
   } finally {
     material.fill(0);
