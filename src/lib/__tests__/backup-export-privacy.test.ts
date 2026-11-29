@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sanitizePortableExportPrivacy } from "../backup-export-privacy";
-import type { StoredMessage, LifecycleRecord, BlobRecord } from "../dexie-db";
+import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "../backup-export-privacy";
+import type { StoredMessage, LifecycleRecord, BlobRecord, OutboxRecord } from "../dexie-db";
 
 const deletedFile = "once";
 const ordinaryFile = "kept";
@@ -87,5 +87,55 @@ describe("portable backup must not retain consumed media bytes", () => {
     const result=sanitizePortableExportPrivacy(input,[],[blob(ordinaryFile)]);
     expect(result.blobs).toHaveLength(1);
     expect(input[0].media).toBeDefined();
+  });
+});
+
+describe("disappearing messages in portable archives", () => {
+  const expired = { ...baseMessage("expired", "secret"), deleteAt: 100 };
+  const live = { ...baseMessage("live", "live-file"), deleteAt: 101 };
+  const reaction: LifecycleRecord = {
+    key: "reaction-row", chatKey: "reaction::peer", messageId: "expired",
+    data: { outboundEventId: "reaction-event", emoji: "👍" }, updatedAt: 90,
+  };
+  const queued = (id: string, kind: OutboxRecord["kind"]): OutboxRecord => ({
+    id, kind, peer: "peer", frame: "sealed", status: "pending", attempts: 0,
+    nextAttemptAt: 100, createdAt: 1, updatedAt: 1,
+  });
+  it("omits expired plaintext, edits, reactions and unshared binary at exact deadline", () => {
+    const edit: LifecycleRecord = {
+      key: "edit", chatKey: "chat", messageId: "expired",
+      data: { editedText: "private edit" }, updatedAt: 90,
+    };
+    const result = sanitizePortableExportPrivacy([expired, live], [edit, reaction],
+      [blob("secret"), blob("live-file")], 100);
+    expect(result.messages.map(m => m.id)).toEqual(["live"]);
+    expect(result.blobs.map(b => b.fileId)).toEqual(["live-file"]);
+    expect(result.lifecycle).toEqual([{
+      key: '["deleted-message","expired"]', chatKey: "deleted-message-local",
+      messageId: "expired", data: { deleted: true, deletedAt: 100 }, updatedAt: 100,
+    }]);
+    expect(expired.text).toBe("hello");
+  });
+  it("preserves shared media and existing canonical deletion markers", () => {
+    const markers = withExpiredBackupMarkers([expired], [], 100);
+    const result = sanitizePortableExportPrivacy(
+      [expired, baseMessage("survivor", "secret")], markers, [blob("secret")], 200);
+    expect(result.lifecycle).toEqual(markers);
+    expect(result.blobs).toHaveLength(1);
+    expect(result.messages.map(m => m.id)).toEqual(["survivor"]);
+  });
+  it("removes only expired/deleted message and reaction frames from new archives", () => {
+    const safe = sanitizePortableExportPrivacy([expired, live], [reaction], [], 100);
+    const frames = [queued("expired", "text_message"), queued("reaction-event", "message_reaction"),
+      queued("live", "text_message"), queued("other", "profile_update")];
+    expect(filterPrivateBackupOutbox(frames, [reaction], safe.lifecycle)).toEqual(frames.slice(2));
+  });
+  it("creates portable markers for restore without mutating source rows", () => {
+    const original: LifecycleRecord[] = [reaction];
+    const marked = withExpiredBackupMarkers([expired, live], original, 100);
+    expect(marked).toHaveLength(2);
+    expect(original).toEqual([reaction]);
+    expect(withExpiredBackupMarkers([expired, live], marked, 100)).toEqual(marked);
+    expect(() => withExpiredBackupMarkers([expired], [], NaN)).toThrow();
   });
 });

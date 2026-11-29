@@ -15,7 +15,7 @@ import { lifecycleRowsForRestore, lifecycleRowsToPurgeForDeletedMessages, isIrre
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
-import { sanitizePortableExportPrivacy } from "./backup-export-privacy";
+import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
@@ -675,10 +675,11 @@ export async function exportDexieDump(): Promise<DexieDump> {
   // in a NEW portable archive; keep the irreversible tombstone and strip its
   // old message preview. Inputs come from the same consistent DB snapshot.
   const safe = sanitizePortableExportPrivacy(portableHistory.messages, portableLifecycle, blobs);
+  const safeOutbox = filterPrivateBackupOutbox(outbox, portableLifecycle, safe.lifecycle);
   // Recheck real committed Blob lengths and all textual metadata before
   // creating the extra Base64/JSON copies in the backup envelope.
   assertExportSnapshotSafe({
-    contacts, messages: safe.messages, outbox, lifecycle: safe.lifecycle, blobs: safe.blobs,
+    contacts, messages: safe.messages, outbox: safeOutbox, lifecycle: safe.lifecycle, blobs: safe.blobs,
   });
   // Avoid starting a separate multi-megabyte ArrayBuffer conversion for
   // every attachment at once. Sequential encoding limits peak native and
@@ -699,7 +700,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
     createdAt: Date.now(),
     contacts,
     messages: safe.messages,
-    outbox,
+    outbox: safeOutbox,
     lifecycle: safe.lifecycle,
     blobs: blobsEncoded,
   };
@@ -793,7 +794,10 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
       }
       const presentIds = new Set(await dxdb.messages.toCollection().primaryKeys());
       const currentDeleted = await dxdb.lifecycle.where("chatKey").equals(LOCAL_DELETED_CHAT_KEY).toArray();
-      const restoredDeleted = (dump.lifecycle || []).filter((row) =>
+      // Evaluate expiry at commit time, after preparation. Mark the expired
+      // backup rows before any message or media can be restored.
+      const restoredHistory = withExpiredBackupMarkers(dump.messages, importedLifecycle, Date.now());
+      const restoredDeleted = restoredHistory.filter((row) =>
         row?.chatKey === LOCAL_DELETED_CHAT_KEY && isDeletedMessageRecord(row.data) &&
         row.key === deletedMessageKey(row.messageId));
       const deletedIds = new Set([
@@ -813,7 +817,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
       // lifecycle rows with the same key. Otherwise a consumed file could
       // reappear after restart despite being purged during this restore.
       await dxdb.lifecycle.bulkPut(lifecycleRowsForRestore(
-        importedLifecycle.filter((row) => !obsoleteRestoredRemovals.has(row.key)),
+        restoredHistory.filter((row) => !obsoleteRestoredRemovals.has(row.key)),
         lifecycleIds,
       ));
 

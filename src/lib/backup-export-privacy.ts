@@ -7,18 +7,60 @@
  * The input comes from one Dexie snapshot, so the consumed-marker decision
  * cannot race against another transaction while composing the archive.
  */
-import type { BlobRecord, LifecycleRecord, StoredMessage } from "./dexie-db";
+import type { BlobRecord, LifecycleRecord, StoredMessage, OutboxRecord } from "./dexie-db";
+import { hasExpiredMessage } from "./message-retention";
+import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { isProtectedByConsumedTombstone, isCanonicalConsumedMediaRow } from "./one-time-policy";
 import { sanitizeRestoredOneTimeMessage } from "./one-time-policy";
 import { isIrreversiblePrivacyMarker } from "./backup-merge-policy";
 import { stripSessionMediaUrl } from "./backup-media-policy";
-import { LOCAL_DELETED_CHAT_KEY, unusedBackupMedia, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
+import { LOCAL_DELETED_CHAT_KEY, unusedBackupMedia, isCanonicalDeletedMarkerRow, deletedMessageKey } from "./message-deletion-policy";
 import { lifecycleRowsToPurgeForDeletedMessages } from "./backup-merge-policy";
+
+/** Synthesize canonical expiry tombstones in the portable snapshot. Do not
+ * mutate the source DB or rely on a later cleanup timer. The same markers
+ * can be committed on restore before any expired body or binary is written.
+ */
+export function withExpiredBackupMarkers(
+  messages: readonly StoredMessage[], lifecycle: readonly LifecycleRecord[], now: number,
+): LifecycleRecord[] {
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error("Invalid backup expiry clock");
+  const result = [...lifecycle];
+  const existing = new Set(lifecycle.map(row => row.key));
+  for (const message of messages) {
+    if (!hasExpiredMessage(message.deleteAt, now)) continue;
+    const key = deletedMessageKey(message.id);
+    if (existing.has(key)) continue;
+    result.push({
+      key, chatKey: LOCAL_DELETED_CHAT_KEY, messageId: message.id,
+      data: { deleted: true, deletedAt: now }, updatedAt: now,
+    });
+    existing.add(key);
+  }
+  return result;
+}
+
+/** Do not archive stale encrypted dispatches associated with removed text
+ * or reactions. Unrelated pending events remain inert in the archive.
+ */
+export function filterPrivateBackupOutbox(
+  outbox: readonly OutboxRecord[], originalLifecycle: readonly LifecycleRecord[],
+  safeLifecycle: readonly LifecycleRecord[],
+): OutboxRecord[] {
+  const deleted = new Set(safeLifecycle.filter(isCanonicalDeletedMarkerRow).map(row => row.messageId));
+  const reactionIds = new Set(queuedReactionEventIds(
+    lifecycleRowsToPurgeForDeletedMessages(originalLifecycle, deleted),
+  ));
+  return outbox.filter(row =>
+    !(row.kind === "text_message" && deleted.has(row.id)) &&
+    !(row.kind === "message_reaction" && reactionIds.has(row.id)));
+}
 
 export function sanitizePortableExportPrivacy(
   messages: readonly StoredMessage[],
   lifecycle: readonly LifecycleRecord[],
   blobs: readonly BlobRecord[],
+  now = Date.now(),
 ): { messages: StoredMessage[]; lifecycle: LifecycleRecord[]; blobs: BlobRecord[] } {
   // A corrupted irreversible local row must never yield an archive that
   // recreates deleted files or contains invalid markers on another phone.
@@ -28,12 +70,13 @@ export function sanitizePortableExportPrivacy(
         !isIrreversiblePrivacyMarker(row))
       throw new Error("Cannot export with corrupted privacy marker");
   }
-  const revoked = new Set(lifecycle.filter(isCanonicalConsumedMediaRow).map((row) => row.key));
+  const retainedLifecycle = withExpiredBackupMarkers(messages, lifecycle, now);
+  const revoked = new Set(retainedLifecycle.filter(isCanonicalConsumedMediaRow).map((row) => row.key));
 
   // A crash or an older app version may have left private message or edit
   // plaintext beside an authoritative deletion tombstone. Do not copy those
   // bytes into a NEW portable archive, even when cleanup was interrupted.
-  const deletedIds = new Set(lifecycle.filter(isCanonicalDeletedMarkerRow).map((row) => row.messageId));
+  const deletedIds = new Set(retainedLifecycle.filter(isCanonicalDeletedMarkerRow).map((row) => row.messageId));
   const staleLifecycle = new Set(lifecycleRowsToPurgeForDeletedMessages(
     lifecycle, deletedIds,
   ));
@@ -42,7 +85,7 @@ export function sanitizePortableExportPrivacy(
   return {
     messages: messages.filter((msg) => !deletedIds.has(msg.id))
       .map((msg) => sanitizeRestoredOneTimeMessage(stripSessionMediaUrl(msg), revoked)),
-    lifecycle: lifecycle.filter((row) => !staleLifecycle.has(row)),
+    lifecycle: retainedLifecycle.filter((row) => !staleLifecycle.has(row)),
     blobs: blobs.filter((blob) =>
       !unusedDeletedMedia.has(blob.fileId) &&
       !isProtectedByConsumedTombstone(blob.fileId, revoked)),
