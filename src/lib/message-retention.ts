@@ -8,6 +8,19 @@ export function hasExpiredMessage(deleteAt: unknown, now: number): boolean {
     deleteAt > 0 && Number.isSafeInteger(now) && deleteAt <= now;
 }
 
+/** A private message is eligible for use only before its valid deadline.
+ * Missing deadlines retain legacy behavior; malformed explicit deadlines
+ * cannot be used to extend private content indefinitely.
+ */
+export function isMessageWithinRetention(message: unknown, now = Date.now()): boolean {
+  if (!Number.isSafeInteger(now) || now < 0 ||
+      !message || typeof message !== "object" || Array.isArray(message)) return false;
+  const deadline = (message as { deleteAt?: unknown }).deleteAt;
+  if (deadline === undefined || deadline === null) return true;
+  return typeof deadline === "number" && Number.isSafeInteger(deadline) &&
+    deadline > 0 && deadline > now;
+}
+
 let liveMonitors = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let removeVisibility: (() => void) | null = null;

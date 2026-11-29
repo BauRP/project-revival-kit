@@ -10,7 +10,7 @@ import { mergeIncomingChatSummary, mergeOutgoingChatSummary, type IncomingChatSu
 import { duplicateMessageMatches } from "./inbound-identity";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat } from "./message-deletion-policy";
-import { hasExpiredMessage } from "./message-retention";
+import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
@@ -72,7 +72,8 @@ onionRegisterIncomingListener((payload) => {
       typeof payload.id !== "string" || typeof payload.from !== "string") return;
   void (async () => {
     const stored = await dxdb.messages.get(payload.id as string);
-    if (!stored || stored.from !== payload.from || stored.to !== payload.to) return;
+    if (!stored || stored.from !== payload.from || stored.to !== payload.to ||
+        !isMessageWithinRetention(stored)) return;
     const msg = { ...stored } as unknown as P2PMessage;
     messageListeners.forEach((cb) => {
       try {
@@ -96,6 +97,7 @@ onionRegisterIncomingListener((payload) => {
  */
 export async function sendP2PMessage(toOnion: string, message: P2PMessage): Promise<boolean> {
   const stored: P2PMessage = { ...message, to: toOnion, status: "pending" };
+  if (!isMessageWithinRetention(stored)) throw new Error("Message retention deadline passed");
   // Local-only chats (built-in support bot) never touch the network.
   if (!isCanonicalFriendOnion(toOnion)) {
     if (!isLocalSupportPeer(toOnion))

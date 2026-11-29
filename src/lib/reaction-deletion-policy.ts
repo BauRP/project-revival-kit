@@ -4,6 +4,7 @@
  * This is a privacy invariant independent of UI visibility.
  */
 import { isDeletedMessageRecord } from "./message-deletion-policy";
+import { isMessageWithinRetention } from "./message-retention";
 
 /** The canonical tombstone ROW may exist even if its payload is corrupt.
  * Never allow a deleted reaction/attachment to return through such a row.
@@ -13,7 +14,7 @@ export function hasReactionDeletionMarker(row: unknown): boolean {
 }
 
 
-type MessageParticipants = { id?: string; from?: string; to?: string } | null | undefined;
+type MessageParticipants = { id?: string; from?: string; to?: string; deleteAt?: unknown } | null | undefined;
 
 export function canReactToVisibleMessage(
   message: MessageParticipants,
@@ -21,7 +22,7 @@ export function canReactToVisibleMessage(
   self: string,
   localDeletion: unknown,
 ): boolean {
-  if (!message || !message.id || !peer || !self || peer === self ||
+  if (!message || !isMessageWithinRetention(message) || !message.id || !peer || !self || peer === self ||
       isDeletedMessageRecord(localDeletion)) return false;
   return (message.from === peer && message.to === self) ||
     (message.from === self && message.to === peer);

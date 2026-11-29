@@ -59,6 +59,7 @@ import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } 
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
 import { nextMissingChunkPage, initialTransferWindow } from "./media-retry-policy";
 import { hasTransferTimedOut } from "./media-timeout-policy";
+import { isMessageWithinRetention } from "./message-retention";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
@@ -449,7 +450,13 @@ export async function onionSendDispatch(
     // Sealing is asynchronous. A user may delete the original message while
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
-    await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts], async () => {
+    await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts, dxdb.messages], async () => {
+      if (kind === "text_message") {
+        const original = await dxdb.messages.get(id);
+        if (!isMessageWithinRetention(payload) ||
+            (original && !isMessageWithinRetention(original)))
+          throw new Error("Message expired before encrypted dispatch");
+      }
       if (kind === "profile_update" && !await hasActiveProfileContact(to))
         throw new Error("Profile update recipient is not an active contact");
       if (kind === "text_message" &&
@@ -555,6 +562,17 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
   // Keep ciphertext durable and retryable; control events remain eligible.
   if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return false;
   if (rec.kind === "profile_update" && !await hasActiveProfileContact(rec.peer)) return false;
+  if (rec.kind === "text_message") {
+    // Recheck after the asynchronous block preference read. A due expiry
+    // must not send old ciphertext while the retention monitor catches up.
+    const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      const original = await dxdb.messages.get(id);
+      const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
+      return !hasStoredDeletedMessageMarker(erased) &&
+        (!original || isMessageWithinRetention(original));
+    });
+    if (!eligible) return false;
+  }
   const ok = await ship(rec.peer, rec.frame, rec.id);
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
@@ -883,8 +901,8 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
   ], async () => {
     if (type === "text_message") {
       const validated = validateIncomingTextMessage(payload);
-      if (!validated) rejected = true;
-      if (validated) {
+      if (!validated || !isMessageWithinRetention(validated)) rejected = true;
+      if (validated && !rejected) {
         const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
         if (hasStoredDeletedMessageMarker(erased)) {
           // Do not ACK a different sender's collision with a deleted ID.

@@ -3,6 +3,8 @@
  * owner or expired. Signed retries and older encrypted archives must not
  * silently recreate those messages.
  */
+import { isMessageWithinRetention } from "./message-retention";
+
 export const LOCAL_DELETED_CHAT_KEY = "deleted-message-local";
 export function deletedMessageKey(messageId: string): string {
   if (!messageId || messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(messageId))
@@ -42,13 +44,13 @@ export function messageMediaFileId(message: unknown): string | null {
  * when its value is damaged: fail closed, not silently re-share private media.
  */
 export function mayShareOutgoingAttachment(
-  message: { from?: unknown; to?: unknown; media?: unknown } | null | undefined,
+  message: { from?: unknown; to?: unknown; media?: unknown; deleteAt?: unknown } | null | undefined,
   self: string, peer: string, fileId: string,
   deletedRecord: unknown, consumedRecord: unknown, revokedContact: unknown,
 ): boolean {
   // These are full canonical IndexedDB records, not just .data payloads.
   // A corrupt existing marker must never silently grant old media access.
-  return !!message && !!self && !!peer && self !== peer &&
+  return !!message && isMessageWithinRetention(message) && !!self && !!peer && self !== peer &&
     typeof fileId === "string" && fileId.length > 0 &&
     message.from === self && message.to === peer &&
     messageMediaFileId(message) === fileId &&
@@ -159,12 +161,12 @@ export function deletedLifecycleShell(
  * still refers to that exact opaque file ID.
  */
 export function isExpectedIncomingAttachment(
-  message: { from: string; to: string; media?: unknown },
+  message: { from: string; to: string; media?: unknown; deleteAt?: unknown },
   sender: string,
   recipient: string,
   fileId: string,
 ): boolean {
-  return !!fileId && message.from === sender && message.to === recipient &&
+  return !!fileId && isMessageWithinRetention(message) && message.from === sender && message.to === recipient &&
     messageMediaFileId(message) === fileId;
 }
 
@@ -174,7 +176,7 @@ export function isExpectedIncomingAttachment(
  * or switch its filename/MIME during a separate chunk transfer.
  */
 export function matchesReceivedAttachmentMetadata(
-  message: { from: string; to: string; media?: unknown },
+  message: { from: string; to: string; media?: unknown; deleteAt?: unknown },
   sender: string,
   recipient: string,
   fileId: string,
@@ -194,7 +196,7 @@ export function matchesReceivedAttachmentMetadata(
 // A file's multipart manifest is not authoritative merely because the
 // sender signed its chunks. It must match the original signed chat message.
 export function matchesIncomingChunkManifest(
-  message: { from: string; to: string; media?: unknown },
+  message: { from: string; to: string; media?: unknown; deleteAt?: unknown },
   sender: string,
   recipient: string,
   fileId: string,
@@ -237,12 +239,12 @@ export function mayRedactLocalMessageForChat(
 export function mayConsumeOneTimeMedia(
   message: {
     from?: unknown; to?: unknown; media?: unknown;
-    oneTimeView?: unknown; oneTimeConsumed?: unknown;
+    oneTimeView?: unknown; oneTimeConsumed?: unknown; deleteAt?: unknown;
   } | undefined,
   fileId: string, peer?: string, deletionRow?: unknown,
 ): boolean {
   if (deletionRow !== undefined ||
-      !message || message.oneTimeView !== true ||
+      !message || !isMessageWithinRetention(message) || message.oneTimeView !== true ||
       message.oneTimeConsumed === true || messageMediaFileId(message) !== fileId)
     return false;
   return peer === undefined ||
