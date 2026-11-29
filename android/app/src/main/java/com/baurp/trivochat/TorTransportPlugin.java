@@ -53,6 +53,7 @@ public class TorTransportPlugin extends Plugin {
             o.put("onion", null);
             o.put("socksPort", 0);
             o.put("servicePort", 0);
+            o.put("inboundListening", false);
             o.put("lastError", "service not started");
             return o;
         }
@@ -62,6 +63,7 @@ public class TorTransportPlugin extends Plugin {
         o.put("onion", s.onionAddress);
         o.put("socksPort", s.socksPort);
         o.put("servicePort", TorOnionService.VIRTUAL_PORT);
+        o.put("inboundListening", s.isInboundListenerActive());
         o.put("lastError", s.lastError);
         return o;
     }
@@ -176,7 +178,7 @@ public class TorTransportPlugin extends Plugin {
             TorOnionService svc = TorOnionService.get();
             while (System.currentTimeMillis() < deadline) {
                 svc = TorOnionService.get();
-                if (svc != null && svc.onionAddress != null) break;
+                if (svc != null && svc.onionAddress != null && svc.isInboundListenerActive()) break;
                 try {
                     Thread.sleep(500);
                 } catch (InterruptedException e) {

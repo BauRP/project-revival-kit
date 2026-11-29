@@ -61,6 +61,7 @@ import { nextMissingChunkPage, initialTransferWindow } from "./media-retry-polic
 import { hasTransferTimedOut } from "./media-timeout-policy";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
 import { shouldApplyRemoteReaction, isCurrentReactionEnqueue } from "./reaction-policy";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
@@ -105,6 +106,7 @@ export type DeliveryState = "sent" | "delivered";
 let selfOnion: string | null = null;
 let signingSecret: string | null = null;
 let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
+let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
 let starting: Promise<string> | null = null;
@@ -181,8 +183,9 @@ export function onionOnDelivery(cb: (messageId: string, state: DeliveryState) =>
 }
 
 function notifyStatus(status: TorStatus): void {
-  torStatus = status;
-  safeEach(statusListeners, status);
+  torStatusRevision++;
+  torStatus = verifyLocalTorStatus(status, selfOnion);
+  safeEach(statusListeners, torStatus);
 }
 function markReachable(peer: string, ok: boolean): void {
   if (!isValidOnion(peer)) return;
@@ -241,6 +244,7 @@ export async function onionInit(): Promise<string> {
       throw new Error("TOR_UNAVAILABLE: native Android runtime required");
     }
     await bindNativeListeners();
+    const startRevision = torStatusRevision;
     const res = await TorTransport.start({
       label: onion,
       secretKey: torServiceKeyFromSigningSecret(signingSecret as string),
@@ -257,15 +261,19 @@ export async function onionInit(): Promise<string> {
       });
       throw new Error("TOR_IDENTITY_MISMATCH: published hidden service key differs from local identity");
     }
-    notifyStatus({
-      running: res.running,
-      bootstrapped: res.bootstrapped,
-      bootstrapPercent: res.bootstrapPercent,
-      onion: published,
-      socksPort: res.socksPort,
-      servicePort: res.servicePort,
-      lastError: res.lastError ?? null,
-    });
+    // A later native event or stop may already have superseded this result.
+    if (isCurrentTorStatusRead(startRevision, torStatusRevision)) {
+      notifyStatus({
+        running: res.running,
+        bootstrapped: res.bootstrapped,
+        bootstrapPercent: res.bootstrapPercent,
+        onion: published,
+        socksPort: res.socksPort,
+        servicePort: res.servicePort,
+        inboundListening: res.inboundListening,
+        lastError: res.lastError ?? null,
+      });
+    }
     // Replay after the hidden service starts, so deferred application ACKs
     // have a usable route. Do not delay opening the app on a large backlog.
     void replayNativeInbound().catch((error) =>
@@ -358,7 +366,7 @@ async function bindNativeListeners(): Promise<void> {
  * protection against a global network observer. No backend is required.
  */
 export async function onionSendCoverFrame(): Promise<boolean> {
-  if (!isTorNativeAvailable() || !torStatus.running || !torStatus.bootstrapped)
+  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus))
     return false;
   const peers = (await getAllContacts()).map((c) => c.onion)
     .filter((peer) => isValidOnion(peer) && onionIsConnectedTo(peer));
@@ -1559,8 +1567,10 @@ async function pollTick(): Promise<void> {
   polling = true;
   try {
     if (isTorNativeAvailable()) {
-      const status = await TorTransport.getStatus().catch(() => torStatus);
-      notifyStatus(status);
+      const revision = torStatusRevision;
+      const status = await TorTransport.getStatus().catch(() =>
+        unavailableTorStatus("Native Tor status unavailable"));
+      if (isCurrentTorStatusRead(revision, torStatusRevision)) notifyStatus(status);
     }
     await drainOutbox();
     if (isTorNativeAvailable()) await replayNativeInbound();

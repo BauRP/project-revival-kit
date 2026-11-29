@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isTorServiceReady } from "../tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "../tor-status-policy";
 import type { TorStatus } from "../tor-native";
 import { onionFromPublicKey } from "../onion-id";
 
 const ready: TorStatus = {
   running: true, bootstrapped: true, bootstrapPercent: 100,
   onion: onionFromPublicKey(new Uint8Array(32).fill(1)), socksPort: 9050, servicePort: 8443,
+  inboundListening: true,
   lastError: null,
 };
 
@@ -41,5 +42,29 @@ describe("native Tor status never trusts invalid endpoint metadata", () => {
   it("rejects impossible TCP ports", () => {
     expect(isTorServiceReady({ ...ready, socksPort: 65536 })).toBe(false);
     expect(isTorServiceReady({ ...ready, servicePort: 65536 })).toBe(false);
+  });
+});
+
+describe("live native listener and identity status", () => {
+  it("requires affirmative native listener evidence", () => {
+    expect(isTorServiceReady({ ...ready, inboundListening: false })).toBe(false);
+    expect(isTorServiceReady({ ...ready, inboundListening: undefined })).toBe(false);
+  });
+  it("rejects status events from a different or unverified local identity", () => {
+    const other = onionFromPublicKey(new Uint8Array(32).fill(2));
+    expect(isTorServiceReady(verifyLocalTorStatus(ready, other))).toBe(false);
+    expect(isTorServiceReady(verifyLocalTorStatus(ready, null))).toBe(false);
+    expect(isTorServiceReady(verifyLocalTorStatus(ready, ready.onion))).toBe(true);
+  });
+  it("keeps bootstrap without publication distinct from verified readiness", () => {
+    const booting = { ...ready, onion: null, bootstrapped: false, bootstrapPercent: 25 };
+    expect(verifyLocalTorStatus(booting, ready.onion)).toEqual(booting);
+    expect(isTorServiceReady(booting)).toBe(false);
+    expect(isTorServiceReady(unavailableTorStatus("Native status unavailable"))).toBe(false);
+    expect(isTorServiceReady(verifyLocalTorStatus({ ...ready, bootstrapPercent: NaN }, ready.onion))).toBe(false);
+  });
+  it("ignores a delayed status read after a newer event or stop", () => {
+    expect(isCurrentTorStatusRead(4, 4)).toBe(true);
+    expect(isCurrentTorStatusRead(4, 5)).toBe(false);
   });
 });

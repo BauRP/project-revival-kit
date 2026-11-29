@@ -109,7 +109,7 @@ public class TorOnionService extends Service {
     private final AtomicBoolean listenerLoopRunning = new AtomicBoolean(false);
     private final AtomicBoolean onionProvisioning = new AtomicBoolean(false);
 
-    private ServerSocket serverSocket;
+    private volatile ServerSocket serverSocket;
     private TorControlConnection control;
     private PowerManager.WakeLock wakeLock;
     private String requestedSecretKey = null;
@@ -580,7 +580,7 @@ public class TorOnionService extends Service {
             // Duplicate STATUS_ON broadcasts are common during reconnect.
             // Rebinding the listener can otherwise race with an older accept
             // loop and strand the hidden service on a closed local socket.
-            if (onionAddress != null && serverSocket != null && !serverSocket.isClosed())
+            if (onionAddress != null && isInboundListenerActive())
                 return;
             if (torServiceInstance != null) {
                 control = torServiceInstance.getTorControlConnection();
@@ -690,6 +690,13 @@ public class TorOnionService extends Service {
         workers.execute(() -> acceptLoop(active));
     }
 
+    /** Local liveness only, not proof that a remote peer can reach the onion. */
+    public boolean isInboundListenerActive() {
+        ServerSocket active = serverSocket;
+        return running && bootstrapped && !shuttingDown && listenerLoopRunning.get()
+                && active != null && active.isBound() && !active.isClosed();
+    }
+
     private void closeServerSocket() {
         listenerLoopRunning.set(false);
         try {
@@ -735,7 +742,10 @@ public class TorOnionService extends Service {
         }
         // A stale worker may exit after a replacement listener starts.
         // Only the current socket may reset the global running marker.
-        if (serverSocket == active) listenerLoopRunning.set(false);
+        if (serverSocket == active) {
+            listenerLoopRunning.set(false);
+            publishStatus();
+        }
     }
 
     private void handleInbound(Socket client) {

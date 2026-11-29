@@ -21,6 +21,8 @@ export interface TorStatus {
   onion: string | null;
   socksPort: number;
   servicePort: number;
+  /** Native evidence that the local onion listener is still accepting connections. */
+  inboundListening?: boolean;
   lastError?: string | null;
 }
 
@@ -79,5 +81,6 @@ export const TOR_UNAVAILABLE_STATUS: TorStatus = {
   onion: null,
   socksPort: 0,
   servicePort: 0,
+  inboundListening: false,
   lastError: "Tor transport requires the native Android build",
 };

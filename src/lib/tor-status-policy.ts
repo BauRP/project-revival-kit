@@ -1,11 +1,43 @@
 import type { TorStatus } from "./tor-native";
 import { isValidOnion } from "./onion-id";
 
+/** Do not treat the absence of a native listener signal as proof of readiness.
+ * An older native bridge or a failed status read must remain unverified.
+ */
+export function unavailableTorStatus(reason: string): TorStatus {
+  return {
+    running: false, bootstrapped: false, bootstrapPercent: 0,
+    onion: null, socksPort: 0, servicePort: 0, inboundListening: false,
+    lastError: reason,
+  };
+}
+
+export function verifyLocalTorStatus(status: TorStatus, expectedOnion: string | null): TorStatus {
+  if (!status || typeof status.running !== "boolean" ||
+      typeof status.bootstrapped !== "boolean" ||
+      !Number.isSafeInteger(status.bootstrapPercent) ||
+      status.bootstrapPercent < 0 || status.bootstrapPercent > 100 ||
+      (status.onion !== null && typeof status.onion !== "string")) {
+    return unavailableTorStatus("Invalid native Tor status");
+  }
+  if (status.onion !== null &&
+      (!expectedOnion || status.onion !== expectedOnion || !isValidOnion(status.onion))) {
+    return unavailableTorStatus("Published onion does not match the local identity key");
+  }
+  return { ...status };
+}
+
+/** A pending poll cannot supersede a later native event or explicit stop. */
+export function isCurrentTorStatusRead(startRevision: number, currentRevision: number): boolean {
+  return startRevision === currentRevision;
+}
+
 /** A published-looking address alone does not prove Tor is actually usable. */
 export function isTorServiceReady(status: TorStatus): boolean {
   return status.running === true &&
     status.bootstrapped === true &&
     status.bootstrapPercent === 100 &&
+    status.inboundListening === true &&
     typeof status.onion === "string" &&
     /^[a-z2-7]{56}\.onion$/.test(status.onion) &&
     isValidOnion(status.onion) &&

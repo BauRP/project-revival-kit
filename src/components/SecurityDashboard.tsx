@@ -32,10 +32,14 @@ const SecurityDashboard = () => {
   useEffect(() => onionOnStatus(setTorState), []);
   const torConnected = isTorServiceReady(torState);
   const torStatusText = torConnected
-    ? "Tor подключён — скрытый сервис активен"
-    : torState.running
-      ? `Tor подключается — ${torState.bootstrapPercent}%`
-      : "Tor отключён";
+    ? "Tor подключён — локальный приёмник активен"
+    : torState.lastError
+      ? "Состояние Tor не подтверждено"
+      : torState.running && torState.bootstrapped
+        ? "Сеть Tor запущена — ожидается приём сообщений"
+        : torState.running
+          ? `Tor подключается — ${torState.bootstrapPercent}%`
+          : "Tor отключён";
 
   const statusItems = [
     {
