@@ -63,7 +63,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
-import { shouldApplyRemoteReaction, isCurrentReactionEnqueue } from "./reaction-policy";
+import { shouldApplyRemoteReaction, isCurrentReactionEnqueue, isCurrentQueuedReaction } from "./reaction-policy";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
@@ -474,8 +474,11 @@ export async function onionSendDispatch(
         const mid = payload.messageId;
         if (typeof mid !== "string" || !mid || mid.length > 128)
           throw new Error("Invalid queued reaction message ID");
-        if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(mid))))
-          throw new Error("Cannot queue reaction for deleted message");
+        const parent = await dxdb.messages.get(mid);
+        const erased = await dxdb.lifecycle.get(deletedMessageKey(mid));
+        if (!selfOnion || hasStoredDeletedMessageMarker(erased) ||
+            !canReactToVisibleMessage(parent, to, selfOnion, erased?.data))
+          throw new Error("Cannot queue reaction for unavailable message");
         const matches = await dxdb.lifecycle.where("messageId").equals(mid)
           .filter((row) => isCurrentReactionEnqueue(
             row, to, mid, id, payload.emoji, payload.updatedAt,
@@ -570,6 +573,27 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
       return !hasStoredDeletedMessageMarker(erased) &&
         (!original || isMessageWithinRetention(original));
+    });
+    if (!eligible) return false;
+  }
+  if (rec.kind === "message_reaction") {
+    // Resolve the current immutable event through the peer's reaction rows.
+    // This also covers retries after restart and toggles during permission
+    // reads. A frame already being sent cannot be recalled.
+    const eligible = await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.lifecycle], async () => {
+      const current = await dxdb.outbox.get(id);
+      if (!current || !sameOutboxFrameForResult(current, rec)) return false;
+      if (!selfOnion) return false;
+      const row = await dxdb.lifecycle.where("chatKey").equals(`reaction::${rec.peer}`)
+        .filter(candidate => isCurrentQueuedReaction(candidate, rec.peer, selfOnion!, id)).first();
+      if (row) {
+        const parent = await dxdb.messages.get(row.messageId);
+        const erased = await dxdb.lifecycle.get(deletedMessageKey(row.messageId));
+        if (!hasStoredDeletedMessageMarker(erased) &&
+            canReactToVisibleMessage(parent, rec.peer, selfOnion, erased?.data)) return true;
+      }
+      await dxdb.outbox.delete(id);
+      return false;
     });
     if (!eligible) return false;
   }

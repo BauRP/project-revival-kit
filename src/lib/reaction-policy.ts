@@ -55,3 +55,39 @@ export function isCurrentReactionEnqueue(
     row.data?.outboundPending === true && row.data?.emoji === emoji &&
     Number.isSafeInteger(updatedAt) && row.updatedAt === updatedAt;
 }
+
+/** A queued event can be sent only while its canonical durable reaction
+ * still represents the latest local toggle. outboundPending may be false:
+ * it means the sealed outbox owns the event, not that the peer ACKed it.
+ */
+export function isCurrentQueuedReaction(
+  row: { key: string; chatKey: string; messageId: string; updatedAt: number;
+    data: Record<string, unknown> }, peer: string, self: string, eventId: string,
+): boolean {
+  if (!self || !peer || self === peer || !eventId ||
+      typeof row.messageId !== "string" || !row.messageId ||
+      row.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(row.messageId)) return false;
+  const emoji = row.data?.emoji;
+  return row.chatKey === `reaction::${peer}` &&
+    row.key === JSON.stringify(["reaction", peer, row.messageId, self]) &&
+    row.data?.reactorId === self && row.data?.outboundEventId === eventId &&
+    Number.isSafeInteger(row.updatedAt) && row.updatedAt > 0 &&
+    (emoji === null || (typeof emoji === "string" && emoji.length > 0 && emoji.length <= 24));
+}
+
+/** Keep the visible map scoped to the current conversation and live messages.
+ * A deleted, expired or unrelated parent cannot grant display of a reaction.
+ */
+export function visibleReactionActors(
+  actors: Record<string, string>, message: { from?: unknown; to?: unknown } | undefined,
+  peer: string, deleted: boolean, withinRetention: boolean,
+): Record<string, string> | undefined {
+  if (!message || deleted || !withinRetention || message.from === message.to ||
+      (message.from !== peer && message.to !== peer) ||
+      typeof message.from !== "string" || typeof message.to !== "string") return undefined;
+  const visible: Record<string, string> = Object.create(null);
+  for (const actor of [message.from, message.to]) {
+    if (Object.prototype.hasOwnProperty.call(actors, actor)) visible[actor] = actors[actor];
+  }
+  return visible;
+}

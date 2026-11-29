@@ -25,7 +25,16 @@ function preference(key: string, fallback: boolean): boolean {
 }
 
 /** Respect privacy preferences BEFORE constructing any notification payload. */
-export async function notifyIncomingMessage(title: string, body: string, policy: Omit<NotificationPolicyInput, "enabled"> = {}): Promise<void> {
+export async function notifyIncomingMessage(
+  title: string, body: string, policy: Omit<NotificationPolicyInput, "enabled"> = {},
+  recheck?: () => Promise<Omit<NotificationPolicyInput, "enabled"> | null>,
+): Promise<void> {
+  const allowedNow = async (): Promise<boolean> => {
+    const current = recheck ? await recheck() : policy;
+    return current !== null && shouldNotifyChat({
+      ...current, enabled: preference("trivo-notifications", true),
+    });
+  };
   if (!shouldNotifyChat({ ...policy, enabled: preference("trivo-notifications", true) })) return;
   if (!isNative()) {
     // Browser notifications are best-effort UI side effects, not delivery or
@@ -34,6 +43,7 @@ export async function notifyIncomingMessage(title: string, body: string, policy:
     try {
       if (typeof window === "undefined" || !("Notification" in window) ||
           Notification.permission !== "granted") return;
+      if (!await allowedNow() || Notification.permission !== "granted") return;
       const { title: safeTitle, body: safeBody } =
         safeNotificationText(title, body, preference("trivo-hide-content", true));
       new Notification(safeTitle, { body: safeBody });
@@ -49,8 +59,7 @@ export async function notifyIncomingMessage(title: string, body: string, policy:
     // Native permission checks yield to Settings/UI. The user may have
     // disabled alerts or hidden previews while the permission call ran.
     // Recheck both preferences immediately before scheduling private content.
-    if (!shouldNotifyChat({ ...policy, enabled: preference("trivo-notifications", true) }))
-      return;
+    if (!await allowedNow()) return;
     const { title: safeTitle, body: safeBody } =
       safeNotificationText(title, body, preference("trivo-hide-content", true));
     await LocalNotifications.schedule({

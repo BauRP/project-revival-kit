@@ -4,8 +4,9 @@ import { onionRegisterIncomingListener, onionSendDispatch, ensureLocalIdentity }
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
-import { canReactToVisibleMessage, pruneDeletedReactionMap, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { normalizeLegacyReactions, isRecoverableReactionRow } from "./reaction-policy";
+import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
+import { normalizeLegacyReactions, isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
+import { isMessageWithinRetention } from "./message-retention";
 
 /** Reactions are durable Dexie records, with tombstones for removals. */
 export type ReactionMap = Record<string, Record<string, string>>;
@@ -37,18 +38,25 @@ export async function getReactions(chatId: string): Promise<ReactionMap> {
   });
   const ids = Object.keys(map);
   if (!ids.length) return map;
-  const deleted = new Set<string>();
-  // Large restored chats can carry many legacy reactions; never allocate
-  // a single enormous IndexedDB bulkGet request to check their tombstones.
-  for (let start = 0; start < ids.length; start += 256) {
-    const batch = ids.slice(start, start + 256);
-    const tombstones = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
-    for (let index = 0; index < batch.length; index++) {
-      if (hasReactionDeletionMarker(tombstones[index]))
-        deleted.add(batch[index]);
+  const visible: ReactionMap = Object.create(null);
+  // Read actual parent messages and tombstones in one snapshot, in bounded
+  // batches. Do not surface reactions from another chat or expired history.
+  await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    for (let start = 0; start < ids.length; start += 256) {
+      const batch = ids.slice(start, start + 256);
+      const [parents, tombstones] = await Promise.all([
+        dxdb.messages.bulkGet(batch),
+        dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey)),
+      ]);
+      for (let index = 0; index < batch.length; index++) {
+        const parent = parents[index];
+        const actors = visibleReactionActors(map[batch[index]], parent, chatId,
+          hasReactionDeletionMarker(tombstones[index]), isMessageWithinRetention(parent));
+        if (actors && Object.keys(actors).length) visible[batch[index]] = actors;
+      }
     }
-  }
-  return deleted.size ? pruneDeletedReactionMap(map, deleted) : map;
+  });
+  return visible;
 }
 
 /** Monotonic local/remote timestamp to preserve rapid successive reaction changes. */

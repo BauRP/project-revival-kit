@@ -62,3 +62,22 @@ describe("browser notification failures must not break incoming messages", () =>
     expect(shown).toEqual([{ title: "Trivo Chat", body: "Новое сообщение" }]);
   });
 });
+
+describe("current notification eligibility", () => {
+  it("suppresses a late notification when the current message or chat is no longer eligible", async () => {
+    const shown = vi.fn();
+    vi.stubGlobal("window", { Notification: true });
+    class AllowedNotification {
+      static permission = "granted";
+      constructor(title: string) { shown(title); }
+    }
+    vi.stubGlobal("Notification", AllowedNotification);
+    vi.stubGlobal("localStorage", { getItem: () => null });
+    for (const current of [null, {blocked:true}, {mutedUntil:Date.now()+60000}]) {
+      await notifyIncomingMessage("Peer","Private",{},async () => current);
+    }
+    expect(shown).not.toHaveBeenCalled();
+    await notifyIncomingMessage("Peer","Private",{},async () => ({}));
+    expect(shown).toHaveBeenCalledOnce();
+  });
+});

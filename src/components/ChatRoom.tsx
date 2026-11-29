@@ -416,8 +416,17 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   // Phase 2 §5 — load reactions for the open chat.
   useEffect(() => {
     if (!chatId) return;
-    void getReactions(chatId).then(setReactions);
-    return subscribeReactions(chatId, setReactions);
+    let active = true;
+    let revision = 0;
+    const unsubscribe = subscribeReactions(chatId, (map) => {
+      revision++;
+      if (active) setReactions(map);
+    });
+    const initial = revision;
+    void getReactions(chatId).then((map) => {
+      if (active && revision === initial) setReactions(map);
+    }).catch((error) => console.warn("[reactions] hydration failed", error));
+    return () => { active = false; unsubscribe(); };
   }, [chatId]);
 
   // Phase 2 §3 — when the user types a new URL, clear any prior dismissal so
@@ -685,6 +694,19 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             void getChatPreferences(chatId).then((prefs) => notifyIncomingMessage(
               name, msg.text || (msg as any).media?.name || "New media",
               { mutedUntil: prefs.mutedUntil, blocked: prefs.blocked, silent: !!(msg as any).silent },
+              async () => {
+                const { dxdb } = await import("@/lib/dexie-db");
+                const { deletedMessageKey, hasStoredDeletedMessageMarker } = await import("@/lib/message-deletion-policy");
+                const { isMessageWithinRetention } = await import("@/lib/message-retention");
+                const latest = await getChatPreferences(chatId);
+                const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+                  const stored = await dxdb.messages.get(msg.id);
+                  return !!stored && stored.from === msg.from && stored.to === msg.to &&
+                    isMessageWithinRetention(stored) &&
+                    !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(msg.id)));
+                });
+                return eligible ? { mutedUntil: latest.mutedUntil, blocked: latest.blocked, silent: !!msg.silent } : null;
+              },
             )).catch((error) => console.warn("[notifications] chat policy unavailable", error));
           }
           if (isValidOnion(msg.from)) void sendReadReceipt(msg.from, msg.id).catch(() => undefined);
