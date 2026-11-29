@@ -23,6 +23,7 @@ import {
   type P2PMessage,
 } from "@/lib/p2p";
 import { startMediaCacheMonitor } from "@/lib/dexie-db";
+import { startIncomingNotificationMonitor } from "@/lib/incoming-notifications";
 import { TransportStatusChip } from "@/components/TransportStatusChip";
 import { executePanic, createPanicLongPress } from "@/lib/panic";
 import { startPresence, setInvisibleMode } from "@/lib/presence";
@@ -83,6 +84,14 @@ const Index = () => {
       handleUnlock();
     }
   }, [biometricLocked, handleUnlock]);
+
+  // One notification subscriber for the entire signed-in workspace, not
+  // one per mounted conversation. Navigation and language changes do not
+  // restart it; identity changes cancel pending notification work.
+  useEffect(() => {
+    if (!userId) return;
+    return startIncomingNotificationMonitor(userId);
+  }, [userId]);
 
   // Invisible Mode → presence ONLY. Never touches ad rendering.
   useEffect(() => {

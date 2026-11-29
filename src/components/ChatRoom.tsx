@@ -108,7 +108,6 @@ import { blockUser, unblockUser } from "@/lib/report";
 import { clearMessagesForChat } from "@/lib/p2p";
 import { dbGet, dbPut, dbDelete } from "@/lib/storage";
 import {
-  notifyIncomingMessage,
   translateIncomingMessage,
   translateOutgoingInverse,
 } from "@/lib/notifications";
@@ -689,26 +688,6 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
               ),
             );
           });
-          // Strict silent flag honored — suppress notification ping when set.
-          if (!(msg as any).silent) {
-            void getChatPreferences(chatId).then((prefs) => notifyIncomingMessage(
-              name, msg.text || (msg as any).media?.name || "New media",
-              { mutedUntil: prefs.mutedUntil, blocked: prefs.blocked, silent: !!(msg as any).silent },
-              async () => {
-                const { dxdb } = await import("@/lib/dexie-db");
-                const { deletedMessageKey, hasStoredDeletedMessageMarker } = await import("@/lib/message-deletion-policy");
-                const { isMessageWithinRetention } = await import("@/lib/message-retention");
-                const latest = await getChatPreferences(chatId);
-                const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-                  const stored = await dxdb.messages.get(msg.id);
-                  return !!stored && stored.from === msg.from && stored.to === msg.to &&
-                    isMessageWithinRetention(stored) &&
-                    !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(msg.id)));
-                });
-                return eligible ? { mutedUntil: latest.mutedUntil, blocked: latest.blocked, silent: !!msg.silent } : null;
-              },
-            )).catch((error) => console.warn("[notifications] chat policy unavailable", error));
-          }
           if (isValidOnion(msg.from)) void sendReadReceipt(msg.from, msg.id).catch(() => undefined);
         }
       }

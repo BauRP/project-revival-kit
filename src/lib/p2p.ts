@@ -71,7 +71,13 @@ onionRegisterIncomingListener((payload) => {
   if (payload.type !== "text_message" ||
       typeof payload.id !== "string" || typeof payload.from !== "string") return;
   void (async () => {
-    const stored = await dxdb.messages.get(payload.id as string);
+    const stored = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      const id = payload.id as string;
+      const row = await dxdb.messages.get(id);
+      if (!row || hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id))))
+        return undefined;
+      return row;
+    });
     if (!stored || stored.from !== payload.from || stored.to !== payload.to ||
         !isMessageWithinRetention(stored)) return;
     const msg = { ...stored } as unknown as P2PMessage;
