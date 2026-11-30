@@ -135,3 +135,7 @@ trivo-sync-elite-main/
 ## 14. Миграция и восстановление защищённых вложений (2026-11-30)
 
 - Android media monitor: bounded legacy scan → durable optimistic claim → authenticated encryption outside transaction → compare claim and canonical consumed marker → atomic replacement. Сбой оставляет оригинал; повторный запуск возобновляет миграцию. Restore: consistent eligibility snapshot → encrypt selected portable files under destination key → repeat live deletion/consumption checks in atomic restore → commit only prepared ciphertext or abort. Local-only storage fields prohibited in V3. Не гарантирует физического стирания прежних plaintext страниц; открытые metadata и messages/lifecycle ещё не защищены полностью.
+
+## 15. Шифрование текста отредактированных сообщений (2026-11-30)
+
+- Локальный и входящий lifecycle edit: AES-GCM sealedEditedText с AAD record key; flags остаются открытыми для существующих правил удаления и закрепления. UI read раскрывает текст и ограниченно мигрирует legacy edits, проверяя canonical deletion; backup V3 раскрывает текст перед экспортом и шифрует при restore. Inventory включает edit envelope. Исходный текст messages и остальные lifecycle fields ещё не переведены на полное шифрование.
