@@ -1,0 +1,72 @@
+import { describe, expect, it, vi } from "vitest";
+import { PollLanes } from "../poll-lanes";
+
+const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+
+describe("independent Tor maintenance lanes", () => {
+  it("keeps status and incoming replay responsive during a slow outgoing attempt", async () => {
+    const lanes = new PollLanes(vi.fn());
+    let release!: () => void;
+    const outgoing = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+    const status = vi.fn(async () => {});
+    const inbound = vi.fn(async () => {});
+    lanes.start();
+    lanes.run("outbound", outgoing);
+    lanes.run("outbound", outgoing);
+    lanes.run("status", status);
+    lanes.run("inbound", inbound);
+    await flush();
+    expect(outgoing).toHaveBeenCalledTimes(1);
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(inbound).toHaveBeenCalledTimes(1);
+    lanes.run("status", status);
+    await flush();
+    expect(status).toHaveBeenCalledTimes(2);
+    release();
+    await flush();
+    lanes.stop();
+  });
+  it("invalidates old work across a restart without overlapping a lane", async () => {
+    const lanes = new PollLanes(vi.fn());
+    let guard = () => false;
+    let release!: () => void;
+    lanes.start();
+    lanes.run("outbound", active => {
+      guard = active;
+      return new Promise<void>(resolve => { release = resolve; });
+    });
+    await flush();
+    expect(guard()).toBe(true);
+    lanes.stop();
+    lanes.start();
+    expect(guard()).toBe(false);
+    const next = vi.fn(async () => {});
+    lanes.run("outbound", next);
+    await flush();
+    expect(next).not.toHaveBeenCalled();
+    release();
+    await flush();
+    lanes.run("outbound", next);
+    await flush();
+    expect(next).toHaveBeenCalledTimes(1);
+    lanes.stop();
+  });
+  it("does not start deferred work after stop and recovers rejected lanes", async () => {
+    const report = vi.fn();
+    const lanes = new PollLanes(report);
+    const work = vi.fn(async () => {});
+    lanes.start();
+    lanes.run("status", work);
+    lanes.stop();
+    await flush();
+    expect(work).not.toHaveBeenCalled();
+    lanes.start();
+    lanes.run("status", async () => { throw new Error("bridge"); });
+    await flush();
+    expect(report).toHaveBeenCalledWith("status");
+    lanes.run("status", work);
+    await flush();
+    expect(work).toHaveBeenCalledTimes(1);
+    lanes.stop();
+  });
+});

@@ -50,6 +50,7 @@ import { isTorPaddingEnabled } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
+import { PollLanes } from "./poll-lanes";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
@@ -754,8 +755,8 @@ async function drainOutboxFor(peer: string): Promise<void> {
   }
 }
 
-export async function drainOutbox(): Promise<void> {
-  if (!isTorNativeAvailable()) return;
+export async function drainOutbox(active: () => boolean = () => true): Promise<void> {
+  if (!active() || !isTorNativeAvailable()) return;
   const now = Date.now();
   // Restrict the indexed scan to due events, while preserving original
   // creation ordering and holding IDs/timestamps instead of sealed frames.
@@ -766,10 +767,12 @@ export async function drainOutbox(): Promise<void> {
   due.sort((a, b) => a.createdAt - b.createdAt);
   const failedPeers = new Set<string>();
   for (const item of due) {
+    if (!active()) break;
     if (failedPeers.has(item.peer)) continue;
     const record = await dxdb.outbox.get(item.id);
     if (!record || record.peer !== item.peer) continue;
     if (await shouldPauseBlockedUserDispatch(item.peer, record.kind)) continue;
+    if (!active()) break;
     if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) failedPeers.add(item.peer);
   }
 }
@@ -1739,56 +1742,65 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
 
 // ─── Poll loop ───────────────────────────────────────────────
 
-let polling = false;
+// A slow peer must not freeze the connection indicator or the native inbox.
+// Each lane runs at most once at a time, including across stop/start.
+const pollLanes = new PollLanes((lane) => {
+  console.warn("[onion] background lane failed", lane);
+});
 
-async function pollTick(): Promise<void> {
-  if (polling) return;
-  polling = true;
-  try {
-    if (isTorNativeAvailable()) {
+function pollTick(): void {
+  if (!pollLanes.running) return;
+  if (isTorNativeAvailable()) {
+    pollLanes.run("status", async (active) => {
       const revision = torStatusRevision;
       const status = await TorTransport.getStatus().catch(() =>
         unavailableTorStatus("Native Tor status unavailable"));
-      if (isCurrentTorStatusRead(revision, torStatusRevision)) notifyStatus(status);
-    }
-    await drainOutbox();
-    if (isTorNativeAvailable()) await replayNativeInbound();
-    for (const entry of partialReceives.values()) {
-      if (Date.now() - entry.updatedAt <= POLL_INTERVAL_MS * 2) continue;
-      // Request at most 128 pieces at a time. Rotate the cursor to avoid
-      // repeatedly asking for the first pieces of a multi-gigabyte transfer.
-      const page = nextMissingChunkPage(
-        entry.totalChunks, entry.received, entry.retryCursor ?? 0,
-      );
-      if (page.missing.length) {
+      if (active() && isCurrentTorStatusRead(revision, torStatusRevision)) notifyStatus(status);
+    });
+    // Native replay already has its own single-flight for event-driven calls.
+    // Replay durably received frames even if Tor is currently disconnected.
+    pollLanes.run("inbound", async (active) => {
+      if (active()) await replayNativeInbound();
+    });
+    // No automatic socket attempts while the local service is not verified.
+    // A direct explicit send continues to use the existing durable path.
+    pollLanes.run("outbound", async (active) => {
+      const ready = () => active() && isTorServiceReady(torStatus);
+      if (!ready()) return;
+      await drainOutbox(ready);
+      for (const entry of partialReceives.values()) {
+        if (!ready()) break;
+        if (Date.now() - entry.updatedAt <= POLL_INTERVAL_MS * 2) continue;
+        const page = nextMissingChunkPage(
+          entry.totalChunks, entry.received, entry.retryCursor ?? 0,
+        );
+        if (!page.missing.length) continue;
         entry.retryCursor = page.nextCursor;
-        // Throttle retries even when offline or a peer is unreachable.
         entry.updatedAt = Date.now();
         await sendEphemeral(entry.from, "blob_sync_request", {
           fileId: entry.fileId, missing: page.missing,
         });
       }
+    });
+  }
+  // Expire peer reachability even when native bridge operations are slow.
+  for (const [peer, ts] of reachability) {
+    if (Date.now() - ts >= ONLINE_TTL_MS) {
+      reachability.delete(peer);
+      safeEach(connectionListeners, peer, false);
     }
-    for (const [peer, ts] of reachability) {
-      if (Date.now() - ts >= ONLINE_TTL_MS) {
-        reachability.delete(peer);
-        safeEach(connectionListeners, peer, false);
-      }
-    }
-  } catch (e) {
-    console.warn("[onion] poll tick failed", e);
-  } finally {
-    polling = false;
   }
 }
 
 export function startPolling(): void {
   if (pollTimer) return;
-  pollTimer = setInterval(() => void pollTick(), POLL_INTERVAL_MS);
-  void pollTick();
+  pollLanes.start();
+  pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
+  pollTick();
 }
 
 export function stopPolling(): void {
+  pollLanes.stop();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
 }
