@@ -175,3 +175,8 @@ trivo-sync-elite-main/
 ## 23. Совместимое шифрование Android Keystore
 
 - SecureVault использует VaultAesGcm: encryption init без caller-supplied IV, 12-byte IV от crypto provider, 128-bit tag, прежнее Base64(iv).Base64(ciphertext), optional AAD для bound schedules. Чтение identity/schedule и START_STICKY recovery требует существующий ключ и не создаёт новый. Создание ALIAS при наличии recovery copy без ключа запрещено. Проверяются фактические размеры ciphertext/plaintext; временные byte arrays plaintext очищаются в finally. Java String не гарантирует физического стирания. Старые envelope форматы сохраняются. JVM тесты проверяют JCE, но не аппаратный AndroidKeyStore provider.
+
+
+## 24. Терминальные записи исходящей очереди и атомарный результат Tor
+
+- Внутренний attemptOutboxOutcome различает sent, failed (socket failure) и skipped (нет допустимой локальной записи/пауза). Public boolean сохраняется. Reconnect/poll drain не блокирует последующие события того же peer из-за локального skip. Проверка text parent, canonical tombstone, route, retention и точного sealed frame выполняется в transaction; terminal outbox rows удаляются без изменения history. Неизвестная identity, конфликтующие route и повреждённый deadline остаются fail-closed для восстановления. После socket I/O обновление retry и статуса sent в одной transaction с повторной проверкой parent/tombstone/expiry/точного frame. ACK remains authoritative. Уже начатый socket не отзывается; очередь всё ещё Dexie/WebView, не автономная native user queue.

@@ -45,6 +45,7 @@ import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
+import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { isTorPaddingEnabled } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
@@ -609,8 +610,11 @@ function backoff(attempts: number): number {
 
 // The poller, a fresh dispatch and peer reconnect can all attempt the same
 // frame at once. Serialize shipping per ID to prevent duplicate network sends.
-const outboxFlights = new Map<string, Promise<boolean>>();
+const outboxFlights = new Map<string, Promise<OutboxAttemptOutcome>>();
 async function attemptOutbox(id: string): Promise<boolean> {
+  return (await attemptOutboxOutcome(id)) === "sent";
+}
+async function attemptOutboxOutcome(id: string): Promise<OutboxAttemptOutcome> {
   const existing = outboxFlights.get(id);
   if (existing) return existing;
   const work = sendOutboxOnce(id);
@@ -619,7 +623,7 @@ async function attemptOutbox(id: string): Promise<boolean> {
     if (outboxFlights.get(id) === work) outboxFlights.delete(id);
   }
 }
-async function sendOutboxOnce(id: string): Promise<boolean> {
+async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   const rec = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts], async () => {
     const queued = await dxdb.outbox.get(id);
     if (!queued) return undefined;
@@ -636,26 +640,27 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
     }
     return queued;
   });
-  if (!rec) return false;
+  if (!rec) return "skipped";
   // The contact might have been blocked AFTER this frame was sealed. Never
   // ship queued user text/profile/reactions against the latest block choice.
   // Keep ciphertext durable and retryable; control events remain eligible.
-  if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return false;
-  if (rec.kind === "profile_update" && !await hasActiveProfileContact(rec.peer)) return false;
+  if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return "skipped";
+  if (rec.kind === "profile_update" && !await hasActiveProfileContact(rec.peer)) return "skipped";
   if (rec.kind === "text_message") {
     // Recheck after the asynchronous block preference read. A due expiry
     // must not send old ciphertext while the retention monitor catches up.
-    const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
+    const eligible = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
       const original = await dxdb.messages.get(id);
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
       const current = await dxdb.outbox.get(id);
-      return !!current && sameOutboxFrameForResult(current, rec) &&
-        !hasStoredDeletedMessageMarker(erased) && !!original &&
-        original.from === selfOnion && original.to === rec.peer &&
-        original.status !== "delivered" && original.status !== "read" &&
-        isMessageWithinRetention(original);
+      if (!current || !sameOutboxFrameForResult(current, rec)) return false;
+      const decision = textOutboxDisposition(original, rec, selfOnion, hasStoredDeletedMessageMarker(erased));
+      // Only retire the sealed queue entry. History and tombstones remain
+      // under their existing atomic retention/deletion policies.
+      if (decision === "retire") await dxdb.outbox.delete(id);
+      return decision === "send";
     });
-    if (!eligible) return false;
+    if (!eligible) return "skipped";
   }
   if (rec.kind === "message_reaction") {
     // Resolve the current immutable event through the peer's reaction rows.
@@ -676,36 +681,36 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
       await dxdb.outbox.delete(id);
       return false;
     });
-    if (!eligible) return false;
+    if (!eligible) return "skipped";
   }
   const ok = await ship(rec.peer, rec.frame, rec.id);
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
   // record that happens to reuse the same immutable event ID.
-  let stillCurrent = false;
-  await dxdb.outbox.where("id").equals(id).modify((current) => {
-    if (!sameOutboxFrameForResult(current, rec)) return;
+  const changedToSent = await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.lifecycle], async () => {
+    const current = await dxdb.outbox.get(id);
+    if (!current || !sameOutboxFrameForResult(current, rec)) return false;
+    if (rec.kind === "text_message") {
+      const message = await dxdb.messages.get(id);
+      const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
+      const decision = textOutboxDisposition(message, rec, selfOnion, hasStoredDeletedMessageMarker(erased));
+      if (decision === "retire") await dxdb.outbox.delete(id);
+      if (decision !== "send") return false;
+    }
     const attempts = current.attempts + 1;
-    current.status = ok ? "sent" : "failed";
-    current.attempts = attempts;
-    current.updatedAt = Date.now();
-    current.nextAttemptAt = current.updatedAt + backoff(attempts);
-    stillCurrent = true;
+    const updatedAt = Date.now();
+    await dxdb.outbox.put({ ...current, status: ok ? "sent" : "failed",
+      attempts, updatedAt, nextAttemptAt: updatedAt + backoff(attempts) });
+    if (!ok || rec.kind !== "text_message") return false;
+    const message = await dxdb.messages.get(id);
+    if (!message) return false;
+    const next = advanceDeliveryStatus(message.status, "sent");
+    if (next === message.status) return false;
+    await dxdb.messages.update(id, { status: next });
+    return true;
   });
-  if (ok && stillCurrent && rec.kind === "text_message") {
-    // The remote ACK can commit while send() is still resolving. Update only
-    // inside an atomic Dexie modify, never from a stale status snapshot.
-    let changedToSent = false;
-    await dxdb.messages.where("id").equals(id).modify((message) => {
-      const next = advanceDeliveryStatus(message.status, "sent");
-      if (next !== message.status) {
-        message.status = next;
-        changedToSent = true;
-      }
-    });
-    if (changedToSent) notifyDelivery(id, "sent");
-  }
-  return ok;
+  if (changedToSent) notifyDelivery(id, "sent");
+  return ok ? "sent" : "failed";
 }
 
 async function drainOutboxFor(peer: string): Promise<void> {
@@ -721,7 +726,7 @@ async function drainOutboxFor(peer: string): Promise<void> {
     if (!current || current.peer !== peer) continue;
     // A blocked user frame must not starve later deletion/control events.
     if (await shouldPauseBlockedUserDispatch(peer, current.kind)) continue;
-    if (!(await attemptOutbox(item.id))) return;
+    if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) return;
   }
 }
 
@@ -741,7 +746,7 @@ export async function drainOutbox(): Promise<void> {
     const record = await dxdb.outbox.get(item.id);
     if (!record || record.peer !== item.peer) continue;
     if (await shouldPauseBlockedUserDispatch(item.peer, record.kind)) continue;
-    if (!(await attemptOutbox(item.id))) failedPeers.add(item.peer);
+    if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) failedPeers.add(item.peer);
   }
 }
 
