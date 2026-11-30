@@ -151,3 +151,7 @@ trivo-sync-elite-main/
 ## 18. Нативные повторы подтверждений доставки
 
 - JS durable dispatch commit → signed sealed ACK → queueCommittedAck → Android Tor service RAM queue → bounded SOCKS retry worker. Monotonic expiry, current onion identity, bounded attempts and stop cancellation. Accepted queue entry is not delivered status. Fallback direct send remains. No durable native user outbox yet; queue does not survive service/process destruction. Native bridge validates outer shape; trusted JS determines ACK kind after commit.
+
+## 19. Постоянный журнал подтверждений доставки Tor
+
+- NativeAckQueue → NativeAckDisk (noBackupFilesDir, AtomicFile, sync, verified commit) сохраняет sealed ACKs и bounded retry state до сетевой попытки. При restart восстановление зарезервированных попыток, wall-clock TTL, fail-closed corrupt journal. Ordinary stop сохраняет очередь; account wipe после stop очищает обе native очереди, identity transfer учитывает ACK count. Пользовательский outbox остаётся в Dexie; ACK retry не является автономной отправкой пользовательских сообщений. Android service должен быть запущен для повторов.
