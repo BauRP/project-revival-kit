@@ -143,3 +143,7 @@ trivo-sync-elite-main/
 ## 16. Шифрование исходного текста сообщений (2026-11-30)
 
 - protected-message-body: AES-GCM sealedMessageBody для text/caption с привязкой к id, from/to/timestamp. Локальные и входящие writers готовят ciphertext до транзакции; duplicate detection открывает snapshot и повторно сверяет body при commit, ACK status остаётся доступным. Chat reader раскрывает тело и ограниченно мигрирует legacy записи; уведомления повторно проверяют canonical deletion и body. V3 раскрывает тело при export и шифрует при restore. Метаданные вложений, routing, expiry, статусы и прочие поля остаются открытыми; полная история ещё не переведена на ciphertext, неоткрытые чаты требуют дальнейшей миграции.
+
+## 17. Автоматическое шифрование старой переписки
+
+- Android media monitor запускает отдельный history sweep каждые 15 секунд. Cursor pages 128, bounded message/edit candidates, crypto outside transaction, compare-and-swap с актуальными флагами, parent и canonical deletion. Повторные проходы и restart сохраняют возможность миграции. Chat reader учитывает параллельную миграцию. Работа привязана к живому WebView; служебные метаданные и физические старые страницы не защищены полностью.
