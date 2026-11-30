@@ -3,7 +3,7 @@
  * Native background reception with the WebView destroyed is separate work.
  */
 import { onP2PMessage, getChatMeta, type P2PMessage } from "./p2p";
-import { dxdb } from "./dexie-db";
+import { dxdb, type StoredMessage } from "./dexie-db";
 import { getChatPreferences } from "./chat-preferences";
 import { shouldBlockIncoming } from "./contacts-filter";
 import { deletedMessageKey, hasStoredDeletedMessageMarker } from "./message-deletion-policy";
@@ -40,7 +40,7 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       if (!current || !sameMessageBody(snapshot, current) ||
           current.oneTimeView !== message.oneTimeView || current.oneTimeConsumed === true)
         return null;
-      const stored = { ...current, text: opened.text };
+      const stored: StoredMessage = { ...current, text: opened.text };
       // Do not show content captured before deletion, expiry or identity
       // changes, even when Android permission checks take a long time.
       if (!active || !stored || stored.from !== message.from || stored.to !== self ||

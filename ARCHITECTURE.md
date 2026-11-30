@@ -203,3 +203,9 @@ trivo-sync-elite-main/
 
 - Signed-in workspace owns reaction recovery monitor: verified Tor status with exact self onion, reconnect and 60-second retry, single-flight per monitor, coalesced triggers, teardown on identity change. Existing durable local pending reaction rows and immutable event IDs reused. Pending flag/parent/identity/block checked before enqueue; canonical queue validation remains authoritative. Existing startup recovery may overlap, existing dispatch single-flight handles same immutable ID. No independent native dispatch; already started network cannot be recalled.
 - Incoming notifications verify exact authenticated body, timestamp, one-time flag and consumed state after reading current chat preferences. Tombstone and retention rechecked; stale ordinary previews and consumed one-time notifications suppressed. Existing system notification already submitted cannot be recalled by this change.
+
+
+## 29. Независимая обработка защищённых отложенных сообщений
+
+- Android dispatch/wake selectors допускают только валидные bound V2 rows; расшифровка и AAD-проверка обязательны при фактической отправке. Повреждённые/legacy rows сохраняются, не отправляются и не блокируют независимые защищённые schedules. Миграция продолжает обработку следующих строк при ошибке отдельной строки, CAS и round-trip неизменны; глобальная проверка полноты миграции продолжает сообщать ошибку и планировать retry. User-facing listOutbox остаётся строгим и сообщает ошибку повреждённого хранилища; count учитывает все строки. Web preview не отправляет Android ciphertext. Нативная отправка при уничтоженном WebView не реализована.
+- Исправлен TS2339 в incoming-notifications: явный StoredMessage сохраняет типизированный index signature при spread; privacy gates не изменены.

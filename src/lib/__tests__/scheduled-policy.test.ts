@@ -216,3 +216,30 @@ describe("blocked scheduled messages are paused without false send failures", ()
     }, 2000)).toThrow();
   });
 });
+
+
+import { classifyScheduledRow } from "../scheduled-policy";
+describe("independent protected schedule eligibility", () => {
+  const valid = { id:"s", chatId:onionFromPublicKey(new Uint8Array(32)),
+    text:"TRIVO-SCHEDULED-V1:V2.iv.cipher", silent:false, createdAt:100, scheduledAt:200 };
+  it("allows only bound Android rows into delivery", () => {
+    expect(classifyScheduledRow(valid,true)).toBe("ready");
+    expect(classifyScheduledRow({...valid,text:"legacy"},true)).toBe("migration");
+    expect(classifyScheduledRow({...valid,text:"TRIVO-SCHEDULED-V1:iv.cipher"},true)).toBe("migration");
+    expect(classifyScheduledRow(valid,false)).toBe("invalid");
+    expect(classifyScheduledRow({...valid,text:"hello"},false)).toBe("ready");
+  });
+  it("keeps malformed or unrelated rows outside the dispatch scan", () => {
+    for (const row of [null, [], {}, {...valid,attempts:-1}, {...valid,chatId:"invalid"},
+      {...valid,scheduledAt:NaN}, {...valid,text:42}, {...valid,silent:"false"}])
+      expect(classifyScheduledRow(row,true)).toBe("invalid");
+  });
+  it("retains independent valid due rows in the existing bounded selector", () => {
+    const rows = [{...valid,id:"bad",scheduledAt:NaN},{...valid,id:"legacy",text:"old"},
+      {...valid,id:"due"},{...valid,id:"future",scheduledAt:999}];
+    const due: Array<typeof valid> = [];
+    for (const row of rows) if (classifyScheduledRow(row,true)==="ready")
+      retainDueScheduled(due,row,300);
+    expect(due.map(row=>row.id)).toEqual(["due"]);
+  });
+});

@@ -1,4 +1,4 @@
-import { nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled } from "./scheduled-policy";
+import { nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -35,7 +35,7 @@ const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
 let wakeGeneration = 0;
 let closed = false;
-let scheduledMigrationReady = !isNative();
+let migrationRunning = false;
 let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let foregroundHandler: (() => void) | null = null;
 // All fire/cancel operations in the same WebView serialize through this mutex.
@@ -103,8 +103,8 @@ async function nextScheduledWake(): Promise<number | null> {
       if (!cursor) return;
       try {
         const item = cursor.value as ScheduledItem;
-        validateStoredScheduledItem(item, isSealedScheduledText(item.text));
-        earliest = Math.min(earliest, scheduledWakeAt(item));
+        if (classifyScheduledRow(item, isNative()) === "ready")
+          earliest = Math.min(earliest, scheduledWakeAt(item));
         cursor.continue();
       } catch (error) {
         validationError = error;
@@ -196,9 +196,7 @@ async function legacyScheduledKeys(): Promise<string[]> {
       if (!cursor) return;
       try {
         const row = cursor.value as ScheduledItem;
-        const encrypted = isSealedScheduledText(row.text);
-        validateStoredScheduledItem(row, encrypted);
-        if (!isBoundScheduledText(row.text)) keys.push(row.id);
+        if (classifyScheduledRow(row, true) === "migration") keys.push(row.id);
         cursor.continue();
       } catch (error) {
         failure = error;
@@ -293,8 +291,8 @@ async function dueScheduledBatch(now: number, limit = 64): Promise<ScheduledItem
       if (!cursor) return;
       try {
         const item = cursor.value as ScheduledItem;
-        validateStoredScheduledItem(item, isSealedScheduledText(item.text));
-        retainDueScheduled(due, item, now, limit);
+        if (classifyScheduledRow(item, isNative()) === "ready")
+          retainDueScheduled(due, item, now, limit);
         cursor.continue();
       } catch (error) {
         failure = error;
@@ -353,9 +351,9 @@ export function registerSender(chatId: string, send: Sender): () => void {
 
 let firingDue = false;
 async function fireDue() {
-  // Do not dispatch legacy plaintext until Android Keystore has secured all
-  // queued messages. An unavailable Keystore means retry, not lost messages.
-  if (firingDue || closed || !scheduledMigrationReady) return;
+  // Only valid, individually authenticated bound Android rows may dispatch.
+  // An unrelated malformed or legacy record must not stall valid schedules.
+  if (firingDue || closed) return;
   firingDue = true;
   timer = null;
   try {
@@ -376,10 +374,9 @@ async function fireDue() {
         if (!current || !sameScheduledState(item, current)) return;
         // A legacy WebView or interrupted migration can leave a new plaintext
         // entry after startup. Do not dispatch it or treat migration as done.
-        if (isNative() && !isBoundScheduledText(current.text)) {
-          scheduledMigrationReady = false;
-          void Promise.resolve().then(initializeScheduledOutbox);
-          throw new Error("Scheduled message requires Android Keystore migration");
+        if (classifyScheduledRow(current, isNative()) !== "ready") {
+          initializeScheduledOutbox();
+          return;
         }
         // The recipient may have been blocked after this schedule was saved.
         // Keep the durable schedule for future unblocking; do not dispatch it
@@ -464,7 +461,7 @@ async function fireDue() {
 }
 
 function scheduleNextWake() {
-  if (typeof window === "undefined" || closed || !scheduledMigrationReady) return;
+  if (typeof window === "undefined" || closed) return;
   const generation = ++wakeGeneration;
   if (timer) {
     clearTimeout(timer);
@@ -523,43 +520,51 @@ export async function migrateLegacyScheduledTexts(): Promise<number> {
         "readonly",
         (store) => store.get(key) as IDBRequest<ScheduledItem | undefined>,
       );
-      if (!item || isBoundScheduledText(item.text)) continue;
-      validateStoredScheduledItem(item, isSealedScheduledText(item.text));
-      const plaintext = await revealScheduledItem(item);
-      const sealed = await protectScheduledItem({ ...item, text: plaintext });
-      const migrated = await updateScheduledIfCurrent(item, (store, current) => {
-        store.put({ ...current, text: sealed });
-      });
-      if (!migrated)
-        throw new Error("Scheduled message changed during Keystore migration; retry required");
-      changed++;
+      if (closed) break;
+      if (!item || classifyScheduledRow(item, true) !== "migration") continue;
+      try {
+        const plaintext = await revealScheduledItem(item);
+        const sealed = await protectScheduledItem({ ...item, text: plaintext });
+        const migrated = await updateScheduledIfCurrent(item, (store, current) => {
+          store.put({ ...current, text: sealed });
+        });
+        if (migrated) changed++;
+      } catch {
+        // Keep the exact legacy row; independent records can still migrate.
+        console.warn("[outbox] scheduled row migration deferred");
+      }
     }
     await assertAllScheduledTextsProtected();
     return changed;
   });
 }
 
-// Never allow an existing plaintext queued message to fire while the
-// Keystore migration is pending. A failed migration retries without deleting.
+// Migration remains retryable; valid protected rows are independently
+// eligible. Never approve a legacy/plaintext Android row for dispatch.
 function initializeScheduledOutbox(): void {
-  if (closed) return;
-  void migrateLegacyScheduledTexts().then(() => {
-    if (closed) return;
-    scheduledMigrationReady = true;
+  if (closed || migrationRunning) return;
+  if (migrationRetryTimer) {
+    clearTimeout(migrationRetryTimer);
     migrationRetryTimer = null;
-    scheduleNextWake();
-  }).catch((error) => {
-    console.error("[outbox] scheduled text migration unavailable; pending messages retained", error);
+  }
+  migrationRunning = true;
+  void migrateLegacyScheduledTexts().catch(() => {
+    console.warn("[outbox] scheduled migration incomplete; pending messages retained");
     if (!closed && typeof window !== "undefined")
-      migrationRetryTimer = setTimeout(initializeScheduledOutbox, 30_000);
+      migrationRetryTimer = setTimeout(initializeScheduledOutbox, 60_000);
+  }).finally(() => {
+    migrationRunning = false;
+    if (!closed) scheduleNextWake();
   });
 }
 if (typeof window !== "undefined") {
   initializeScheduledOutbox();
+  scheduleNextWake();
   // Android may suspend timers when the WebView is backgrounded. Recover
   // overdue scheduled messages immediately upon returning to the foreground.
   foregroundHandler = () => {
     if (closed || document.hidden) return;
+    initializeScheduledOutbox();
     scheduleNextWake();
     void fireDue().catch((error) =>
       console.error("[outbox] unable to resume due messages", error));

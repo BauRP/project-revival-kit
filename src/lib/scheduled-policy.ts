@@ -166,3 +166,21 @@ export function canScheduleRecipient(peer: string): boolean {
   return isLocalSupportPeer(peer) ||
     (typeof peer === "string" && /^[a-z2-7]{56}\.onion$/.test(peer) && isValidOnion(peer));
 }
+
+
+/** Malformed persisted rows remain on disk but never authorize a send or
+ * stall the independent, valid schedules. Android requires bound ciphertext. */
+export function classifyScheduledRow(value: unknown, native: boolean):
+  "ready" | "migration" | "invalid" {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "invalid";
+  const row = value as ScheduledQueueSnapshot;
+  if (typeof row.text !== "string") return "invalid";
+  const sealed = row.text.startsWith("TRIVO-SCHEDULED-V1:") &&
+    row.text.length > "TRIVO-SCHEDULED-V1:".length;
+  try {
+    validateStoredScheduledItem(row, sealed);
+    if (!canScheduleRecipient(row.chatId)) return "invalid";
+  } catch { return "invalid"; }
+  if (native) return row.text.startsWith("TRIVO-SCHEDULED-V1:V2.") ? "ready" : "migration";
+  return sealed ? "invalid" : "ready";
+}
