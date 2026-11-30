@@ -17,7 +17,6 @@ import android.os.IBinder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
-import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
@@ -105,7 +104,7 @@ public class TorOnionService extends Service {
     private volatile boolean initFailed = false;
 
     private final ExecutorService workers = Executors.newCachedThreadPool();
-    private final NativeAckQueue ackQueue = new NativeAckQueue();
+    private volatile NativeAckQueue ackQueue;
     private final ScheduledExecutorService ackWorker = Executors.newSingleThreadScheduledExecutor();
     private final Object ackSocketLock = new Object();
     private Socket ackSocket;
@@ -142,6 +141,7 @@ public class TorOnionService extends Service {
             createChannel();
             acquireWakeLock();
             registerTorStatusReceiver();
+            ackQueue = new NativeAckQueue(new NativeAckDisk(getApplicationContext()));
             ackWorker.scheduleWithFixedDelay(this::retryCommittedAck, 0, 2, TimeUnit.SECONDS);
         } catch (Throwable startupFailure) {
             lastError = "Tor service initialization failed: "
@@ -246,7 +246,7 @@ public class TorOnionService extends Service {
 
     private void shutdown() {
         shuttingDown = true;
-        ackQueue.close();
+        if (ackQueue != null) ackQueue.close();
         synchronized (ackSocketLock) {
             Socks5Client.closeQuietly(ackSocket);
         }
@@ -804,7 +804,8 @@ public class TorOnionService extends Service {
                     || !outer.getString("n").matches("[A-Za-z0-9+/]{32}")
                     || !outer.getString("sig").matches("[A-Za-z0-9+/]{86}==")
                     || !outer.getString("c").matches("[A-Za-z0-9+/]+={0,2}")) return false;
-            return ackQueue.offer(owner, peer, frame, SystemClock.elapsedRealtime());
+            NativeAckQueue queue = ackQueue;
+            return queue != null && !shuttingDown && queue.offer(owner, peer, frame, System.currentTimeMillis());
         } catch (org.json.JSONException failure) {
             return false;
         }
@@ -812,7 +813,9 @@ public class TorOnionService extends Service {
 
     private void retryCommittedAck() {
         if (shuttingDown || !isInboundListenerActive() || socksPort <= 0) return;
-        NativeAckQueue.Entry entry = ackQueue.take(onionAddress, SystemClock.elapsedRealtime());
+        NativeAckQueue queue = ackQueue;
+        if (queue == null) return;
+        NativeAckQueue.Entry entry = queue.take(onionAddress, System.currentTimeMillis());
         if (entry == null) return;
         boolean accepted = false;
         Socket socket = new Socket();
@@ -830,7 +833,7 @@ public class TorOnionService extends Service {
             synchronized (ackSocketLock) {
                 if (ackSocket == socket) ackSocket = null;
             }
-            ackQueue.finish(entry, accepted, SystemClock.elapsedRealtime());
+            queue.finish(entry, accepted, System.currentTimeMillis());
         }
     }
 

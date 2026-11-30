@@ -6,6 +6,8 @@ import android.util.Log;
 
 import com.baurp.trivochat.tor.TorOnionService;
 import com.baurp.trivochat.tor.NativeInboundQueue;
+import com.baurp.trivochat.tor.NativeAckQueue;
+import com.baurp.trivochat.tor.NativeAckDisk;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -108,6 +110,17 @@ public class TorTransportPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void committedAckCount(PluginCall call) {
+        io.execute(() -> {
+            try {
+                JSObject result = new JSObject();
+                result.put("count", NativeAckQueue.storedCount(new NativeAckDisk(getContext())));
+                call.resolve(result);
+            } catch (Exception error) { call.reject("Cannot count native ACK journal", error); }
+        });
+    }
+
+    @PluginMethod
     public void acknowledgeInbound(PluginCall call) {
         String id = call.getString("id", "");
         io.execute(() -> {
@@ -128,7 +141,9 @@ public class TorTransportPlugin extends Plugin {
     public void clearInbound(PluginCall call) {
         io.execute(() -> {
             try {
+                if (TorOnionService.get() != null) throw new IllegalStateException("Stop Tor before clearing queues");
                 NativeInboundQueue.clear(getContext());
+                new NativeAckDisk(getContext()).clear();
                 call.resolve();
             } catch (Exception error) {
                 call.reject("Cannot erase native Tor inbox", error);
@@ -253,11 +268,16 @@ public class TorTransportPlugin extends Plugin {
     /** Accepted into the service retry queue, NOT delivery to the peer. */
     @PluginMethod
     public void queueCommittedAck(PluginCall call) {
-        TorOnionService service = TorOnionService.get();
-        JSObject result = new JSObject();
-        result.put("accepted", service != null && service.queueCommittedAck(
-                call.getString("peer", ""), call.getString("frame", "")));
-        call.resolve(result);
+        final String peer = call.getString("peer", ""), frame = call.getString("frame", "");
+        // Capture the service before scheduling; a delayed request must not
+        // enter a replacement service after logout or identity transfer.
+        final TorOnionService service = TorOnionService.get();
+        io.execute(() -> {
+            JSObject result = new JSObject();
+            result.put("accepted", service != null && service == TorOnionService.get()
+                    && service.queueCommittedAck(peer, frame));
+            call.resolve(result);
+        });
     }
 
     @PluginMethod

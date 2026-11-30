@@ -48,6 +48,62 @@ public final class NativeAckQueueTest {
         q.finish(e, true, 1);
         assertTrue(q.offer(owner, peer, "extra", 1));
     }
+    private static final class MemoryStore implements NativeAckQueue.Store {
+        byte[] bytes;
+        boolean fail;
+        public byte[] read() { return bytes == null ? null : bytes.clone(); }
+        public void write(byte[] next) throws java.io.IOException {
+            if (fail) throw new java.io.IOException("storage unavailable");
+            bytes = next.clone();
+        }
+    }
+
+    @Test public void restoresPendingAndReservedAttemptAfterServiceRestart() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store);
+        assertTrue(q.offer(owner, peer, "one", 100));
+        assertEquals(1, NativeAckQueue.storedCount(store));
+        NativeAckQueue.Entry first = q.take(owner, 100);
+        assertNotNull(first);
+        q.close();
+        NativeAckQueue restarted = new NativeAckQueue(store);
+        assertNull(restarted.take(owner, 2099));
+        NativeAckQueue.Entry retry = restarted.take(owner, 2100);
+        assertNotNull(retry);
+        assertEquals(1, retry.attempts);
+        restarted.finish(retry, true, 2101);
+        assertEquals(0, NativeAckQueue.storedCount(store));
+    }
+
+    @Test public void refusesUncommittedOfferOrAttemptAndRecoversStorage() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store);
+        store.fail = true;
+        assertFalse(q.offer(owner, peer, "one", 100));
+        store.fail = false;
+        assertTrue(q.offer(owner, peer, "one", 101));
+        store.fail = true;
+        assertNull(q.take(owner, 101));
+        store.fail = false;
+        assertNotNull(q.take(owner, 102));
+    }
+
+    @Test public void corruptJournalFailsClosedAndClockRollbackExpires() throws Exception {
+        MemoryStore store = new MemoryStore();
+        store.bytes = new byte[]{1,2,3};
+        NativeAckQueue q = new NativeAckQueue(store);
+        assertFalse(q.offer(owner, peer, "one", 100));
+        assertNull(q.take(owner, 100));
+        try { NativeAckQueue.storedCount(store); fail("corrupt journal must not look empty"); }
+        catch (java.io.IOException expected) {}
+        store.bytes = null;
+        assertTrue(q.offer(owner, peer, "one", 100));
+        q.close();
+        NativeAckQueue restarted = new NativeAckQueue(store);
+        assertNull(restarted.take(owner, 99));
+        assertEquals(0, NativeAckQueue.storedCount(store));
+    }
+
     @Test public void rejectsBadRoutesAndNeverRestartsClosedWork() {
         NativeAckQueue q = new NativeAckQueue();
         assertFalse(q.offer(owner, "example.com", "one", 0));

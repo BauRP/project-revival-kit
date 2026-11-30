@@ -51,7 +51,8 @@ async function assertPristineDevice(): Promise<void> {
     ]);
   // Native count includes damaged frames which cannot be decoded by
   // pendingInbound(); do not let such frames survive a key replacement.
-  const nativeFrames = isTorNativeAvailable() ? (await TorTransport.inboundCount()).count : 0;
+  const nativeFrames = isTorNativeAvailable() ? (await TorTransport.inboundCount()).count +
+    (await TorTransport.committedAckCount()).count : 0;
   // First launch creates a local-only support welcome before the user can
   // open the restore screen. It is not another real identity/conversation.
   // Ignore ONLY that exact built-in fixture. Any user reply or real contact
