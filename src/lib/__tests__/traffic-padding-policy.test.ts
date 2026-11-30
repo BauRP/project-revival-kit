@@ -3,7 +3,7 @@ import nacl from "tweetnacl";
 import { encodeBase64, decodeBase64 } from "tweetnacl-util";
 import { onionFromPublicKey } from "../onion-id";
 import { openFrame, sealFrame } from "../envelope";
-import { allowsExtraTraffic, padTorPlaintext } from "../traffic-padding-policy";
+import { allowsExtraTraffic, padTorPlaintext, coverPayloadBytes, updatesPeerPresence } from "../traffic-padding-policy";
 
 describe("bounded opt-in Tor frame padding", () => {
   it("pads by byte length, preserves JSON and avoids modifying the input", () => {
@@ -48,5 +48,25 @@ describe("bounded opt-in Tor frame padding", () => {
     expect(openFrame(legacy, to, recipientSecret)).toEqual(text);
     const tampered = { ...padded, c: second.c };
     expect(() => openFrame(tampered, to, recipientSecret)).toThrow();
+  });
+});
+
+
+describe("cover traffic isolation", () => {
+  it("uses all four existing small-frame buckets without changing the wire format", () => {
+    const buckets = [512,1024,2048,4096];
+    for (let i = 0; i < 4; i++) {
+      const inner = { kind:"cover", id:"cover-00000000-0000-0000-0000-000000000000",
+        body:{padding:encodeBase64(new Uint8Array(coverPayloadBytes(i)))} };
+      const bytes = new TextEncoder().encode(JSON.stringify(inner));
+      expect(padTorPlaintext(bytes,true).length).toBe(buckets[i]);
+      expect(coverPayloadBytes(i+4)).toBe(coverPayloadBytes(i));
+    }
+    expect(() => coverPayloadBytes(-1)).toThrow();
+  });
+  it("does not infer application presence from dummy packets", () => {
+    expect(updatesPeerPresence("cover")).toBe(false);
+    for (const kind of ["dispatch","ack","hello","blob_chunk"])
+      expect(updatesPeerPresence(kind)).toBe(true);
   });
 });

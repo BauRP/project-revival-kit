@@ -9,20 +9,22 @@
  */
 import { onionSendCoverFrame } from "./onion-engine";
 import { isTorPaddingEnabled } from "./traffic-padding-policy";
+import { CoverSendGate } from "./cover-send-gate";
 const MIN_DELAY_MS = 60_000;
 const JITTER_MS = 60_000;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let epoch = 0;
 let noisePacketsSent = 0;
+const coverGate = new CoverSendGate(() => timer !== null &&
+  isTorPaddingEnabled() && (typeof document === "undefined" || !document.hidden));
 
 function randomDelay(): number {
   const n = crypto.getRandomValues(new Uint32Array(1))[0];
   return MIN_DELAY_MS + n % JITTER_MS;
 }
 async function sendActualCoverPacket(): Promise<void> {
-  if (!isTorPaddingEnabled() || (typeof document !== "undefined" && document.hidden)) return;
-  if (await onionSendCoverFrame()) noisePacketsSent++;
+  if (await coverGate.send(onionSendCoverFrame)) noisePacketsSent++;
 }
 export function startNetworkNoise(): void {
   if (timer !== null) return;
@@ -41,6 +43,7 @@ export function startNetworkNoise(): void {
 }
 export function stopNetworkNoise(): void {
   ++epoch;
+  coverGate.stop();
   if (timer !== null) clearTimeout(timer);
   timer = null;
 }

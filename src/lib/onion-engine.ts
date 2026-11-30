@@ -46,7 +46,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
-import { isTorPaddingEnabled } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, updatesPeerPresence } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -373,8 +373,8 @@ async function bindNativeListeners(): Promise<void> {
  * NOT provide Vuvuzela/Alpenhorn anonymity, constant-rate mixing, or
  * protection against a global network observer. No backend is required.
  */
-export async function onionSendCoverFrame(): Promise<boolean> {
-  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled())
+export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
+  if (!active() || !isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled())
     return false;
   const peers = (await getAllContacts()).map((c) => c.onion)
     .filter((peer) => isValidOnion(peer) && onionIsConnectedTo(peer));
@@ -383,20 +383,21 @@ export async function onionSendCoverFrame(): Promise<boolean> {
   const peer = peers[chooser];
   const allowed = async () => {
     try {
-      return await hasActiveProfileContact(peer) &&
-        chatAllowsOutbound(await getChatPreferences(peer)) &&
+      return active() && await hasActiveProfileContact(peer) &&
+        chatAllowsOutbound(await getChatPreferences(peer)) && active() &&
         isTorPaddingEnabled() && isTorServiceReady(torStatus) && onionIsConnectedTo(peer);
     } catch {
       return false;
     }
   };
   if (!await allowed()) return false;
-  const bytes = crypto.getRandomValues(new Uint8Array(96));
+  const size = coverPayloadBytes(crypto.getRandomValues(new Uint32Array(1))[0]);
+  const bytes = crypto.getRandomValues(new Uint8Array(size));
   const id = `cover-${crypto.randomUUID()}`;
   const frame = await seal(peer, { kind: "cover", id, body: { padding: bytesToBase64(bytes) } });
   // Revocation, blocking or opt-out may have happened during encryption.
-  if (!await allowed()) return false;
-  return ship(peer, frame, id);
+  if (!await allowed() || !active()) return false;
+  return ship(peer, frame, id, "cover");
 }
 
 
@@ -407,7 +408,7 @@ async function seal(to: string, inner: InnerFrame): Promise<string> {
 }
 
 /** Push sealed bytes to the peer's hidden service. True = remote socket accepted. */
-async function ship(peer: string, sealed: string, id: string): Promise<boolean> {
+async function ship(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean> {
   if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
   try {
     const res = await TorTransport.send({
@@ -415,11 +416,11 @@ async function ship(peer: string, sealed: string, id: string): Promise<boolean> 
       onion: `${peer}:${ONION_SERVICE_PORT}`,
       frame: sealed,
     });
-    markReachable(peer, res.delivered);
+    if (updatesPeerPresence(kind)) markReachable(peer, res.delivered);
     return res.delivered;
   } catch (e) {
     console.warn("[onion] send failed", e);
-    markReachable(peer, false);
+    if (updatesPeerPresence(kind)) markReachable(peer, false);
     return false;
   }
 }
@@ -893,7 +894,7 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
     throw e;
   }
   const from = outer.from;
-  markReachable(from, true);
+  if (updatesPeerPresence(inner.kind)) markReachable(from, true);
 
   switch (inner.kind) {
     case "dispatch": {
