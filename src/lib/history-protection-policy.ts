@@ -37,3 +37,32 @@ export function isCurrentHistoryProtectionDispatch(
     row.updatedAt === updatedAt && row.data?.updatedAt === updatedAt &&
     row.data?.enabled === enabled;
 }
+
+
+/** The authoritative local choice, not the queued frame, controls retries.
+ * Missing legacy metadata is never permission to ship an old toggle. */
+export function historyProtectionRetryDecision(
+  row: Parameters<typeof isCurrentHistoryProtectionDispatch>[0],
+  peer: string, queued: { historyProtectionRevision?: number; historyProtectionEnabled?: boolean },
+): { kind: "send" | "retire" | "hold" } |
+   { kind: "replace"; enabled: boolean; updatedAt: number } {
+  if (!row) return { kind: "retire" };
+  const enabled = row.data?.enabled;
+  const revision = row.data?.updatedAt;
+  if (typeof enabled !== "boolean" || typeof revision !== "number" ||
+      !isCurrentHistoryProtectionDispatch(row, peer, enabled, revision))
+    return { kind: "hold" };
+  if (queued.historyProtectionRevision === revision && queued.historyProtectionEnabled === enabled)
+    return { kind: "send" };
+  return { kind: "replace", enabled, updatedAt: revision };
+}
+
+export function chooseHistoryProtectionQueueAction(
+  pending: readonly { id: string; historyProtectionRevision?: number; historyProtectionEnabled?: boolean }[],
+  enabled: boolean, revision: number,
+): { reuseId?: string; retireIds: string[] } {
+  const current = pending.find(row =>
+    row.historyProtectionRevision === revision && row.historyProtectionEnabled === enabled);
+  return { ...(current ? { reuseId: current.id } : {}),
+    retireIds: pending.filter(row => row.id !== current?.id).map(row => row.id) };
+}

@@ -59,7 +59,8 @@ import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeV
 import { validateSharedProfile } from "./profile-wire";
 import { chooseProfileQueueAction } from "./profile-sync-policy";
 import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
-import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch } from "./history-protection-policy";
+import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
+  historyProtectionRetryDecision, chooseHistoryProtectionQueueAction } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
 import { nextMissingChunkPage, initialTransferWindow } from "./media-retry-policy";
@@ -506,6 +507,14 @@ export async function onionSendDispatch(
   peer: string,
   payload: Record<string, unknown>,
 ): Promise<boolean> {
+  return queueDispatch(peer, payload, false);
+}
+
+/** Queue-only is used internally to replace obsolete history toggles without
+ * recursively starting another socket attempt inside the retry worker. */
+async function queueDispatch(
+  peer: string, payload: Record<string, unknown>, queueOnly: boolean,
+): Promise<boolean> {
   const to = normalizeOnion(peer);
   if (!isValidOnion(to)) throw new Error(`Not a valid .onion address: ${peer}`);
   const id = payload.id === undefined ? crypto.randomUUID() : payload.id;
@@ -524,7 +533,7 @@ export async function onionSendDispatch(
     if (previous) {
       if (previous.peer !== to || previous.kind !== kind)
         throw new Error("Dispatch ID already belongs to a different destination or event");
-      return attemptOutbox(id);
+      return queueOnly ? false : attemptOutbox(id);
     }
     const profileRevision = kind === "profile_update"
       ? validateSharedProfile(payload.profile, await ensureLocalIdentity())?.updatedAt
@@ -599,21 +608,27 @@ export async function onionSendDispatch(
         await dxdb.outbox.bulkDelete(action.retireIds);
       }
       if (kind === "history_protection") {
-        // Replace earlier states and insert the newly sealed state in ONE
-        // write transaction. A crash / Keystore failure before insertion
-        // must not wipe the previous recoverable frame from the outbox.
-        await dxdb.outbox.where("peer").equals(to)
-          .filter((row) => row.kind === "history_protection" && row.id !== id)
-          .delete();
+        // The current choice was verified above in this same transaction.
+        // Keep the existing signed frame/ID when the revision is unchanged.
+        const pending = await dxdb.outbox.where("peer").equals(to)
+          .filter(row => row.kind === "history_protection").toArray();
+        const action = chooseHistoryProtectionQueueAction(
+          pending, payload.enabled as boolean, payload.updatedAt as number);
+        await dxdb.outbox.bulkDelete(action.retireIds);
+        if (action.reuseId !== undefined) return action.reuseId;
       }
       await dxdb.outbox.add({
         id, peer: to, kind: kind as OutboxKind, frame: sealed, status: "pending",
         attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now,
         ...(profileRevision === undefined ? {} : { profileRevision }),
+        ...(kind === "history_protection" ? {
+          historyProtectionRevision: payload.updatedAt as number,
+          historyProtectionEnabled: payload.enabled as boolean,
+        } : {}),
       });
       return id;
     });
-    return attemptOutbox(queuedId);
+    return queueOnly ? false : attemptOutbox(queuedId);
   })();
   dispatchInFlight.set(id, { peer: to, kind, promise: work });
   try {
@@ -671,6 +686,29 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
         await hasActiveProfileContact(rec.peer);
     });
     if (!eligible) return "skipped";
+  }
+  if (rec.kind === "history_protection") {
+    const decision = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle], async () => {
+      const current = await dxdb.outbox.get(id);
+      if (!current || !sameOutboxFrameForResult(current, rec)) return { kind: "hold" } as const;
+      const choice = historyProtectionRetryDecision(
+        await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current);
+      if (choice.kind === "retire") await dxdb.outbox.delete(id);
+      return choice;
+    });
+    if (decision.kind === "replace") {
+      // Old APK rows lack revision metadata. Re-seal the current durable
+      // choice, rather than sending the old opaque ciphertext. A failed
+      // replacement leaves the previous row available for future repair.
+      try {
+        await queueDispatch(rec.peer, { type: "history_protection", id: crypto.randomUUID(),
+          enabled: decision.enabled, updatedAt: decision.updatedAt }, true);
+      } catch {
+        console.warn("[onion] history protection queue replacement deferred");
+      }
+      return "skipped";
+    }
+    if (decision.kind !== "send") return "skipped";
   }
   if (rec.kind === "text_message") {
     // Recheck after the asynchronous block preference read. A due expiry

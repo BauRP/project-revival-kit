@@ -56,3 +56,33 @@ describe("history protection state checks after asynchronous sealing", () => {
     )).toBe(true);
   });
 });
+
+
+import { historyProtectionRetryDecision, chooseHistoryProtectionQueueAction } from "../history-protection-policy";
+describe("retry protection choice reconciliation", () => {
+  const row = { key:"history-protection::local::peer", chatKey:"history-protection-local",
+    messageId:"peer", updatedAt:12, data:{enabled:true,updatedAt:12} };
+  it("reuses a verified current toggle and replaces stale or legacy ciphertext", () => {
+    expect(historyProtectionRetryDecision(row,"peer",{
+      historyProtectionRevision:12,historyProtectionEnabled:true,
+    })).toEqual({kind:"send"});
+    for (const queued of [{}, {historyProtectionRevision:11,historyProtectionEnabled:false},
+      {historyProtectionRevision:12,historyProtectionEnabled:false}])
+      expect(historyProtectionRetryDecision(row,"peer",queued))
+        .toEqual({kind:"replace",enabled:true,updatedAt:12});
+  });
+  it("does not ship absent, damaged or mismatched protection records", () => {
+    expect(historyProtectionRetryDecision(undefined,"peer",{})).toEqual({kind:"retire"});
+    for (const bad of [{...row,key:"other"}, {...row,data:{enabled:false,updatedAt:11}},
+      {...row,messageId:"other"}])
+      expect(historyProtectionRetryDecision(bad,"peer",{})).toEqual({kind:"hold"});
+  });
+  it("keeps exactly one immutable queued current event and retires obsolete versions", () => {
+    const pending = [{id:"old",historyProtectionRevision:11,historyProtectionEnabled:false},
+      {id:"current",historyProtectionRevision:12,historyProtectionEnabled:true},{id:"legacy"}];
+    expect(chooseHistoryProtectionQueueAction(pending,true,12))
+      .toEqual({reuseId:"current",retireIds:["old","legacy"]});
+    expect(chooseHistoryProtectionQueueAction(pending,false,13))
+      .toEqual({retireIds:["old","current","legacy"]});
+  });
+});

@@ -9,6 +9,8 @@
 import { dxdb, type LifecycleRecord } from "./dexie-db";
 import { isValidOnion } from "./onion-id";
 import { onionOnConnectionChange, onionRegisterIncomingListener, onionSendDispatch } from "./onion-engine";
+import { ProfileReconnectGate } from "./profile-sync-policy";
+import { KeyedSerialQueue } from "./keyed-serial-queue";
 
 export interface HistoryProtectionState {
   enabled: boolean;
@@ -53,6 +55,7 @@ export function nextProtectionUpdateAt(previous: number, now: number): number {
   if (!Number.isSafeInteger(previous) || previous < 0 ||
       !Number.isSafeInteger(now) || now <= 0)
     throw new Error("Invalid protection timestamp");
+  if (previous === Number.MAX_SAFE_INTEGER) throw new Error("Protection timestamp overflow");
   return Math.max(now, previous + 1);
 }
 export function parseHistoryProtectionState(data?: Record<string, unknown>): HistoryProtectionState {
@@ -120,27 +123,32 @@ export async function setLocalHistoryProtection(
  * A missed toggle is otherwise possible if the original outbound queue was
  * interrupted before persistence. Duplicate updates are idempotent on receipt.
  */
+const publishQueue = new KeyedSerialQueue();
 async function publishHistoryProtection(peer: string, state: HistoryProtectionState): Promise<void> {
-  await onionSendDispatch(peer, {
-    type: "history_protection",
-    id: crypto.randomUUID(),
-    enabled: state.enabled,
-    updatedAt: state.updatedAt,
+  await publishQueue.run(peer, async () => {
+    const current = await getLocalHistoryProtection(peer);
+    if (current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
+    await onionSendDispatch(peer, {
+      type: "history_protection",
+      id: crypto.randomUUID(),
+      enabled: state.enabled,
+      updatedAt: state.updatedAt,
+    });
   });
 }
 
-const lastRepublished = new Map<string, number>();
+const reconnectGate = new ProfileReconnectGate();
 onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
-  const now = Date.now();
-  if (now - (lastRepublished.get(peer) || 0) < 60_000) return;
-  lastRepublished.set(peer, now);
-  void getLocalHistoryProtection(peer).then((state) => {
-    if (state.updatedAt > 0) return publishHistoryProtection(peer, state);
-  }).catch((error) => {
-    lastRepublished.delete(peer);
-    console.warn("[history-protection] reconnect sync failed", error);
-  });
+  void (async () => {
+    const state = await getLocalHistoryProtection(peer);
+    if (!reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
+    try { await publishHistoryProtection(peer, state); }
+    catch (error) {
+      reconnectGate.failed(peer, state.updatedAt);
+      throw error;
+    }
+  })().catch(() => console.warn("[history-protection] reconnect sync failed"));
 });
 
 const localListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();

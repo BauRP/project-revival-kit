@@ -57,6 +57,9 @@ export interface OutboxRecord {
   kind: OutboxKind;
   /** Local-only version for coalescing profile updates; not part of wire format. */
   profileRevision?: number;
+  /** Local-only identity of the protection choice for retry validation. */
+  historyProtectionRevision?: number;
+  historyProtectionEnabled?: boolean;
   /** Sealed frame JSON (ciphertext only). */
   frame: string;
   /** pending = never shipped, sent = reached remote socket, failed = last attempt failed. */
