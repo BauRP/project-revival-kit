@@ -131,3 +131,7 @@ trivo-sync-elite-main/
 ## 13. Защищённые готовые вложения Android (2026-11-30)
 
 - putBlob/putReceivedBlob → Keystore-backed AES-GCM binary container, отдельные 1 MiB chunks, 12-byte nonce + 16-byte tag, AAD immutable metadata/generation/index → commit с повторной privacy проверкой. Чтение через getBlob аутентифицирует и повторно проверяет поколение; Tor reader ограничивает расшифровку одним 1 MiB cached chunk плюс текущий диапазон. Cache accounting учитывает ciphertext bytes; portable export декодирует после privacy filter. Имена, MIME, размер и индексы остаются видимыми. Legacy и backup-restored blobs пока не мигрированы, полный preview формирует Blob целиком. Полное шифрование messages/lifecycle ещё не включено.
+
+## 14. Миграция и восстановление защищённых вложений (2026-11-30)
+
+- Android media monitor: bounded legacy scan → durable optimistic claim → authenticated encryption outside transaction → compare claim and canonical consumed marker → atomic replacement. Сбой оставляет оригинал; повторный запуск возобновляет миграцию. Restore: consistent eligibility snapshot → encrypt selected portable files under destination key → repeat live deletion/consumption checks in atomic restore → commit only prepared ciphertext or abort. Local-only storage fields prohibited in V3. Не гарантирует физического стирания прежних plaintext страниц; открытые metadata и messages/lifecycle ещё не защищены полностью.
