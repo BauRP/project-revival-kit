@@ -86,7 +86,7 @@ export function validateBackupStructure(dump: unknown): void {
   const messageIds = new Set<string>();
   for (const x of messages) {
     if (!record(x) || !id(x.id, 128) || !id(x.from, 128) ||
-        !id(x.to, 128) || typeof x.text !== "string" ||
+        !id(x.to, 128) || "sealedMessageBody" in x || typeof x.text !== "string" ||
         x.text.length > 200_000 || !Number.isSafeInteger(x.timestamp) ||
         (x.timestamp as number) < 0 ||
         (x.status !== undefined &&

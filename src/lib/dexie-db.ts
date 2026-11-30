@@ -17,6 +17,7 @@ import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
+import { prepareMessageBody, hasProtectedMessageBody } from "./protected-message-body";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
@@ -778,7 +779,7 @@ async function assertExportPreflight(): Promise<void> {
   let textCodeUnits = 0;
   await Promise.all([
     dxdb.blobs.each((r) => { mediaBytes += r.data.size; }),
-    dxdb.messages.each((r) => { textCodeUnits += r.text?.length || 0; }),
+    dxdb.messages.each((r) => { textCodeUnits += hasProtectedMessageBody(r) ? JSON.stringify(r.sealedMessageBody).length : (r.text?.length || 0); }),
   ]);
   assertPortableBackupFits({
     mediaBytes, textCodeUnits,
@@ -916,6 +917,9 @@ async function prepareAndroidRestoreMedia(dump: DexieDump): Promise<Map<string, 
 export async function importDexieDump(dump: DexieDump): Promise<void> {
   validateBackupStructure(dump);
   const preparedMedia = await prepareAndroidRestoreMedia(dump);
+  const importedMessages: StoredMessage[] = [];
+  for (const row of dump.messages)
+    importedMessages.push(await prepareMessageBody(stripSessionMediaUrl(row)));
   // Prepare authenticated ciphertext BEFORE the write transaction; async
   // WebCrypto inside IndexedDB would allow the transaction to auto-close.
   // Browser backup/preview retains the original legacy plaintext representation.
@@ -1033,9 +1037,9 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
         batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deletedIds.add(id); });
       }
-      await dxdb.messages.bulkPut((dump.messages || []).filter((m) =>
+      await dxdb.messages.bulkPut(importedMessages.filter((m) =>
         !presentIds.has(m.id) && !deletedIds.has(m.id))
-        .map((m) => sanitizeRestoredOneTimeMessage(stripSessionMediaUrl(m), revoked)));
+        .map((m) => sanitizeRestoredOneTimeMessage(m, revoked)));
       // Do NOT re-activate encrypted frames from an older backup. Those
       // ciphertexts may belong to a deleted identity, and automatically
       // resending them could replay an old message or privacy-sensitive edit.

@@ -8,6 +8,7 @@ import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./st
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { duplicateMessageMatches } from "./inbound-identity";
+import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
@@ -80,7 +81,14 @@ onionRegisterIncomingListener((payload) => {
     });
     if (!stored || stored.from !== payload.from || stored.to !== payload.to ||
         !isMessageWithinRetention(stored)) return;
-    const msg = { ...stored } as unknown as P2PMessage;
+    const opened = await openMessageBody(stored);
+    const latest = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(stored.id))))
+        return undefined;
+      return dxdb.messages.get(stored.id);
+    });
+    if (!latest || !sameMessageBody(stored, latest) || !isMessageWithinRetention(latest)) return;
+    const msg = { ...useAuthenticatedBody(latest, stored, opened) } as unknown as P2PMessage;
     messageListeners.forEach((cb) => {
       try {
         const pending = cb(msg);
@@ -114,14 +122,17 @@ export async function sendP2PMessage(toOnion: string, message: P2PMessage): Prom
   // A scheduled retry after a successful ACK is not a new message.
   // Repeating its dispatch could deliver a second copy or resurrect a prior
   // one-time attachment. Recheck inside the transaction for consistency.
+  const prepared = await prepareMessageBody(stored as unknown as StoredMessage);
+  const snapshot = await dxdb.messages.get(stored.id);
+  const opened = snapshot ? await openMessageBody(snapshot) : undefined;
   let alreadyDelivered = false;
   await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
     if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(stored.id))))
       throw new Error("This message was deleted locally and cannot be resent");
     const previous = await dxdb.messages.get(stored.id);
     if (!previous) {
-      await dxdb.messages.add(stored as unknown as StoredMessage);
-    } else if (!duplicateMessageMatches(previous, stored)) {
+      await dxdb.messages.add(prepared);
+    } else if (!duplicateMessageMatches(useAuthenticatedBody(previous, snapshot, opened), stored)) {
       throw new Error("Outbound message ID collision");
     } else if (previous.status === "delivered" || previous.status === "read") {
       alreadyDelivered = true;
@@ -141,6 +152,7 @@ export function connectToPeer(onion: string): void {
 // ─── Local persistence (Dexie) ───────────────────────────────
 
 export async function saveLocalMessage(msg: P2PMessage): Promise<void> {
+  const prepared = await prepareMessageBody(msg as unknown as StoredMessage);
   // Legacy/local-only callers must obey the same deletion tombstones as the
   // authenticated Tor ingress. A delayed save cannot resurrect erased data.
   await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
@@ -153,8 +165,8 @@ export async function saveLocalMessage(msg: P2PMessage): Promise<void> {
     if (previous && (previous.from !== msg.from || previous.to !== msg.to))
       throw new Error("Local message ID belongs to another conversation");
     const safe = previous
-      ? { ...msg, status: advanceDeliveryStatus(previous.status, msg.status) }
-      : msg;
+      ? { ...prepared, status: advanceDeliveryStatus(previous.status, msg.status) }
+      : prepared;
     await dxdb.messages.put(safe as unknown as StoredMessage);
   });
 }
@@ -314,7 +326,39 @@ export async function getMessagesForChat(peer: string): Promise<P2PMessage[]> {
       dxdb.messages.where("from").equals(peer).toArray(),
     ]),
   );
-  return mergeConversationRows(sent, received, now) as P2PMessage[];
+  const result: StoredMessage[] = [];
+  let migrated = 0;
+  for (const row of mergeConversationRows(sent, received, now)) {
+    const opened = await openMessageBody(row);
+    let current = row;
+    if (hasProtectedMessageBody(row)) {
+      const latest = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+        if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id))))
+          return undefined;
+        return dxdb.messages.get(row.id);
+      });
+      if (!latest || !sameMessageBody(row, latest) || !isMessageWithinRetention(latest)) continue;
+      current = useAuthenticatedBody(latest, row, opened);
+    } else if (migrated < 16 && (row.text || typeof row.caption === "string")) {
+      const prepared = await prepareMessageBody(row);
+      if (hasProtectedMessageBody(prepared)) {
+        migrated++;
+        const latest = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
+          const live = await dxdb.messages.get(row.id);
+          if (!live || !sameMessageBody(row, live) ||
+              hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)))) return undefined;
+          // Retain the current routing, delivery and attachment state.
+          const { caption: _caption, ...rest } = live;
+          await dxdb.messages.put({ ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody });
+          return live;
+        });
+        if (!latest || !isMessageWithinRetention(latest)) continue;
+        current = latest;
+      }
+    }
+    result.push(current);
+  }
+  return result as unknown as P2PMessage[];
 }
 
 /** Reject a damaged legacy source instead of silently marking it migrated
@@ -352,6 +396,9 @@ export async function migrateLegacyMessages(): Promise<void> {
         if (!validateLegacyMigrationMessage(item.value, item.key))
           throw new Error("Invalid legacy message: original history was preserved");
       }
+      const prepared = new Map<string, StoredMessage>();
+      for (const { value } of batch)
+        prepared.set(value.id, await prepareMessageBody(value as unknown as StoredMessage));
       await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
         for (const { value: msg } of batch) {
           if (await dxdb.messages.get(msg.id)) continue;
@@ -366,7 +413,7 @@ export async function migrateLegacyMessages(): Promise<void> {
               revoked.add(key);
           }
           await dxdb.messages.add(
-            sanitizeRestoredOneTimeMessage(msg, revoked) as unknown as StoredMessage,
+            sanitizeRestoredOneTimeMessage(prepared.get(msg.id)!, revoked),
           );
         }
       });

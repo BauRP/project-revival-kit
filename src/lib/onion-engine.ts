@@ -70,6 +70,7 @@ import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMa
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
+import { prepareMessageBody, openMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
@@ -914,6 +915,11 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
     return "rejected";
   }
   // Crypto must finish before opening an IndexedDB write transaction.
+  const validatedMessage = type === "text_message" ? validateIncomingTextMessage(payload) : null;
+  const preparedMessage = validatedMessage && isMessageWithinRetention(validatedMessage)
+    ? await prepareMessageBody(validatedMessage as StoredMessage) : null;
+  const messageSnapshot = preparedMessage ? await dxdb.messages.get(id) : undefined;
+  const openedMessage = messageSnapshot ? await openMessageBody(messageSnapshot) : undefined;
   const incomingRemoteProfile = type === "profile_update" &&
     typeof payload.from === "string"
     ? validateSharedProfile(payload.profile, payload.from) : null;
@@ -939,8 +945,8 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
     dxdb.blobs, dxdb.partial_chunks, dxdb.outbox,
   ], async () => {
     if (type === "text_message") {
-      const validated = validateIncomingTextMessage(payload);
-      if (!validated || !isMessageWithinRetention(validated)) rejected = true;
+      const validated = validatedMessage;
+      if (!validated || !preparedMessage || !isMessageWithinRetention(validated)) rejected = true;
       if (validated && !rejected) {
         const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
         if (hasStoredDeletedMessageMarker(erased)) {
@@ -952,9 +958,9 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
         } else {
           const existing = await dxdb.messages.get(id);
           if (!existing) {
-            await dxdb.messages.add(validated as StoredMessage);
+            await dxdb.messages.add(preparedMessage!);
             fresh = true;
-          } else if (!duplicateMessageMatches(existing, validated)) {
+          } else if (!duplicateMessageMatches(useAuthenticatedBody(existing, messageSnapshot, openedMessage), validated)) {
           // A collision from another sender is NOT a successful duplicate.
             rejected = true;
           }

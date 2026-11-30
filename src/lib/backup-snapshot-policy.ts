@@ -6,6 +6,8 @@
  */
 import { assertPortableBackupFits } from "./backup-budget";
 import { looksLikeProtectedHistoryRow } from "./protected-history-record";
+import { hasProtectedMessageBody } from "./protected-message-body";
+import { hasProtectedEditRow } from "./protected-edit-text";
 import { validBlobFileId } from "./blob-request-policy";
 import { isProtectedBlobRow, validStoredBlobShape } from "./protected-blob-format";
 
@@ -53,7 +55,7 @@ export function assertExportSnapshotSafe(snapshot: BackupSnapshotRows, willDecry
       // Once history at-rest migration is enabled, the export adapter must
       // decrypt and validate those rows before reaching this snapshot.
       // Refuse a partial/hybrid backup instead of silently losing messages.
-      if (looksLikeProtectedHistoryRow(row))
+      if (looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row) || hasProtectedEditRow(row))
         throw new Error("Device-bound history requires portable decryption before backup");
       metadataCodeUnits += measuredCodeUnits(row);
       // Stop at the first overflowing row instead of serializing the entire history.

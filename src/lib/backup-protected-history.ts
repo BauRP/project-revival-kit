@@ -6,13 +6,14 @@ import type { StoredMessage, LifecycleRecord } from "./dexie-db";
 import { looksLikeProtectedHistoryRow, openHistoryMessage, openHistoryLifecycle } from "./protected-history-record";
 import { assertPortableBackupFits } from "./backup-budget";
 import { hasProtectedEditRow, openStoredEdit } from "./protected-edit-text";
+import { hasProtectedMessageBody, openMessageBody } from "./protected-message-body";
 
 export async function decodePortableHistory(
   messages: readonly StoredMessage[],
   lifecycle: readonly LifecycleRecord[],
   acquireKey: () => Promise<CryptoKey | null>,
 ): Promise<{ messages: StoredMessage[]; lifecycle: LifecycleRecord[] }> {
-  const protectedExists = messages.some(looksLikeProtectedHistoryRow) ||
+  const protectedExists = messages.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)) ||
     lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row));
   if (!protectedExists) return { messages: [...messages], lifecycle: [...lifecycle] };
   const key = await acquireKey();
@@ -30,7 +31,8 @@ export async function decodePortableHistory(
   const portableMessages: StoredMessage[] = [];
   const portableLifecycle: LifecycleRecord[] = [];
   for (const row of messages) {
-    const decoded = looksLikeProtectedHistoryRow(row) ? await openHistoryMessage(key, row) : row;
+    const opened = looksLikeProtectedHistoryRow(row) ? await openHistoryMessage(key, row) : row;
+    const decoded = await openMessageBody(opened, async () => key);
     account(decoded);
     portableMessages.push(decoded);
   }

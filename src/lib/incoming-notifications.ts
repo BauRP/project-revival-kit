@@ -11,6 +11,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage } from "./notifications";
 import { shouldNotifyChat, type NotificationPolicyInput } from "./notification-policy";
+import { openMessageBody, hasProtectedMessageBody, sameMessageBody } from "./protected-message-body";
 
 type Policy = Omit<NotificationPolicyInput, "enabled">;
 
@@ -23,13 +24,22 @@ export function startIncomingNotificationMonitor(self: string): () => void {
     const recheck = async (): Promise<Policy | null> => {
       if (!active || shouldBlockIncoming(message.from)) return null;
       const prefs = await getChatPreferences(message.from);
-      const stored = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      let stored = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
         const current = await dxdb.messages.get(message.id);
         if (!current || hasStoredDeletedMessageMarker(
           await dxdb.lifecycle.get(deletedMessageKey(message.id)),
         )) return undefined;
         return current;
       });
+      if (stored && hasProtectedMessageBody(stored)) {
+        const opened = await openMessageBody(stored);
+        const current = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+          if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(message.id)))) return undefined;
+          return dxdb.messages.get(message.id);
+        });
+        if (!current || !sameMessageBody(stored, current)) return null;
+        stored = { ...opened, silent: current.silent, deleteAt: current.deleteAt };
+      }
       // Do not show content captured before deletion, expiry or identity
       // changes, even when Android permission checks take a long time.
       if (!active || !stored || stored.from !== message.from || stored.to !== self ||
