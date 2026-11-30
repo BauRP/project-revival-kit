@@ -15,6 +15,7 @@ import { assertRemoteHistoryAllowsChanges } from "../history-protection";
 import { redactMessageForMe } from "../p2p";
 import { canAuthorModifyOwnMessage, mayPinChatMessage, mayCommitLocalLifecycle } from "../lifecycle-auth";
 import { deletedMessageKey } from "../message-deletion-policy";
+import { prepareEditPatch, mergeStoredEdit } from "../protected-edit-text";
 
 export interface MessageLifecycle {
   messageId: string;
@@ -84,6 +85,7 @@ async function writeLocalEntry(
   const safeId = messageId.replace(/\//g, "_");
   const ck = chatKey(chatA, chatB);
   const key = `${ck}::${safeId}`;
+  const prepared = await prepareEditPatch(key, { ...patch });
   // Serialize concurrent edits/pins to this one record. Reading the whole
   // conversation outside a transaction previously lost unrelated changes.
   await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
@@ -99,7 +101,7 @@ async function writeLocalEntry(
     const now = Math.max(Date.now(), (previous?.updatedAt ?? 0) + 1);
     await dxdb.lifecycle.put({
       key, chatKey: ck, messageId: safeId,
-      data: { ...prev, ...patch, messageId: safeId, updatedAt: now },
+      data: { ...mergeStoredEdit(prev, prepared), messageId: safeId, updatedAt: now },
       updatedAt: now,
     });
   });

@@ -10,6 +10,7 @@ import { hasProtectedDexieContactName } from "./dexie-contact-protection";
 import { hasEncryptedRemoteProfileRow } from "./protected-remote-profile";
 import { looksLikeProtectedHistoryRow } from "./protected-history-record";
 import { isProtectedBlobRow } from "./protected-blob-format";
+import { hasProtectedEditRow } from "./protected-edit-text";
 
 export const LOCAL_PROFILE_LEGACY_ID = "my-profile-v1";
 export const LOCAL_PROFILE_ENCRYPTED_ID = "my-profile-sealed-v1";
@@ -46,7 +47,7 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
     // A missing wrapper must not bootstrap a different key even when a
     // future partial migration left a single authenticated history row.
     dxdb.messages.filter(looksLikeProtectedHistoryRow).count(),
-    dxdb.lifecycle.filter(looksLikeProtectedHistoryRow).count(),
+    dxdb.lifecycle.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row)).count(),
     // Even a damaged protected chat record blocks key regeneration.
     dbHasKeyPrefixStrict("settings", "chat-preferences-sealed-"),
     dxdb.blobs.filter(isProtectedBlobRow).count(),

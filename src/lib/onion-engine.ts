@@ -61,6 +61,7 @@ import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_M
 import { nextMissingChunkPage, initialTransferWindow } from "./media-retry-policy";
 import { hasTransferTimedOut } from "./media-timeout-policy";
 import { isMessageWithinRetention } from "./message-retention";
+import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
@@ -920,6 +921,19 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
   const preparedProfile = incomingRemoteProfile
     ? (profileKey ? { ...await sealRemoteProfile(profileKey, incomingRemoteProfile) }
       : { ...incomingRemoteProfile }) : null;
+  // Validate the edit shape before key access. Actual parent and policy
+  // authorization is repeated in the same durable inbound transaction.
+  let preparedEdit: Record<string, unknown> | undefined;
+  if (type === "message_lifecycle") {
+    const ck = boundedDispatchString(payload.chatKey, 256);
+    const mid = boundedDispatchString(payload.messageId);
+    const sender = payload.from, recipient = payload.to;
+    if (ck && mid && typeof sender === "string" && typeof recipient === "string" &&
+        canApplyRemoteLifecycle({ from: sender, to: recipient }, sender, recipient, ck, payload.patch) &&
+        typeof payload.patch.editedText === "string") {
+      preparedEdit = await prepareEditPatch(`${ck}::${mid}`, payload.patch);
+    }
+  }
   await dxdb.transaction("rw", [
     dxdb.messages, dxdb.inbox_raw, dxdb.lifecycle, dxdb.contacts,
     dxdb.blobs, dxdb.partial_chunks, dxdb.outbox,
@@ -1062,6 +1076,12 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
         const key = `${ck}::${mid}`;
         const priorRecord = await dxdb.lifecycle.get(key);
         const prev = priorRecord?.data || { messageId: mid };
+        if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(mid))) &&
+            patch.deletedForEveryone !== true) {
+          rejected = true;
+          await dxdb.inbox_raw.delete(rawId);
+          return;
+        }
         if (!canMutateDeletedMessage(prev, patch)) {
           // A retry of the same authenticated deletion must receive an ACK.
           // Otherwise the sender's durable outbox will retry it forever.
@@ -1075,8 +1095,7 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
           return;
         }
         const next: Record<string, unknown> = {
-          ...prev,
-          ...patch,
+          ...mergeStoredEdit(prev, preparedEdit ?? patch),
           messageId: mid,
           updatedAt: payload.updatedAt,
           remoteUpdatedAt: payload.updatedAt,
@@ -1122,6 +1141,7 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
             data: { deleted: true, deletedAt: now }, updatedAt: now,
           });
           delete next.editedText;
+          delete next.sealedEditedText;
           next.isEdited = false;
         }
         await dxdb.lifecycle.put({

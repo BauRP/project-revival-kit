@@ -29,6 +29,7 @@ import { isValidOnion } from "./onion-id";
 import { mayCreateContact, hasProfileSharingMembership, type ContactMembershipOrigin } from "./contact-membership-policy";
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
 import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
+import { prepareEditPatch, openStoredEdit, hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 
 export interface ContactRecord {
   onion: string;
@@ -521,11 +522,13 @@ export async function putLifecycle(
   messageId: string,
   data: Record<string, unknown>,
 ): Promise<void> {
+  const key = `${chatKey}::${messageId}`;
+  const prepared = await prepareEditPatch(key, data);
   await dxdb.lifecycle.put({
-    key: `${chatKey}::${messageId}`,
+    key,
     chatKey,
     messageId,
-    data,
+    data: prepared,
     updatedAt: Date.now(),
   });
 }
@@ -536,17 +539,50 @@ export async function getLifecycleMap(
   // Avoid duplicating every lifecycle row in a temporary array before
   // building the history map. A long chat may have many edits and pins.
   const out: Record<string, Record<string, unknown>> = Object.create(null);
+  const rows: LifecycleRecord[] = [];
   await dxdb.lifecycle.where("chatKey").equals(chatKey).each((row) => {
     if (typeof row.messageId !== "string" || !row.messageId ||
         row.messageId.length > 128 ||
         /[\u0000-\u001f\u007f]/.test(row.messageId) ||
         !row.data || typeof row.data !== "object" || Array.isArray(row.data) ||
         row.key !== `${chatKey}::${row.messageId}`) return;
-    // A null-prototype map keeps legacy IDs from altering object prototypes.
-    Object.defineProperty(out, row.messageId, {
-      value: row.data, enumerable: true, configurable: true, writable: true,
-    });
+    rows.push(row);
   });
+  // Crypto outside IndexedDB. Lazily upgrade a bounded number of legacy
+  // edits; do not replace a concurrent pin/edit/deletion.
+  let upgrades = 0;
+  for (const row of rows) {
+    const deleted = await dxdb.lifecycle.get(deletedMessageKey(row.messageId));
+    if (hasStoredDeletedMessageMarker(deleted) || row.data.deletedForEveryone === true ||
+        (Array.isArray(row.data.deletedFor) && row.data.deletedFor.length > 0)) {
+      out[row.messageId] = mergeStoredEdit(row.data, { isEdited: false });
+      continue;
+    }
+    const opened = await openStoredEdit(row);
+    if (platform() === "android" && upgrades < 8 && !hasProtectedEdit(row.data) &&
+        row.data.isEdited === true && typeof row.data.editedText === "string") {
+      upgrades++;
+      const prepared = await prepareEditPatch(row.key, {
+        isEdited: true, editedText: row.data.editedText,
+      });
+      await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
+        const current = await dxdb.lifecycle.get(row.key);
+        if (!current || current.data.isEdited !== true || hasProtectedEdit(current.data) ||
+            current.data.editedText !== row.data.editedText ||
+            current.data.deletedForEveryone === true ||
+            (Array.isArray(current.data.deletedFor) && current.data.deletedFor.length > 0) ||
+            hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId))) ||
+            !await dxdb.messages.get(row.messageId)) return;
+        await dxdb.lifecycle.put({ ...current, data: mergeStoredEdit(current.data, prepared) });
+      });
+    }
+    // A delayed decrypt cannot reveal text erased during the operation.
+    if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)))) {
+      out[row.messageId] = mergeStoredEdit(opened.data, { isEdited: false });
+    } else {
+      out[row.messageId] = opened.data;
+    }
+  }
   return out;
 }
 
@@ -900,7 +936,13 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
   const importedLifecycle: LifecycleRecord[] = [];
   for (let i = 0; i < dump.lifecycle.length; i += 8) {
     const batch = await Promise.all(dump.lifecycle.slice(i, i + 8).map(async (row) => {
-      if (row.chatKey !== "remote-profile") return row;
+      if (row.chatKey !== "remote-profile") {
+        if (typeof row.data.editedText !== "string") return row;
+        if (row.data.deletedForEveryone === true ||
+            (Array.isArray(row.data.deletedFor) && row.data.deletedFor.length > 0) || row.data.isEdited !== true)
+          return { ...row, data: mergeStoredEdit(row.data, { isEdited: false }) };
+        return { ...row, data: await prepareEditPatch(row.key, row.data) };
+      }
       if (row.key !== `profile::${row.messageId}`)
         throw new Error("Restored remote profile identity mismatch");
       const profile = validateSharedProfile(row.data, row.messageId);

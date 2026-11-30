@@ -8,7 +8,7 @@ import { isProtectedBlobRow, validStoredBlobShape, sealCompletedBlob } from "./p
 import { decodePortableMedia } from "./backup-media-codec";
 import { consumedMediaKey } from "./one-time-policy";
 
-export interface MediaReference { id: string; fileId?: string }
+export interface MediaReference { id: string; fileId?: string | null }
 export function selectRestoreMedia(
   archive: readonly MediaReference[], local: readonly MediaReference[],
   deleted: ReadonlySet<string>, consumed: ReadonlySet<string>,

@@ -134,7 +134,7 @@ export function validateBackupStructure(dump: unknown): void {
   for (const x of lifecycle) {
     if (!record(x) || !id(x.key, 1024) || !id(x.chatKey, 256) ||
         !id(x.messageId, 256) || !record(x.data) ||
-        !optionalNonnegativeTimestamp(x.updatedAt))
+        !optionalNonnegativeTimestamp(x.updatedAt) || "sealedEditedText" in x.data)
       throw new Error("Invalid backup lifecycle");
     if (lifecycleKeys.has(x.key)) throw new Error("Duplicate backup lifecycle key");
     lifecycleKeys.add(x.key);

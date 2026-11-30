@@ -5,6 +5,7 @@
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
 import { looksLikeProtectedHistoryRow, openHistoryMessage, openHistoryLifecycle } from "./protected-history-record";
 import { assertPortableBackupFits } from "./backup-budget";
+import { hasProtectedEditRow, openStoredEdit } from "./protected-edit-text";
 
 export async function decodePortableHistory(
   messages: readonly StoredMessage[],
@@ -12,7 +13,7 @@ export async function decodePortableHistory(
   acquireKey: () => Promise<CryptoKey | null>,
 ): Promise<{ messages: StoredMessage[]; lifecycle: LifecycleRecord[] }> {
   const protectedExists = messages.some(looksLikeProtectedHistoryRow) ||
-    lifecycle.some(looksLikeProtectedHistoryRow);
+    lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row));
   if (!protectedExists) return { messages: [...messages], lifecycle: [...lifecycle] };
   const key = await acquireKey();
   if (!key) throw new Error("Cannot export encrypted history without Android key");
@@ -34,7 +35,8 @@ export async function decodePortableHistory(
     portableMessages.push(decoded);
   }
   for (const row of lifecycle) {
-    const decoded = looksLikeProtectedHistoryRow(row) ? await openHistoryLifecycle(key, row) : row;
+    const opened = looksLikeProtectedHistoryRow(row) ? await openHistoryLifecycle(key, row) : row;
+    const decoded = await openStoredEdit(opened, async () => key);
     account(decoded);
     portableLifecycle.push(decoded);
   }
