@@ -191,3 +191,9 @@ trivo-sync-elite-main/
 
 - Один lease SecureView для всех ChatRoom; native FLAG_SECURE до consumption, отмена при скрытии документа/смене чата/unmount, проверка cancellation перед durable consumption, отзыв isolated URL при закрытии/позднем результате. Нет exit animation чувствительного DOM. Audio поддерживается наряду с image/video; неподдерживаемый file не сжигается. Сетевой download не отменяется, если уже начат; отмена после атомарного burn не возвращает право просмотра. CSS/web не обеспечивает screenshot protection; нативный флаг не защищает от физического фотографирования экрана.
 - Решение пользователя 2026-11-30: №1 PQXDH/ML-KEM и №13 жалобы/AI-модерация отложены до отдельного согласования. 18 активных направлений, все 20 в отчётности; обязательные требования публикации не отменяются. Существующий протокол и механизм жалоб не изменяются.
+
+
+## 27. Расширенная локальная проверка вложений
+
+- Общая проверка upload/download/open использует bounded 2048-byte prefix с 20s timeout и проверкой полноты чтения; поздний read не становится разрешением. Запрещены DEX/compact DEX, JVM class, Mach-O variants, WASM и явные executable MIME; проверка active markup поддерживает UTF-16 BOM и XML declaration/comments. Обычные XML и generic binary attachments остаются допустимыми. Это эвристика формата, не антивирус, не полноценный parser, не проверка содержимого архивов. Источник файла не отправляется сторонним сервисам.
+- OneTimeViewer audio использует HTML attribute disableremoteplayback через typed DOM ref: исправляет ошибку React AudioHTMLAttributes без отказа от предыдущих ограничений. Native FLAG_SECURE unchanged.

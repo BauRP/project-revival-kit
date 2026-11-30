@@ -100,7 +100,8 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
               />
             ) : mediaType === "audio" ? (
               <audio src={url} autoPlay controls controlsList="nodownload noremoteplayback"
-                disableRemotePlayback onEnded={handleDismiss} />
+                ref={(element) => { element?.setAttribute("disableremoteplayback", ""); }}
+                onEnded={handleDismiss} />
             ) : (
               <div className="text-white/70 text-sm">Unsupported one-time media</div>
             )}

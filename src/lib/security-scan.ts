@@ -156,9 +156,14 @@ export function simulateSecurityScan(
  */
 /** UTF-8 BOM and leading whitespace cannot disguise an executable document. */
 export function isActiveContentHeader(header: Uint8Array): boolean {
-  const head = new TextDecoder("utf-8").decode(header.subarray(0, 2048))
+  const prefix = header.subarray(0, 2048);
+  const encoding = prefix[0] === 0xff && prefix[1] === 0xfe ? "utf-16le" :
+    prefix[0] === 0xfe && prefix[1] === 0xff ? "utf-16be" : "utf-8";
+  const head = new TextDecoder(encoding).decode(prefix)
     .replace(/^\uFEFF/, "").trimStart();
-  return /^(?:#!|<\s*(?:!doctype\s+html|html|script|svg|iframe|object|embed)\b|<\?php\b)/i.test(head);
+  // XML declarations and comments may precede active SVG/HTML markup.
+  const markup = head.replace(/^(?:\s*<\?xml\b[^?]*\?>|\s*<!--[\s\S]*?-->)+\s*/i, "");
+  return /^(?:#!|<\s*(?:!doctype\s+html|html|script|svg|iframe|object|embed)\b|<\?php\b)/i.test(markup);
 }
 
 /** Image filename, declared MIME and binary header must agree. */
@@ -210,13 +215,23 @@ export function inspectAttachmentHeader(
   // Known executable formats, scripts and active HTML/SVG are not safe to
   // silently accept just because they have been renamed to .jpg or .txt.
   if (starts(0x4d, 0x5a) || starts(0x7f, 0x45, 0x4c, 0x46) ||
-      starts(0x23, 0x21) || starts(0xfe, 0xed, 0xfa, 0xce) ||
-      starts(0xcf, 0xfa, 0xed, 0xfe) ||
+      starts(0x23, 0x21) ||
+      // All standard Mach-O endianness/width variants, universal binaries,
+      // Java class, Android DEX/compact DEX and WebAssembly bytecode.
+      starts(0xfe, 0xed, 0xfa, 0xce) || starts(0xce, 0xfa, 0xed, 0xfe) ||
+      starts(0xfe, 0xed, 0xfa, 0xcf) || starts(0xcf, 0xfa, 0xed, 0xfe) ||
+      starts(0xca, 0xfe, 0xba, 0xbe) || starts(0xbe, 0xba, 0xfe, 0xca) ||
+      starts(0xca, 0xfe, 0xba, 0xbf) || starts(0xbf, 0xba, 0xfe, 0xca) ||
+      ascii(0, 4) === "dex\n" || ascii(0, 4) === "cdex" ||
+      starts(0x00, 0x61, 0x73, 0x6d) ||
       isActiveContentHeader(header))
     return blocked();
   if (/\.(svg|svgz|html?|xhtml|hta|apk|jar|dex|so|dll|msi)$/i.test(name) ||
-      mime === "image/svg+xml" || mime === "text/html" ||
-      mime === "application/x-msdownload")
+      ["image/svg+xml", "text/html", "application/xhtml+xml",
+        "application/javascript", "text/javascript", "application/ecmascript",
+        "text/ecmascript", "application/wasm", "application/vnd.android.package-archive",
+        "application/java-archive", "application/x-dex", "application/x-sh",
+        "application/x-executable", "application/x-msdownload"].includes(mime))
     return blocked();
 
   const detectedImage =
@@ -244,14 +259,30 @@ export function inspectAttachmentHeader(
   return { safe: true, fileName };
 }
 
+/** A broken provider or stalled Blob read must not keep upload or
+ * protected media opening pending forever. Never approve unread bytes. */
+export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120_000)
+    throw new Error("Invalid attachment inspection timeout");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = Promise.resolve().then(() => blob.slice(0, 2048).arrayBuffer());
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Attachment signature read timed out")), timeoutMs);
+    });
+    const bytes = await Promise.race([read, timeout]);
+    if (bytes.byteLength !== Math.min(2048, blob.size))
+      throw new Error("Incomplete attachment signature");
+    return new Uint8Array(bytes);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function inspectAttachmentBlob(
   name: string, mimeType: string, blob: Blob,
 ): Promise<ScanResult> {
-  // Verify the real bytes on both upload and received-file paths.
-  // Only read a fixed-size signature, not the full file.
-  // Read a fixed 2 KiB prefix. Previously 64 bytes let an active HTML/SVG
-  // header hide after a harmless-looking run of leading whitespace.
-  const header = new Uint8Array(await blob.slice(0, 2048).arrayBuffer());
+  const header = await readAttachmentHeader(blob);
   return inspectAttachmentHeader(name, mimeType, header);
 }
 

@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { inspectAttachmentHeader, inspectAttachmentBlob, simulateSecurityScan, canScrubImageType, safeScrubCanvasSize } from "../security-scan";
+import { describe, it, expect, vi } from "vitest";
+import { inspectAttachmentHeader, inspectAttachmentBlob, simulateSecurityScan, canScrubImageType, safeScrubCanvasSize, readAttachmentHeader } from "../security-scan";
 
 const check = (name: string, mime: string, bytes: number[]) =>
   inspectAttachmentHeader(name, mime, new Uint8Array(bytes));
@@ -201,5 +201,55 @@ describe("offline PDF and media container verification", () => {
     expect(check("archive.bin", "application/octet-stream", [1,2,3]).safe).toBe(true);
     expect((await inspectAttachmentBlob("video.mp4", "video/mp4", new Blob(["wrong format"]))).safe).toBe(false);
     expect((await inspectAttachmentBlob("doc.pdf", "application/pdf", new Blob(["%PDF-1.7\n"]))).safe).toBe(true);
+  });
+});
+
+
+describe("extended executable and active document checks", () => {
+  it("rejects renamed DEX, universal Mach-O, Java class and WebAssembly", () => {
+    for (const header of [
+      [0xca,0xfe,0xba,0xbe], [0xbe,0xba,0xfe,0xca],
+      [0xfe,0xed,0xfa,0xcf], [0xce,0xfa,0xed,0xfe],
+      [0xca,0xfe,0xba,0xbf], [0xbf,0xba,0xfe,0xca],
+      [0x64,0x65,0x78,0x0a,0x30,0x33,0x35,0],
+      [0x63,0x64,0x65,0x78], [0,0x61,0x73,0x6d],
+    ]) expect(check("notes.bin", "application/octet-stream", header).safe).toBe(false);
+  });
+  it("rejects executable MIME even if its signature is unknown", () => {
+    for (const mime of ["application/wasm", "application/java-archive",
+      "application/vnd.android.package-archive", "application/xhtml+xml",
+      "text/javascript", "application/x-sh"]) {
+      expect(check("document.bin", mime, [1,2,3]).safe).toBe(false);
+    }
+  });
+  it("detects UTF-16 markup and XML declarations before SVG", () => {
+    const text = "<script>alert(1)</script>";
+    const little = [255,254,...Array.from(text).flatMap(ch => [ch.charCodeAt(0),0])];
+    const big = [254,255,...Array.from(text).flatMap(ch => [0,ch.charCodeAt(0)])];
+    expect(check("note.txt", "text/plain", little).safe).toBe(false);
+    expect(check("note.txt", "text/plain", big).safe).toBe(false);
+    expect(check("note.txt","text/plain", [...new TextEncoder().encode(
+      '<?xml version="1.0"?> <!--comment--> <svg></svg>')]).safe).toBe(false);
+    expect(check("data.xml","application/xml",[...new TextEncoder().encode(
+      '<?xml version="1.0"?><data>ok</data>')]).safe).toBe(true);
+  });
+  it("reads no more than 2048 bytes and rejects incomplete reads", async () => {
+    expect((await readAttachmentHeader(new Blob([new Uint8Array(4096)]))).length).toBe(2048);
+    const partial = { size: 10, slice: () => ({ arrayBuffer: async () => new ArrayBuffer(2) }) } as unknown as Blob;
+    await expect(readAttachmentHeader(partial)).rejects.toThrow("Incomplete");
+  });
+  it("times out a stalled header read and ignores late completion", async () => {
+    vi.useFakeTimers();
+    try {
+      let finish!: (bytes: ArrayBuffer) => void;
+      const stalled = { size: 4, slice: () => ({ arrayBuffer: () =>
+        new Promise<ArrayBuffer>(resolve => { finish = resolve; }) }) } as unknown as Blob;
+      const pending = readAttachmentHeader(stalled, 100);
+      const assertion = expect(pending).rejects.toThrow("timed out");
+      await vi.advanceTimersByTimeAsync(100);
+      await assertion;
+      finish(new ArrayBuffer(4));
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });
