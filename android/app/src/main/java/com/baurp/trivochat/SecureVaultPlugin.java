@@ -16,15 +16,12 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.security.SecureRandom;
 import java.security.MessageDigest;
 import org.json.JSONObject;
 import java.util.Arrays;
 
-import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Local-only Android Keystore encryption for the identity and its automatic
@@ -39,33 +36,46 @@ public class SecureVaultPlugin extends Plugin {
     private static final String DATA_WRAP_ALIAS = "trivo_local_data_aes_wrap_v1";
     private static final String BACKUP = "identity-backup-v1";
     private static final int IV_BYTES = 12;
-    private static final int TAG_BITS = 128;
     private static final int MAX_IDENTITY_BYTES = 32 * 1024;
     private static final int MAX_SCHEDULE_BYTES = 1024 * 1024;
     // A sealed identity contains a 12-byte IV and AES-GCM tag plus Base64
     // framing; preserve the prior input limit while bounding disk reads.
     private static final int MAX_SEALED_IDENTITY_BYTES = MAX_IDENTITY_BYTES * 2;
-    private final SecureRandom random = new SecureRandom();
 
     private synchronized SecretKey key() throws Exception {
         return keystoreKey(ALIAS);
     }
 
     private synchronized SecretKey keystoreKey(String alias) throws Exception {
-        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-        store.load(null);
-        KeyStore.Entry entry = store.getEntry(alias, null);
-        if (entry instanceof KeyStore.SecretKeyEntry) {
-            return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
-        }
+        SecretKey existing = existingKeystoreKey(alias);
+        if (existing != null) return existing;
+        if (ALIAS.equals(alias) && VaultBackupFiles.hasReadableBackup(backupFile().getBaseFile()))
+            throw new IllegalStateException("Existing identity recovery key is missing");
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(
                 alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
+                .setRandomizedEncryptionRequired(true)
                 .build());
         return generator.generateKey();
+    }
+
+    private static SecretKey existingKeystoreKey(String alias) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        KeyStore.Entry entry = store.getEntry(alias, null);
+        if (entry == null) return null;
+        if (!(entry instanceof KeyStore.SecretKeyEntry))
+            throw new IllegalStateException("Unexpected Keystore entry type");
+        return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+    }
+
+    private static SecretKey requireExistingKey(String alias) throws Exception {
+        SecretKey existing = existingKeystoreKey(alias);
+        if (existing == null) throw new IllegalStateException("Existing vault key is missing");
+        return existing;
     }
 
     private String seal(String plaintext) throws Exception {
@@ -82,15 +92,13 @@ public class SecureVaultPlugin extends Plugin {
 
     private String seal(String plaintext, int maxBytes, SecretKey wrappingKey, byte[] aad) throws Exception {
         byte[] input = plaintext.getBytes(StandardCharsets.UTF_8);
-        if (input.length > maxBytes) throw new IllegalArgumentException("Vault plaintext too large");
-        byte[] iv = new byte[IV_BYTES];
-        random.nextBytes(iv);
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey, new GCMParameterSpec(TAG_BITS, iv));
-        if (aad != null) cipher.updateAAD(aad);
-        byte[] sealed = cipher.doFinal(input);
-        return Base64.encodeToString(iv, Base64.NO_WRAP) + "." +
-                Base64.encodeToString(sealed, Base64.NO_WRAP);
+        try {
+            VaultAesGcm.Sealed encrypted = VaultAesGcm.seal(wrappingKey, input, aad, maxBytes);
+            return Base64.encodeToString(encrypted.iv, Base64.NO_WRAP) + "." +
+                    Base64.encodeToString(encrypted.ciphertext, Base64.NO_WRAP);
+        } finally {
+            Arrays.fill(input, (byte) 0);
+        }
     }
 
     private String open(String encrypted) throws Exception {
@@ -98,7 +106,7 @@ public class SecureVaultPlugin extends Plugin {
     }
 
     private String open(String encrypted, int maxBytes) throws Exception {
-        return open(encrypted, maxBytes, key());
+        return open(encrypted, maxBytes, requireExistingKey(ALIAS));
     }
 
     private String open(String encrypted, int maxBytes, SecretKey wrappingKey) throws Exception {
@@ -112,11 +120,12 @@ public class SecureVaultPlugin extends Plugin {
         if (parts.length != 2) throw new IllegalArgumentException("Invalid vault format");
         byte[] iv = Base64.decode(parts[0], Base64.NO_WRAP);
         byte[] sealed = Base64.decode(parts[1], Base64.NO_WRAP);
-        if (iv.length != IV_BYTES) throw new IllegalArgumentException("Invalid vault IV");
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE, wrappingKey, new GCMParameterSpec(TAG_BITS, iv));
-        if (aad != null) cipher.updateAAD(aad);
-        return new String(cipher.doFinal(sealed), StandardCharsets.UTF_8);
+        byte[] plaintext = VaultAesGcm.open(wrappingKey, iv, sealed, aad, maxBytes);
+        try {
+            return new String(plaintext, StandardCharsets.UTF_8);
+        } finally {
+            Arrays.fill(plaintext, (byte) 0);
+        }
     }
 
     @PluginMethod
@@ -198,7 +207,7 @@ public class SecureVaultPlugin extends Plugin {
         try {
             byte[] context = scheduleContext(call);
             JSObject result = new JSObject();
-            result.put("plaintext", open(call.getString("sealed"), MAX_SCHEDULE_BYTES, key(), context));
+            result.put("plaintext", open(call.getString("sealed"), MAX_SCHEDULE_BYTES, requireExistingKey(ALIAS), context));
             call.resolve(result);
         } catch (Exception error) {
             call.reject("Cannot authenticate bound scheduled text");
@@ -283,11 +292,9 @@ public class SecureVaultPlugin extends Plugin {
         byte[] encrypted = Base64.decode(parts[1], Base64.NO_WRAP);
         if (iv.length != IV_BYTES || encrypted.length > MAX_IDENTITY_BYTES * 2)
             throw new IllegalArgumentException("Invalid sealed identity length");
-        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE,
+        byte[] plaintext = VaultAesGcm.open(
                 ((KeyStore.SecretKeyEntry) entry).getSecretKey(),
-                new GCMParameterSpec(TAG_BITS, iv));
-        byte[] plaintext = cipher.doFinal(encrypted);
+                iv, encrypted, null, MAX_IDENTITY_BYTES);
         try {
             JSONObject identity = new JSONObject(new String(plaintext, StandardCharsets.UTF_8));
             byte[] signingSecret = Base64.decode(

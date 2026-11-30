@@ -170,3 +170,8 @@ trivo-sync-elite-main/
 ## 22. Аутентифицированное расписание Android
 
 - Новые и мигрированные scheduled rows используют native AES-GCM с AAD, привязывающим id, chatId, scheduledAt, createdAt и silent. Retry fields остаются изменяемыми. Маркер V2 внутри прежнего TRIVO-SCHEDULED-V1 prefix делает старый vault parser несовместимым в безопасную сторону (отказ расшифровки, а не отправка ciphertext). Plaintext/V1 читаются только для проверенного CAS-переноса; новая запись проверяется round trip до сохранения. Подлинность исторических V1 routing metadata до миграции не доказана. Не меняется wire protocol или схема IndexedDB. Web preview остаётся legacy; закрытый WebView не поддерживает автономную scheduled dispatch.
+
+
+## 23. Совместимое шифрование Android Keystore
+
+- SecureVault использует VaultAesGcm: encryption init без caller-supplied IV, 12-byte IV от crypto provider, 128-bit tag, прежнее Base64(iv).Base64(ciphertext), optional AAD для bound schedules. Чтение identity/schedule и START_STICKY recovery требует существующий ключ и не создаёт новый. Создание ALIAS при наличии recovery copy без ключа запрещено. Проверяются фактические размеры ciphertext/plaintext; временные byte arrays plaintext очищаются в finally. Java String не гарантирует физического стирания. Старые envelope форматы сохраняются. JVM тесты проверяют JCE, но не аппаратный AndroidKeyStore provider.
