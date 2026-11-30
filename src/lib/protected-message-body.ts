@@ -37,9 +37,9 @@ function decodeText(value: unknown, limit: number): string {
     text += String.fromCharCode(binary.charCodeAt(j) | (binary.charCodeAt(j + 1) << 8));
   return text;
 }
-export async function prepareMessageBody<T extends StoredMessage>(
-  row: T, acquire = bodyKey,
-): Promise<T> {
+export async function prepareMessageBody(
+  row: StoredMessage, acquire = bodyKey,
+): Promise<StoredMessage> {
   if (hasProtectedMessageBody(row)) throw new Error("Local message envelope in plaintext input");
   // The built-in, non-private welcome fixture remains readable by the
   // pristine-device identity-transfer guard without unlocking any key.
@@ -56,11 +56,11 @@ export async function prepareMessageBody<T extends StoredMessage>(
   if (await openLocalRecord(key, TABLE, row.id, sealed) !== payload)
     throw new Error("Message body round-trip failed");
   const { caption: _caption, ...rest } = row;
-  return { ...rest, text: "", [FIELD]: sealed } as T;
+  return { ...rest, text: "", [FIELD]: sealed };
 }
-export async function openMessageBody<T extends StoredMessage>(
-  row: T, acquire = bodyKey,
-): Promise<T> {
+export async function openMessageBody(
+  row: StoredMessage, acquire = bodyKey,
+): Promise<StoredMessage> {
   if (!hasProtectedMessageBody(row)) return row;
   if (row.text !== "" || "caption" in row) throw new Error("Ambiguous protected message body");
   const key = await acquire();
@@ -73,7 +73,7 @@ export async function openMessageBody<T extends StoredMessage>(
   const text = decodeText(payload[3], 200_000);
   const caption = payload[4] === null ? undefined : decodeText(payload[4], 10_000);
   const { [FIELD]: _sealed, ...rest } = row;
-  return { ...rest, text, ...(caption === undefined ? {} : { caption }) } as T;
+  return { ...rest, text, ...(caption === undefined ? {} : { caption }) };
 }
 /** Compare the immutable private-body version, not mutable ACK or media
  * state. Only the exact pre-authenticated envelope may be reused inside tx.

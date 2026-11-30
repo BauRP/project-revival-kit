@@ -1,0 +1,46 @@
+/** Pure compare-and-swap policy for incremental private history migration.
+ * Crypto is performed before the database transaction. The current record
+ * always supplies mutable flags, delivery state and attachment metadata.
+ */
+import type { StoredMessage, LifecycleRecord } from "./dexie-db";
+import { hasProtectedMessageBody, sameMessageBody } from "./protected-message-body";
+import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
+import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
+import { isMessageWithinRetention } from "./message-retention";
+
+export function needsMessageBodyMigration(row: StoredMessage): boolean {
+  return !hasProtectedMessageBody(row) &&
+    !(isBuiltInWelcomeMessage(row) && row.caption === undefined && !row.media) &&
+    ((typeof row.text === "string" && row.text.length > 0) || typeof row.caption === "string") &&
+    isMessageWithinRetention(row);
+}
+export function migratedMessageBody(
+  snapshot: StoredMessage, prepared: StoredMessage, current: StoredMessage | undefined,
+  deleted: boolean,
+): StoredMessage | undefined {
+  if (deleted || !current || !needsMessageBodyMigration(current) ||
+      !sameMessageBody(snapshot, current) || !hasProtectedMessageBody(prepared) ||
+      prepared.id !== snapshot.id || prepared.from !== snapshot.from ||
+      prepared.to !== snapshot.to || prepared.timestamp !== snapshot.timestamp ||
+      prepared.text !== "" || "caption" in prepared) return undefined;
+  const { caption: _caption, ...rest } = current;
+  return { ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody };
+}
+export function needsEditMigration(row: LifecycleRecord): boolean {
+  return !!row.data && row.key === `${row.chatKey}::${row.messageId}` &&
+    row.data.isEdited === true && typeof row.data.editedText === "string" &&
+    !hasProtectedEdit(row.data) && row.data.deletedForEveryone !== true &&
+    !(Array.isArray(row.data.deletedFor) && row.data.deletedFor.length > 0);
+}
+export function migratedEdit(
+  snapshot: LifecycleRecord, prepared: Record<string, unknown>,
+  current: LifecycleRecord | undefined, parent: StoredMessage | undefined, deleted: boolean,
+): LifecycleRecord | undefined {
+  if (deleted || !parent || !isMessageWithinRetention(parent) || !current ||
+      !needsEditMigration(current) || !hasProtectedEdit(prepared) ||
+      parent.id !== snapshot.messageId ||
+      current.key !== snapshot.key || current.chatKey !== snapshot.chatKey ||
+      current.messageId !== snapshot.messageId ||
+      current.data.editedText !== snapshot.data.editedText) return undefined;
+  return { ...current, data: mergeStoredEdit(current.data, prepared) };
+}

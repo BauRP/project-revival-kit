@@ -11,7 +11,7 @@ const key = (n:number) => importLocalRecordKey(new Uint8Array(32).fill(n));
 describe("local message body protection",()=>{
   it("seals text and caption without changing routing, expiry or media references",async()=>{
     const k=await key(1);
-    const original={...msg,deleteAt:200,oneTimeView:true};
+    const original: StoredMessage={...msg,deleteAt:200,oneTimeView:true};
     const sealed=await prepareMessageBody(original,async()=>k);
     expect(JSON.stringify(sealed)).not.toContain("private");
     expect(sealed.media).toEqual(original.media);

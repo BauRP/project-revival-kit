@@ -18,6 +18,7 @@ import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
 import { prepareMessageBody, hasProtectedMessageBody } from "./protected-message-body";
+import { needsMessageBodyMigration, migratedMessageBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
@@ -729,11 +730,103 @@ function migrateLegacyCompletedBlobs(): Promise<void> {
   return work;
 }
 
+// A bounded, resumable sweep protects unopened chats too. No full-table
+// plaintext snapshot and no crypto inside IndexedDB transactions.
+let historyBodyCursor: string | undefined;
+let historyEditCursor: string | undefined;
+let historyMigrationRunning = false;
+let historyMigrationTimer: ReturnType<typeof setInterval> | null = null;
+
+async function migratePrivateHistoryBatch(): Promise<void> {
+  if (platform() !== "android" || historyMigrationRunning) return;
+  historyMigrationRunning = true;
+  const epoch = mediaMonitorEpoch;
+  const active = () => epoch === mediaMonitorEpoch;
+  try {
+    const messageKeys = await (historyBodyCursor === undefined
+      ? dxdb.messages.orderBy("id")
+      : dxdb.messages.where("id").above(historyBodyCursor)).limit(128).primaryKeys();
+    let converted = 0;
+    let codeUnits = 0;
+    for (const id of messageKeys) {
+      if (!active()) return;
+      const row = await dxdb.messages.get(id);
+      if (row && needsMessageBodyMigration(row)) {
+        const size = row.text.length + (typeof row.caption === "string" ? row.caption.length : 0);
+        if (converted >= 16 || (converted > 0 && codeUnits + size > 256_000)) break;
+        try {
+          const prepared = await prepareMessageBody(row);
+          await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
+            const current = await dxdb.messages.get(id);
+            const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
+            if (!active()) return;
+            const next = migratedMessageBody(row, prepared, current, deleted);
+            if (next) await dxdb.messages.put(next);
+          });
+        } catch {
+          // Keep original bytes on key/format/storage failure; retry next sweep.
+          console.warn("[vault] message migration deferred");
+        }
+        converted++;
+        codeUnits += size;
+      }
+      if (!active()) return;
+      historyBodyCursor = id;
+    }
+    if (messageKeys.length === 0 || (messageKeys.length < 128 &&
+        historyBodyCursor === messageKeys[messageKeys.length - 1])) historyBodyCursor = undefined;
+
+    const editKeys = await (historyEditCursor === undefined
+      ? dxdb.lifecycle.orderBy("key")
+      : dxdb.lifecycle.where("key").above(historyEditCursor)).limit(128).primaryKeys();
+    converted = 0;
+    codeUnits = 0;
+    for (const id of editKeys) {
+      if (!active()) return;
+      const row = await dxdb.lifecycle.get(id);
+      if (row && needsEditMigration(row)) {
+        const size = (row.data.editedText as string).length;
+        if (converted >= 8 || (converted > 0 && codeUnits + size > 256_000)) break;
+        try {
+          const prepared = await prepareEditPatch(row.key, {
+            isEdited: true, editedText: row.data.editedText,
+          });
+          await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
+            const current = await dxdb.lifecycle.get(id);
+            const parent = await dxdb.messages.get(row.messageId);
+            const deleted = hasStoredDeletedMessageMarker(
+              await dxdb.lifecycle.get(deletedMessageKey(row.messageId)),
+            );
+            if (!active()) return;
+            const next = migratedEdit(row, prepared, current, parent, deleted);
+            if (next) await dxdb.lifecycle.put(next);
+          });
+        } catch {
+          console.warn("[vault] edit migration deferred");
+        }
+        converted++;
+        codeUnits += size;
+      }
+      if (!active()) return;
+      historyEditCursor = id;
+    }
+    if (editKeys.length === 0 || (editKeys.length < 128 &&
+        historyEditCursor === editKeys[editKeys.length - 1])) historyEditCursor = undefined;
+  } finally {
+    historyMigrationRunning = false;
+  }
+}
+
 let cacheMonitorTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Start a background watchdog that re-checks the cache every 5 minutes. */
 export function startMediaCacheMonitor(intervalMs: number = 5 * 60 * 1000): void {
   if (cacheMonitorTimer) return;
+  if (platform() === "android") {
+    const sweep = () => { void migratePrivateHistoryBatch().catch(() => console.warn("[vault] history migration unavailable")); };
+    sweep();
+    historyMigrationTimer = setInterval(sweep, 15_000);
+  }
   void migrateLegacyCompletedBlobs().catch(() => console.warn("[vault] media migration unavailable"));
   cacheMonitorTimer = setInterval(() => {
     void enforceMediaCacheLimit().catch(() => undefined);
@@ -744,6 +837,10 @@ export function startMediaCacheMonitor(intervalMs: number = 5 * 60 * 1000): void
 export function stopMediaCacheMonitor(): void {
   mediaMonitorEpoch++;
   legacyBlobCursor = undefined;
+  historyBodyCursor = undefined;
+  historyEditCursor = undefined;
+  if (historyMigrationTimer) clearInterval(historyMigrationTimer);
+  historyMigrationTimer = null;
   if (cacheMonitorTimer) {
     clearInterval(cacheMonitorTimer);
     cacheMonitorTimer = null;

@@ -9,6 +9,7 @@ import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateS
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { duplicateMessageMatches } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
+import { migratedMessageBody } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
@@ -345,15 +346,23 @@ export async function getMessagesForChat(peer: string): Promise<P2PMessage[]> {
         migrated++;
         const latest = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
           const live = await dxdb.messages.get(row.id);
-          if (!live || !sameMessageBody(row, live) ||
-              hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)))) return undefined;
-          // Retain the current routing, delivery and attachment state.
-          const { caption: _caption, ...rest } = live;
-          await dxdb.messages.put({ ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody });
-          return live;
+          const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)));
+          const next = migratedMessageBody(row, prepared, live, deleted);
+          if (next) await dxdb.messages.put(next);
+          return deleted ? undefined : live;
         });
         if (!latest || !isMessageWithinRetention(latest)) continue;
-        current = latest;
+        // The background sweep may have encrypted this same row first.
+        // Authenticate that version instead of showing an empty message.
+        if (hasProtectedMessageBody(latest)) {
+          const openedLatest = await openMessageBody(latest);
+          const verified = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+            if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)))) return undefined;
+            return dxdb.messages.get(row.id);
+          });
+          if (!verified || !sameMessageBody(latest, verified) || !isMessageWithinRetention(verified)) continue;
+          current = useAuthenticatedBody(verified, latest, openedLatest);
+        } else current = latest;
       }
     }
     result.push(current);

@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { importLocalRecordKey } from "../local-record-crypto";
+import { prepareMessageBody, openMessageBody } from "../protected-message-body";
+import { prepareEditPatch, openStoredEdit } from "../protected-edit-text";
+import { needsMessageBodyMigration, migratedMessageBody, needsEditMigration, migratedEdit } from "../history-body-migration-policy";
+import type { StoredMessage, LifecycleRecord } from "../dexie-db";
+
+const message: StoredMessage = {id:"m",from:"a",to:"b",timestamp:100,status:"pending",text:"secret",caption:"caption",media:{fileId:"f"}};
+const edit: LifecycleRecord = {key:"chat::m",chatKey:"chat",messageId:"m",updatedAt:100,data:{isEdited:true,editedText:"private edit"}};
+const key = () => importLocalRecordKey(new Uint8Array(32).fill(17));
+describe("bounded background history migration policy", () => {
+  it("upgrades only actual private content, excluding empty, expired and welcome fixture", () => {
+    expect(needsMessageBodyMigration(message)).toBe(true);
+    expect(needsMessageBodyMigration({...message,text:"",caption:undefined})).toBe(false);
+    expect(needsMessageBodyMigration({...message,deleteAt:1})).toBe(false);
+    expect(needsMessageBodyMigration({id:"mock-welcome-v1",from:"TRIVO_MOCK_PEER_999",to:"self",text:"Welcome",timestamp:1,status:"delivered"})).toBe(false);
+  });
+  it("retains concurrent delivery and consumed-media updates on conversion", async () => {
+    const k = await key();
+    const prepared = await prepareMessageBody(message,async()=>k);
+    const current: StoredMessage = {...message,status:"read",media:undefined,oneTimeConsumed:true};
+    const next = migratedMessageBody(message,prepared,current,false)!;
+    expect(next.status).toBe("read");
+    expect(next.media).toBeUndefined();
+    expect(next.oneTimeConsumed).toBe(true);
+    expect(await openMessageBody(next,async()=>k)).toEqual(current);
+    expect(needsMessageBodyMigration(next)).toBe(false);
+  });
+  it("does not resurrect or overwrite a deleted, expired or changed message", async () => {
+    const k = await key();
+    const prepared = await prepareMessageBody(message,async()=>k);
+    expect(migratedMessageBody(message,prepared,undefined,false)).toBeUndefined();
+    expect(migratedMessageBody(message,prepared,message,true)).toBeUndefined();
+    expect(migratedMessageBody(message,prepared,{...message,deleteAt:1},false)).toBeUndefined();
+    expect(migratedMessageBody(message,prepared,{...message,text:"changed"},false)).toBeUndefined();
+    expect(migratedMessageBody(message,prepared,prepared,false)).toBeUndefined();
+  });
+  it("preserves concurrent edit pins and refuses deleted or missing parents", async () => {
+    const k = await key();
+    const prepared = await prepareEditPatch(edit.key,edit.data,async()=>k);
+    expect(needsEditMigration(edit)).toBe(true);
+    const current = {...edit,updatedAt:101,data:{...edit.data,pinnedAt:101}};
+    const next = migratedEdit(edit,prepared,current,message,false)!;
+    expect(await openStoredEdit(next,async()=>k)).toEqual(current);
+    expect(migratedEdit(edit,prepared,current,undefined,false)).toBeUndefined();
+    expect(migratedEdit(edit,prepared,current,message,true)).toBeUndefined();
+    expect(migratedEdit(edit,prepared,current,{...message,deleteAt:1},false)).toBeUndefined();
+    expect(migratedEdit(edit,prepared,{...current,data:{...current.data,editedText:"changed"}},message,false)).toBeUndefined();
+    expect(migratedEdit(edit,prepared,{...current,data:{...current.data,deletedForEveryone:true}},message,false)).toBeUndefined();
+  });
+});
