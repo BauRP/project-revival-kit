@@ -7,13 +7,8 @@
 // menu and discourages screenshots (best-effort only — true FLAG_SECURE
 // must be wired natively on Android, see legacy/android/ TODO stubs).
 
-import { motion, AnimatePresence } from "framer-motion";
 import { Eye, X } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { registerPlugin } from "@capacitor/core";
-import { isNative } from "@/lib/platform";
-
-const secureView = registerPlugin<{ setSecure(options: { enabled: boolean }): Promise<void> }>("SecureView");
 
 interface OneTimeViewerProps {
   open: boolean;
@@ -27,19 +22,6 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
   const dismissed = useRef(false);
   useEffect(() => {
     if (open) dismissed.current = false;
-  }, [open]);
-
-  useEffect(() => {
-    if (!isNative()) return;
-    void secureView.setSecure({ enabled: open }).catch((error) =>
-      console.warn("[one-time] Android screen protection unavailable", error),
-    );
-    // Important: the parent already enables FLAG_SECURE BEFORE the first
-    // one-time frame renders. Cleanup from the previous CLOSED state must
-    // never unset that flag during the transition into the viewer.
-    return () => {
-      if (open) void secureView.setSecure({ enabled: false }).catch(() => undefined);
-    };
   }, [open]);
 
   useEffect(() => {
@@ -60,13 +42,9 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
   };
 
   return (
-    <AnimatePresence>
+    <>
       {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+        <div
           className="fixed inset-0 z-[100] bg-black flex items-center justify-center"
           onClick={handleDismiss}
           role="dialog"
@@ -114,9 +92,15 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
                 autoPlay
                 playsInline
                 controls
+                controlsList="nodownload noremoteplayback"
+                disablePictureInPicture
+                disableRemotePlayback
                 className="max-w-full max-h-[90vh]"
                 onEnded={handleDismiss}
               />
+            ) : mediaType === "audio" ? (
+              <audio src={url} autoPlay controls controlsList="nodownload noremoteplayback"
+                disableRemotePlayback onEnded={handleDismiss} />
             ) : (
               <div className="text-white/70 text-sm">Unsupported one-time media</div>
             )}
@@ -127,9 +111,9 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
               Tap anywhere to close — media will be deleted
             </p>
           </div>
-        </motion.div>
+        </div>
       )}
-    </AnimatePresence>
+    </>
   );
 };
 

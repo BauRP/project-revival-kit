@@ -267,13 +267,15 @@ export async function purgeConsumedMedia(fileId: string): Promise<void> {
  * A crash or a second Tor delivery can never grant an additional view.
  */
 export async function consumeOneTimeMediaForViewing(
-  messageId: string, fileId: string, peer?: string,
+  messageId: string, fileId: string, peer?: string, assertActive: () => void = () => {},
 ): Promise<string> {
   if (!messageId || !fileId) throw new Error("Missing one-time media identity");
+  assertActive();
   await downloadFromTrivo(fileId, peer);
   const record = await getBlob(fileId);
   if (!record) throw new Error("One-time attachment is no longer available");
   await assertSafeToOpen(record);
+  assertActive();
   const isolatedUrl = URL.createObjectURL(record.data);
   try {
     await dxdb.transaction("rw", [
@@ -285,6 +287,7 @@ export async function consumeOneTimeMediaForViewing(
         throw new Error("One-time attachment was already opened or changed");
       if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
         throw new Error("One-time attachment already viewed");
+      assertActive();
       const now = Date.now();
       await dxdb.lifecycle.put({
         key: consumedMediaKey(fileId), chatKey: "consumed-media", messageId: fileId,

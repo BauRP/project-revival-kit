@@ -41,8 +41,7 @@ import CallScreen from "./CallScreen";
 import ReportMenu from "./ReportMenu";
 import { uploadMedia, formatFileSize, type MediaAttachment } from "@/lib/media";
 import { ensureMediaUrl, consumeOneTimeMediaForViewing, TRIVO_MAX_UPLOAD_BYTES } from "@/lib/media-store";
-import { registerPlugin } from "@capacitor/core";
-import { isNative } from "@/lib/platform";
+import { acquireOneTimeView, oneTimeViewKind, type OneTimeViewSession } from "@/lib/one-time-view-session";
 import { subscribeToPresence, getPresenceStatus } from "@/lib/presence";
 import { onionOnConnectionChange, onionIsConnectedTo, ensureLocalIdentity } from "@/lib/onion-engine";
 import { dxdb, getContactLastSeen, setContactLastSeen } from "@/lib/dexie-db";
@@ -220,6 +219,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [viewerMessage, setViewerMessage] = useState<Message | null>(null);
   const viewerUrlRef = useRef<string | null>(null);
   const openingOneTimeRef = useRef(false);
+  const oneTimeSessionRef = useRef<OneTimeViewSession | null>(null);
   const [showSchedule, setShowSchedule] = useState(false);
   const [callType, setCallType] = useState<"audio" | "video" | null>(null);
   const [sessionStarted, setSessionStarted] = useState(false);
@@ -1214,48 +1214,79 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     }
   };
 
+  // Keep screenshot protection until the sensitive DOM is removed.
+  const releaseOneTimeSession = useCallback(() => {
+    const session = oneTimeSessionRef.current;
+    oneTimeSessionRef.current = null;
+    if (session) void session.release().catch(() =>
+      console.warn("[one-time] screen protection release failed"));
+  }, []);
+
+  const closeOneTimeMessage = useCallback(() => {
+    oneTimeSessionRef.current?.cancel();
+    const url = viewerUrlRef.current;
+    viewerUrlRef.current = null;
+    if (url) URL.revokeObjectURL(url);
+    setViewerMessage(null);
+  }, []);
+
   // Burn one-time media in a durable transaction BEFORE first display.
-  // Unmount/crash during viewing can never grant a second view.
   const openOneTimeMessage = async (msg: Message) => {
-    if (openingOneTimeRef.current || !msg.media?.fileId || msg.oneTimeConsumed) return;
+    if (openingOneTimeRef.current || oneTimeSessionRef.current || !msg.media?.fileId ||
+        msg.oneTimeConsumed || document.hidden) return;
+    const kind = oneTimeViewKind(msg.media.mimeType, msg.media.type);
+    if (!kind) {
+      toast({ title: "Этот тип одноразового вложения пока не поддерживается", variant: "destructive" });
+      return;
+    }
+    const session = acquireOneTimeView();
+    if (!session) return;
+    oneTimeSessionRef.current = session;
     openingOneTimeRef.current = true;
     const fileId = msg.media.fileId;
-    let secureEnabled = false;
+    let displayed = false;
     try {
-      // The screenshot-blocking native flag is applied before rendering,
-      // not after React's first post-paint effect.
-      if (isNative()) {
-        await registerPlugin<{ setSecure(o: { enabled: boolean }): Promise<void> }>("SecureView")
-          .setSecure({ enabled: true });
-        secureEnabled = true;
+      await session.protect();
+      session.assertActive();
+      const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
+        () => session.assertActive());
+      if (!session.active || document.hidden) {
+        URL.revokeObjectURL(isolatedUrl);
+        return;
       }
-      const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId);
       viewerUrlRef.current = isolatedUrl;
       setMessages((previous) => previous.map((item) =>
         item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item));
       setViewerMessage({ ...msg, media: { ...msg.media, url: isolatedUrl } });
+      displayed = true;
     } catch (error) {
-      console.error("[one-time] cannot securely open attachment", error);
-      if (secureEnabled) void registerPlugin<{ setSecure(o: { enabled: boolean }): Promise<void> }>("SecureView")
-        .setSecure({ enabled: false }).catch(() => undefined);
-      toast({ title: "Не удалось безопасно открыть одноразовое вложение", variant: "destructive" });
+      if (session.active) {
+        console.error("[one-time] cannot securely open attachment", error);
+        toast({ title: "Не удалось безопасно открыть одноразовое вложение", variant: "destructive" });
+      }
     } finally {
       openingOneTimeRef.current = false;
+      if (!displayed) releaseOneTimeSession();
     }
   };
 
-  const closeOneTimeMessage = () => {
-    setViewerMessage(null);
-    const url = viewerUrlRef.current;
-    viewerUrlRef.current = null;
-    if (url) URL.revokeObjectURL(url);
-  };
+  useEffect(() => {
+    if (!viewerMessage && !openingOneTimeRef.current) releaseOneTimeSession();
+  }, [viewerMessage, releaseOneTimeSession]);
+
+  useLayoutEffect(() => {
+    const hide = () => { if (document.hidden) closeOneTimeMessage(); };
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      closeOneTimeMessage();
+    };
+  }, [chatId, closeOneTimeMessage]);
 
   useEffect(() => () => {
-    const url = viewerUrlRef.current;
-    if (url) URL.revokeObjectURL(url);
-    viewerUrlRef.current = null;
-  }, []);
+    // Pending native protection/download retains its lease until finally.
+    if (!openingOneTimeRef.current) releaseOneTimeSession();
+  }, [releaseOneTimeSession]);
 
   // Pre-train the offline NLP model in the background as soon as the built-in
   // assistant chat opens, so the first answer is instant.
@@ -2571,11 +2602,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         open={!!viewerMessage}
         url={viewerMessage?.media?.url || ""}
         mediaType={
-          (viewerMessage?.media?.type === "image"
-            ? "image"
-            : viewerMessage?.roundVideo || viewerMessage?.media?.mimeType?.startsWith("video")
-              ? "video"
-              : viewerMessage?.media?.type || "file") as "image" | "video" | "audio" | "file"
+          oneTimeViewKind(viewerMessage?.media?.mimeType, viewerMessage?.media?.type) ?? "file"
         }
         onClose={closeOneTimeMessage}
       />
