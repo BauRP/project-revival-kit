@@ -147,3 +147,7 @@ trivo-sync-elite-main/
 ## 17. Автоматическое шифрование старой переписки
 
 - Android media monitor запускает отдельный history sweep каждые 15 секунд. Cursor pages 128, bounded message/edit candidates, crypto outside transaction, compare-and-swap с актуальными флагами, parent и canonical deletion. Повторные проходы и restart сохраняют возможность миграции. Chat reader учитывает параллельную миграцию. Работа привязана к живому WebView; служебные метаданные и физические старые страницы не защищены полностью.
+
+## 18. Нативные повторы подтверждений доставки
+
+- JS durable dispatch commit → signed sealed ACK → queueCommittedAck → Android Tor service RAM queue → bounded SOCKS retry worker. Monotonic expiry, current onion identity, bounded attempts and stop cancellation. Accepted queue entry is not delivered status. Fallback direct send remains. No durable native user outbox yet; queue does not survive service/process destruction. Native bridge validates outer shape; trusted JS determines ACK kind after commit.
