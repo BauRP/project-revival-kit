@@ -902,7 +902,13 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       await sendP2PMessage(peerId, msg);
     } catch (e) {
       console.error("Ошибка отправки:", e);
+      // No message/queue was committed. Roll back the optimistic bubble
+      // and restore the draft only if the user has not typed a new one.
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       if (override?.messageId) throw e; // Retain the scheduled item for retry.
+      if (!override?.skipClear) setInput((latest) => latest || sourceText);
+      toast({ title: "Не удалось сохранить сообщение", description: "Попробуйте отправить ещё раз." });
+      return;
     }
 
     // Сохраняем в историю чатов

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidDispatchId, shouldAckDispatch, shouldNotifyDispatch, sameOutgoingDispatchRoute } from "../dispatch-commit";
+import { isValidDispatchId, shouldAckDispatch, shouldNotifyDispatch, sameOutgoingDispatchRoute, planOutgoingTextCommit } from "../dispatch-commit";
 describe("durable Tor dispatch acknowledgement", () => {
   it("only ACKs accepted or already committed events", () => {
     expect(shouldAckDispatch("committed")).toBe(true);
@@ -24,5 +24,31 @@ describe("single-flight outgoing Tor routing", () => {
     expect(sameOutgoingDispatchRoute(expected,expected)).toBe(true);
     expect(sameOutgoingDispatchRoute(expected,{...expected,peer:"other.onion"})).toBe(false);
     expect(sameOutgoingDispatchRoute(expected,{...expected,kind:"message_lifecycle"})).toBe(false);
+  });
+});
+
+describe("atomic outgoing text handoff", () => {
+  const msg = {id:"id",from:"self",to:"peer",timestamp:100,text:"secret",status:"pending"};
+  const queued = {peer:"peer",kind:"text_message"};
+  it("creates message and frame together, or repairs only an explicitly retried legacy gap", () => {
+    expect(planOutgoingTextCommit(msg,undefined,undefined,false,100)).toBe("insert-both");
+    expect(planOutgoingTextCommit(msg,msg,undefined,false,100)).toBe("insert-frame");
+    expect(planOutgoingTextCommit(msg,msg,queued,false,100)).toBe("retry");
+  });
+  it("does not recreate a delivered or read dispatch", () => {
+    for(const status of ["delivered","read"])
+      expect(planOutgoingTextCommit(msg,{...msg,status},undefined,false,100)).toBe("delivered");
+  });
+  it("rejects changed content, orphaned frames and route collisions", () => {
+    expect(()=>planOutgoingTextCommit(msg,{...msg,text:"changed"},queued,false,100)).toThrow();
+    expect(()=>planOutgoingTextCommit(msg,undefined,queued,false,100)).toThrow();
+    expect(()=>planOutgoingTextCommit(msg,msg,{...queued,peer:"wrong"},false,100)).toThrow();
+    expect(()=>planOutgoingTextCommit(msg,msg,{...queued,kind:"profile_update"},false,100)).toThrow();
+  });
+  it("never creates a frame after deletion or expiration", () => {
+    expect(()=>planOutgoingTextCommit(msg,undefined,undefined,true,100)).toThrow();
+    const expired = {...msg,deleteAt:100};
+    expect(()=>planOutgoingTextCommit(expired,undefined,undefined,false,100)).toThrow();
+    expect(()=>planOutgoingTextCommit(msg,expired,queued,false,100)).toThrow();
   });
 });

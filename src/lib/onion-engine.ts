@@ -72,7 +72,7 @@ import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KE
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
-import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, type DispatchCommitResult } from "./dispatch-commit";
+import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
 
@@ -438,6 +438,51 @@ async function sendEphemeral(
 const dispatchInFlight = new Map<string, {
   peer: string; kind: string; promise: Promise<boolean>;
 }>();
+/** The message and its sealed dispatch must commit together. No automatic
+ * reconstruction of old backup messages: only an explicit send/retry enters
+ * this path. Crypto and socket I/O are outside the write transaction. */
+const textCommitQueue = new KeyedSerialQueue();
+export async function onionSendTextMessage(
+  message: StoredMessage,
+  wire: Record<string, unknown>,
+): Promise<boolean> {
+  if (!isValidDispatchId(message.id) || !isValidOnion(message.to) ||
+      message.to === message.from || message.from !== await ensureLocalIdentity())
+    throw new Error("Invalid outgoing message identity");
+  const id = message.id, to = message.to;
+  const alreadyDelivered = await textCommitQueue.run(id, async () => {
+    const prepared = await prepareMessageBody(message);
+    const snapshot = await dxdb.messages.get(id);
+    const opened = snapshot ? await openMessageBody(snapshot) : undefined;
+    const frame = await seal(to, { kind: "dispatch", id, body: { payload: { ...wire, id } } });
+    const now = Date.now();
+    return dxdb.transaction("rw", [dxdb.messages, dxdb.outbox, dxdb.lifecycle], async () => {
+      const current = await dxdb.messages.get(id);
+      const queued = await dxdb.outbox.get(id);
+      const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
+      const authenticated = current ? useAuthenticatedBody(current, snapshot, opened) : undefined;
+      const decision = planOutgoingTextCommit(message, authenticated, queued, deleted);
+      if (decision === "delivered") return true;
+      if (decision === "insert-both") await dxdb.messages.add(prepared);
+      if (decision === "insert-both" || decision === "insert-frame") {
+        await dxdb.outbox.add({
+          id, peer: to, kind: "text_message", frame, status: "pending",
+          attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now,
+        });
+      }
+      return false;
+    });
+  });
+  if (alreadyDelivered) return true;
+  // A failure after the atomic commit must not tell the composer to resend
+  // using a fresh ID. The durable outbox still owns delivery.
+  try { return await attemptOutbox(id); }
+  catch {
+    console.warn("[onion] committed dispatch retry deferred");
+    return false;
+  }
+}
+
 export async function onionSendDispatch(
   peer: string,
   payload: Record<string, unknown>,
@@ -585,11 +630,15 @@ async function sendOutboxOnce(id: string): Promise<boolean> {
   if (rec.kind === "text_message") {
     // Recheck after the asynchronous block preference read. A due expiry
     // must not send old ciphertext while the retention monitor catches up.
-    const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
       const original = await dxdb.messages.get(id);
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
-      return !hasStoredDeletedMessageMarker(erased) &&
-        (!original || isMessageWithinRetention(original));
+      const current = await dxdb.outbox.get(id);
+      return !!current && sameOutboxFrameForResult(current, rec) &&
+        !hasStoredDeletedMessageMarker(erased) && !!original &&
+        original.from === selfOnion && original.to === rec.peer &&
+        original.status !== "delivered" && original.status !== "read" &&
+        isMessageWithinRetention(original);
     });
     if (!eligible) return false;
   }

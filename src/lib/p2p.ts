@@ -7,7 +7,6 @@
 import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./storage";
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
-import { duplicateMessageMatches } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
@@ -23,7 +22,7 @@ import {
   onionOnConnectionChange,
   onionOnDelivery,
   onionRegisterIncomingListener,
-  onionSendDispatch,
+  onionSendTextMessage,
 } from "./onion-engine";
 import { isCanonicalFriendOnion } from "./friend-request-policy";
 import { isValidOnion } from "./onion-id";
@@ -120,30 +119,10 @@ export async function sendP2PMessage(toOnion: string, message: P2PMessage): Prom
     await saveLocalMessage({ ...stored, status: "delivered" });
     return false;
   }
-  // A scheduled retry after a successful ACK is not a new message.
-  // Repeating its dispatch could deliver a second copy or resurrect a prior
-  // one-time attachment. Recheck inside the transaction for consistency.
-  const prepared = await prepareMessageBody(stored as unknown as StoredMessage);
-  const snapshot = await dxdb.messages.get(stored.id);
-  const opened = snapshot ? await openMessageBody(snapshot) : undefined;
-  let alreadyDelivered = false;
-  await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
-    if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(stored.id))))
-      throw new Error("This message was deleted locally and cannot be resent");
-    const previous = await dxdb.messages.get(stored.id);
-    if (!previous) {
-      await dxdb.messages.add(prepared);
-    } else if (!duplicateMessageMatches(useAuthenticatedBody(previous, snapshot, opened), stored)) {
-      throw new Error("Outbound message ID collision");
-    } else if (previous.status === "delivered" || previous.status === "read") {
-      alreadyDelivered = true;
-    }
-  });
-  if (alreadyDelivered) return true;
   const { url: _u, ...mediaNoUrl } = stored.media || ({} as NonNullable<P2PMessage["media"]>);
   void _u;
   const wire = { ...stored, media: stored.media ? { ...mediaNoUrl, url: "" } : undefined };
-  return onionSendDispatch(toOnion, { type: "text_message", ...wire } as Record<string, unknown>);
+  return onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire });
 }
 
 export function connectToPeer(onion: string): void {

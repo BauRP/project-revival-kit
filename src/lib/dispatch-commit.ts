@@ -1,3 +1,6 @@
+import { duplicateMessageMatches, type InboundIdentityMessage } from "./inbound-identity";
+import { isMessageWithinRetention } from "./message-retention";
+
 /** A durable acknowledgement is evidence of an accepted, persisted event.
  * Invalid/unrecognized payloads must NOT be marked delivered to the sender.
  * A duplicate is accepted but should not re-trigger UI side effects.
@@ -25,4 +28,25 @@ export function sameOutgoingDispatchRoute(
   actual: { peer: string; kind: string },
 ): boolean {
   return expected.peer === actual.peer && expected.kind === actual.kind;
+}
+
+/** Decide only after authenticating the current private body and reading the
+ * deletion marker, message and outbox in the same write transaction. */
+export function planOutgoingTextCommit(
+  incoming: InboundIdentityMessage,
+  existing: (InboundIdentityMessage & { status: string }) | undefined,
+  queued: { peer: string; kind: string } | undefined,
+  deleted: boolean,
+  now = Date.now(),
+): "insert-both" | "insert-frame" | "retry" | "delivered" {
+  if (deleted || !isMessageWithinRetention(incoming, now) ||
+      (existing && !isMessageWithinRetention(existing, now)))
+    throw new Error("Message removed or expired before enqueue");
+  if (queued && (!existing || queued.peer !== incoming.to || queued.kind !== "text_message"))
+    throw new Error("Outgoing frame has no matching message or route");
+  if (!existing) return "insert-both";
+  if (!duplicateMessageMatches(existing, incoming))
+    throw new Error("Outbound message ID collision");
+  if (existing.status === "delivered" || existing.status === "read") return "delivered";
+  return queued ? "retry" : "insert-frame";
 }
