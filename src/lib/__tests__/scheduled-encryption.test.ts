@@ -50,3 +50,45 @@ describe("verified native encryption before scheduled text persistence", () => {
     expect(openScheduledText).not.toHaveBeenCalled();
   });
 });
+
+import { scheduledTextContext, sealBoundSchedule, openBoundSchedule, isBoundScheduledText } from "../scheduled-encryption";
+
+describe("authenticated scheduled routing and time", () => {
+  const item = { id: "scheduled-1", chatId: "TRIVO_MOCK_PEER_999", text: "Привет 🔒",
+    createdAt: 100, scheduledAt: 200, silent: true, attempts: 0 };
+  it("binds immutable fields but keeps retries compatible", () => {
+    const binding = scheduledTextContext(item);
+    expect(scheduledTextContext({ ...item, attempts: 3, nextAttemptAt: 400 })).toBe(binding);
+    for (const changed of [
+      { ...item, id: "other" }, { ...item, createdAt: 101 },
+      { ...item, scheduledAt: 201 }, { ...item, silent: false },
+    ]) expect(scheduledTextContext(changed)).not.toBe(binding);
+    expect(() => scheduledTextContext({ ...item, chatId: "invalid" })).toThrow();
+  });
+  it("round trips via native bound methods and fails closed on context mismatch", async () => {
+    let expected = "";
+    const io = {
+      sealBoundScheduledText: async ({ context }: { plaintext: string; context: string }) => {
+        expected = context; return { sealed: "nonce.ciphertext" };
+      },
+      openBoundScheduledText: async ({ context }: { sealed: string; context: string }) => {
+        if (context !== expected) throw new Error("authentication failed");
+        return { plaintext: item.text };
+      },
+    };
+    const text = await sealBoundSchedule(item, io);
+    expect(isBoundScheduledText(text)).toBe(true);
+    expect(isSealedScheduledText(text)).toBe(true);
+    expect(text.slice("TRIVO-SCHEDULED-V1:".length).split(".")).toHaveLength(3);
+    const persisted = { ...item, text };
+    await expect(openBoundSchedule({ ...persisted, attempts: 2 }, io)).resolves.toBe(item.text);
+    await expect(openBoundSchedule({ ...persisted, id: "other" }, io)).rejects.toThrow();
+    await expect(openBoundSchedule({ ...persisted, silent: false }, io)).rejects.toThrow();
+  });
+  it("rejects a lossy bound encryption round trip", async () => {
+    await expect(sealBoundSchedule(item, {
+      sealBoundScheduledText: async () => ({ sealed: "nonce.ciphertext" }),
+      openBoundScheduledText: async () => ({ plaintext: "wrong" }),
+    })).rejects.toThrow("verification failed");
+  });
+});

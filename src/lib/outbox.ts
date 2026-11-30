@@ -1,5 +1,5 @@
 import { nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled } from "./scheduled-policy";
-import { protectScheduledText, revealScheduledText, isSealedScheduledText } from "./scheduled-encryption";
+import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 // Local outbox for Scheduled Send (Turn 2).
@@ -198,7 +198,7 @@ async function legacyScheduledKeys(): Promise<string[]> {
         const row = cursor.value as ScheduledItem;
         const encrypted = isSealedScheduledText(row.text);
         validateStoredScheduledItem(row, encrypted);
-        if (!encrypted) keys.push(row.id);
+        if (!isBoundScheduledText(row.text)) keys.push(row.id);
         cursor.continue();
       } catch (error) {
         failure = error;
@@ -232,7 +232,7 @@ async function assertAllScheduledTextsProtected(): Promise<void> {
         const item = cursor.value as ScheduledItem;
         const protectedText = isSealedScheduledText(item.text);
         validateStoredScheduledItem(item, protectedText);
-        if (!protectedText) {
+        if (!isBoundScheduledText(item.text)) {
           foundPlaintext = true;
           return;
         }
@@ -329,7 +329,7 @@ export async function enqueue(
   // Never persist unencrypted text on Android. A Keystore failure aborts
   // enqueue rather than quietly saving a plaintext fallback.
   await serialized(async () => {
-    const persisted: ScheduledItem = { ...full, text: await protectScheduledText(full.text) };
+    const persisted: ScheduledItem = { ...full, text: await protectScheduledItem(full) };
     await tx("readwrite", (s) => s.add(persisted));
   });
   scheduleNextWake();
@@ -363,7 +363,9 @@ async function fireDue() {
   const items = await dueScheduledBatch(now);
   for (const item of items) {
     if (closed) break;
-    if (scheduledWakeAt(item) > now) break;
+    if (scheduledWakeAt(item, now) > now) break;
+    // A backwards clock adjustment during a long batch must not release future items.
+    if (scheduledWakeAt(item) > Date.now()) continue;
     try {
       await serialized(async () => {
         if (closed) return;
@@ -374,7 +376,7 @@ async function fireDue() {
         if (!current || !sameScheduledState(item, current)) return;
         // A legacy WebView or interrupted migration can leave a new plaintext
         // entry after startup. Do not dispatch it or treat migration as done.
-        if (isNative() && !isSealedScheduledText(current.text)) {
+        if (isNative() && !isBoundScheduledText(current.text)) {
           scheduledMigrationReady = false;
           void Promise.resolve().then(initializeScheduledOutbox);
           throw new Error("Scheduled message requires Android Keystore migration");
@@ -390,7 +392,7 @@ async function fireDue() {
           });
           return;
         }
-        const decrypted = await revealScheduledText(current.text);
+        const decrypted = await revealScheduledItem(current);
         const dispatch: ScheduledItem = { ...current, text: decrypted };
         validateScheduledItem(dispatch);
 
@@ -402,7 +404,8 @@ async function fireDue() {
           const latest = await tx<ScheduledItem | undefined>(
             "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
           );
-          if (closed || !latest || !sameScheduledState(current, latest)) return false;
+          if (closed || !latest || !sameScheduledState(current, latest) ||
+              scheduledWakeAt(latest) > Date.now()) return false;
           const allowed = chatAllowsOutbound(await getChatPreferences(current.chatId));
           if (closed) return false;
           if (!allowed) {
@@ -520,9 +523,10 @@ export async function migrateLegacyScheduledTexts(): Promise<number> {
         "readonly",
         (store) => store.get(key) as IDBRequest<ScheduledItem | undefined>,
       );
-      if (!item || isSealedScheduledText(item.text)) continue;
-      validateStoredScheduledItem(item, false);
-      const sealed = await protectScheduledText(item.text);
+      if (!item || isBoundScheduledText(item.text)) continue;
+      validateStoredScheduledItem(item, isSealedScheduledText(item.text));
+      const plaintext = await revealScheduledItem(item);
+      const sealed = await protectScheduledItem({ ...item, text: plaintext });
       const migrated = await updateScheduledIfCurrent(item, (store, current) => {
         store.put({ ...current, text: sealed });
       });

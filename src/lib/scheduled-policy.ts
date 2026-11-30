@@ -110,7 +110,7 @@ export function validateStoredScheduledItem(
   encrypted: boolean,
 ): void {
   validateScheduledItem(encrypted ? { ...item, text: "keystore-protected" } : item);
-  if (encrypted && (typeof item.text !== "string" || item.text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH))
+  if (encrypted && (typeof item.text !== "string" || item.text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH + (item.text.startsWith("TRIVO-SCHEDULED-V1:V2.") ? 3 : 0)))
     throw new Error("Corrupted encrypted scheduled message");
   if (!Number.isSafeInteger(item.createdAt) || item.createdAt <= 0 ||
       (item.attempts !== undefined &&

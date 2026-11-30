@@ -77,12 +77,17 @@ public class SecureVaultPlugin extends Plugin {
     }
 
     private String seal(String plaintext, int maxBytes, SecretKey wrappingKey) throws Exception {
+        return seal(plaintext, maxBytes, wrappingKey, null);
+    }
+
+    private String seal(String plaintext, int maxBytes, SecretKey wrappingKey, byte[] aad) throws Exception {
         byte[] input = plaintext.getBytes(StandardCharsets.UTF_8);
         if (input.length > maxBytes) throw new IllegalArgumentException("Vault plaintext too large");
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey, new GCMParameterSpec(TAG_BITS, iv));
+        if (aad != null) cipher.updateAAD(aad);
         byte[] sealed = cipher.doFinal(input);
         return Base64.encodeToString(iv, Base64.NO_WRAP) + "." +
                 Base64.encodeToString(sealed, Base64.NO_WRAP);
@@ -97,6 +102,10 @@ public class SecureVaultPlugin extends Plugin {
     }
 
     private String open(String encrypted, int maxBytes, SecretKey wrappingKey) throws Exception {
+        return open(encrypted, maxBytes, wrappingKey, null);
+    }
+
+    private String open(String encrypted, int maxBytes, SecretKey wrappingKey, byte[] aad) throws Exception {
         if (encrypted == null || encrypted.length() > maxBytes * 2)
             throw new IllegalArgumentException("Invalid vault payload");
         String[] parts = encrypted.split("\\.", -1);
@@ -106,6 +115,7 @@ public class SecureVaultPlugin extends Plugin {
         if (iv.length != IV_BYTES) throw new IllegalArgumentException("Invalid vault IV");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey, new GCMParameterSpec(TAG_BITS, iv));
+        if (aad != null) cipher.updateAAD(aad);
         return new String(cipher.doFinal(sealed), StandardCharsets.UTF_8);
     }
 
@@ -158,6 +168,40 @@ public class SecureVaultPlugin extends Plugin {
             call.resolve(result);
         } catch (Exception error) {
             call.reject("Cannot decrypt scheduled text", error.getMessage(), error);
+        }
+    }
+
+    private byte[] scheduleContext(PluginCall call) {
+        String context = call.getString("context");
+        if (context == null || context.isEmpty() || context.length() > 2048)
+            throw new IllegalArgumentException("Invalid schedule binding");
+        return context.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @PluginMethod
+    public void sealBoundScheduledText(PluginCall call) {
+        try {
+            String plaintext = call.getString("plaintext");
+            if (plaintext == null || plaintext.isEmpty())
+                throw new IllegalArgumentException("Missing scheduled text");
+            byte[] context = scheduleContext(call);
+            JSObject result = new JSObject();
+            result.put("sealed", seal(plaintext, MAX_SCHEDULE_BYTES, key(), context));
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Cannot encrypt bound scheduled text");
+        }
+    }
+
+    @PluginMethod
+    public void openBoundScheduledText(PluginCall call) {
+        try {
+            byte[] context = scheduleContext(call);
+            JSObject result = new JSObject();
+            result.put("plaintext", open(call.getString("sealed"), MAX_SCHEDULE_BYTES, key(), context));
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Cannot authenticate bound scheduled text");
         }
     }
 

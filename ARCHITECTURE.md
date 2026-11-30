@@ -165,3 +165,8 @@ trivo-sync-elite-main/
 
 - При явном opt-in trivo-cover-traffic и разрешённом режиме экономии трафика JSON UTF-8 дополняется пробелами внутри NaCl box до 512/1024/2048/4096 bytes. Подпись v2 охватывает ciphertext, обычный JSON.parse старых получателей принимает trailing whitespace; большие payload и отключённый opt-in не меняются. Crypto worker и inline fallback получают один и тот же флаг. Нативные ACK limits сохранены, старые persisted frames не перепечатываются.
 - Дополнительные cover frames проверяют актуальное членство контакта, блокировку, opt-in и локальную готовность Tor до и после шифрования. При data saver неизвестная или cellular сеть не допускает дополнительный трафик; уже начатый socket write не отзывается. Это ограниченное уменьшение утечки длины, не постоянная скорость, не защита от глобального наблюдателя и не полная маскировка сетевых шаблонов.
+
+
+## 22. Аутентифицированное расписание Android
+
+- Новые и мигрированные scheduled rows используют native AES-GCM с AAD, привязывающим id, chatId, scheduledAt, createdAt и silent. Retry fields остаются изменяемыми. Маркер V2 внутри прежнего TRIVO-SCHEDULED-V1 prefix делает старый vault parser несовместимым в безопасную сторону (отказ расшифровки, а не отправка ciphertext). Plaintext/V1 читаются только для проверенного CAS-переноса; новая запись проверяется round trip до сохранения. Подлинность исторических V1 routing metadata до миграции не доказана. Не меняется wire protocol или схема IndexedDB. Web preview остаётся legacy; закрытый WebView не поддерживает автономную scheduled dispatch.
