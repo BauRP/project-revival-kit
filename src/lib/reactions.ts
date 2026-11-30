@@ -158,14 +158,15 @@ export function isSameReactionDispatch(
     current.outboundPending === true;
 }
 
-async function persistReactionToOutbox(peer: string, messageId: string, self: string): Promise<boolean> {
-  if (!isValidOnion(peer)) return false;
+async function persistReactionToOutbox(peer: string, messageId: string, self: string,
+  active: () => boolean = () => true): Promise<boolean> {
+  if (!active() || !isValidOnion(peer)) return false;
   // Do not revive an old queued reaction on reconnect after the user blocked
   // this contact. Keep the pending marker so a later unblock can retry.
   if (!chatAllowsOutbound(await getChatPreferences(peer))) return false;
   const key = reactionRecordKey(peer, messageId, self);
   const stored = await dxdb.lifecycle.get(key);
-  if (!stored) return false;
+  if (!stored || stored.data.outboundPending !== true || !active()) return false;
   const [message, erased] = await Promise.all([
     dxdb.messages.get(messageId),
     dxdb.lifecycle.get(deletedMessageKey(messageId)),
@@ -176,6 +177,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   if (emoji !== null && (typeof emoji !== "string" || emoji.length > 24)) return false;
   const eventId = typeof stored.data.outboundEventId === "string"
     ? stored.data.outboundEventId : crypto.randomUUID();
+  if (!active()) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
   await onionSendDispatch(peer, {
@@ -201,8 +203,12 @@ export function broadcastReaction(peer: string, messageId: string, _emoji: strin
 }
 
 /** Recover reactions committed immediately before WebView death or a crash. */
-export async function recoverPendingReactionSync(): Promise<number> {
+export async function recoverPendingReactionSync(
+  active: () => boolean = () => true, expectedSelf?: string,
+): Promise<number> {
+  if (!active()) return 0;
   const self = await ensureLocalIdentity();
+  if (!active() || (expectedSelf !== undefined && expectedSelf !== self)) return 0;
   // Re-read current rows by indexed primary key, without allocating all
   // pending reaction payloads or replaying stale cancelled toggles.
   const keys = await dxdb.lifecycle.where("chatKey").startsWith("reaction::")
@@ -210,13 +216,14 @@ export async function recoverPendingReactionSync(): Promise<number> {
     .primaryKeys();
   let recovered = 0;
   for (const key of keys) {
+    if (!active()) break;
     if (typeof key !== "string") continue;
     const row = await dxdb.lifecycle.get(key);
     if (!isRecoverableReactionRow(row, self)) continue;
     const peer = row!.chatKey.slice("reaction::".length);
     if (!isValidOnion(peer)) continue;
     try {
-      if (await persistReactionToOutbox(peer, row!.messageId, self)) recovered++;
+      if (await persistReactionToOutbox(peer, row!.messageId, self, active)) recovered++;
     } catch (error) {
       console.warn("[reactions] pending reaction retained for later recovery", error);
     }

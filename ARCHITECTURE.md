@@ -197,3 +197,9 @@ trivo-sync-elite-main/
 
 - Общая проверка upload/download/open использует bounded 2048-byte prefix с 20s timeout и проверкой полноты чтения; поздний read не становится разрешением. Запрещены DEX/compact DEX, JVM class, Mach-O variants, WASM и явные executable MIME; проверка active markup поддерживает UTF-16 BOM и XML declaration/comments. Обычные XML и generic binary attachments остаются допустимыми. Это эвристика формата, не антивирус, не полноценный parser, не проверка содержимого архивов. Источник файла не отправляется сторонним сервисам.
 - OneTimeViewer audio использует HTML attribute disableremoteplayback через typed DOM ref: исправляет ошибку React AudioHTMLAttributes без отказа от предыдущих ограничений. Native FLAG_SECURE unchanged.
+
+
+## 28. Восстановление реакций и актуальность уведомлений
+
+- Signed-in workspace owns reaction recovery monitor: verified Tor status with exact self onion, reconnect and 60-second retry, single-flight per monitor, coalesced triggers, teardown on identity change. Existing durable local pending reaction rows and immutable event IDs reused. Pending flag/parent/identity/block checked before enqueue; canonical queue validation remains authoritative. Existing startup recovery may overlap, existing dispatch single-flight handles same immutable ID. No independent native dispatch; already started network cannot be recalled.
+- Incoming notifications verify exact authenticated body, timestamp, one-time flag and consumed state after reading current chat preferences. Tombstone and retention rechecked; stale ordinary previews and consumed one-time notifications suppressed. Existing system notification already submitted cannot be recalled by this change.

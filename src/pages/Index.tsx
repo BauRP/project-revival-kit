@@ -24,6 +24,7 @@ import {
 } from "@/lib/p2p";
 import { startMediaCacheMonitor } from "@/lib/dexie-db";
 import { startIncomingNotificationMonitor } from "@/lib/incoming-notifications";
+import { startReactionRecoveryMonitor } from "@/lib/reaction-recovery-monitor";
 import { TransportStatusChip } from "@/components/TransportStatusChip";
 import { executePanic, createPanicLongPress } from "@/lib/panic";
 import { startPresence, setInvisibleMode } from "@/lib/presence";
@@ -90,7 +91,9 @@ const Index = () => {
   // restart it; identity changes cancel pending notification work.
   useEffect(() => {
     if (!userId) return;
-    return startIncomingNotificationMonitor(userId);
+    const stopNotifications = startIncomingNotificationMonitor(userId);
+    const stopReactions = startReactionRecoveryMonitor(userId);
+    return () => { stopReactions(); stopNotifications(); };
   }, [userId]);
 
   // Invisible Mode → presence ONLY. Never touches ad rendering.

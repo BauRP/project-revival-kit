@@ -23,27 +23,29 @@ export function startIncomingNotificationMonitor(self: string): () => void {
         !isMessageWithinRetention(message) || shouldBlockIncoming(message.from)) return;
     const recheck = async (): Promise<Policy | null> => {
       if (!active || shouldBlockIncoming(message.from)) return null;
-      const prefs = await getChatPreferences(message.from);
-      let stored = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      const readCurrent = () => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
         const current = await dxdb.messages.get(message.id);
         if (!current || hasStoredDeletedMessageMarker(
           await dxdb.lifecycle.get(deletedMessageKey(message.id)),
         )) return undefined;
         return current;
       });
-      if (stored && hasProtectedMessageBody(stored)) {
-        const opened = await openMessageBody(stored);
-        const current = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-          if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(message.id)))) return undefined;
-          return dxdb.messages.get(message.id);
-        });
-        if (!current || !sameMessageBody(stored, current)) return null;
-        stored = { ...opened, silent: current.silent, deleteAt: current.deleteAt };
-      }
+      const snapshot = await readCurrent();
+      if (!snapshot) return null;
+      const opened = hasProtectedMessageBody(snapshot) ? await openMessageBody(snapshot) : snapshot;
+      // Read preferences after potentially slow decryption, then revalidate
+      // the exact stored body and privacy flags after that asynchronous read.
+      const prefs = await getChatPreferences(message.from);
+      const current = await readCurrent();
+      if (!current || !sameMessageBody(snapshot, current) ||
+          current.oneTimeView !== message.oneTimeView || current.oneTimeConsumed === true)
+        return null;
+      const stored = { ...current, text: opened.text };
       // Do not show content captured before deletion, expiry or identity
       // changes, even when Android permission checks take a long time.
       if (!active || !stored || stored.from !== message.from || stored.to !== self ||
-          stored.text !== message.text || !isMessageWithinRetention(stored) ||
+          stored.text !== message.text || stored.timestamp !== message.timestamp ||
+          !isMessageWithinRetention(stored) ||
           shouldBlockIncoming(message.from)) return null;
       return {
         mutedUntil: prefs.mutedUntil, blocked: prefs.blocked,

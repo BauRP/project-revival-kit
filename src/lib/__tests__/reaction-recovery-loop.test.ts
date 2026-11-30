@@ -1,0 +1,53 @@
+import { describe, expect, it, vi } from "vitest";
+import { createReactionRecoveryLoop } from "../reaction-recovery-loop";
+const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+describe("workspace reaction recovery", () => {
+  it("waits for Tor readiness, coalesces overlapping triggers and retries", async () => {
+    let finish!: () => void;
+    const recover = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const loop = createReactionRecoveryLoop(recover, vi.fn());
+    loop.tick();
+    await flush();
+    expect(recover).not.toHaveBeenCalled();
+    loop.setReady(true);
+    await flush();
+    loop.tick(); loop.tick();
+    expect(recover).toHaveBeenCalledTimes(1);
+    finish();
+    await flush();
+    expect(recover).toHaveBeenCalledTimes(2);
+    loop.stop();
+    finish();
+    await flush();
+    expect(recover).toHaveBeenCalledTimes(2);
+  });
+  it("invalidates pending dispatch permission on disconnect and stop", async () => {
+    let guard: () => boolean = () => false;
+    const recover = vi.fn(async (active: () => boolean) => { guard = active; });
+    const loop = createReactionRecoveryLoop(recover, vi.fn());
+    loop.setReady(true);
+    await flush();
+    expect(guard()).toBe(true);
+    loop.setReady(false);
+    expect(guard()).toBe(false);
+    loop.tick();
+    await flush();
+    expect(recover).toHaveBeenCalledTimes(1);
+    loop.stop();
+    loop.setReady(true);
+    await flush();
+    expect(guard()).toBe(false);
+  });
+  it("allows a later recovery after a rejected attempt", async () => {
+    const error = vi.fn();
+    const recover = vi.fn().mockRejectedValueOnce(new Error("database")).mockResolvedValue(undefined);
+    const loop = createReactionRecoveryLoop(recover, error);
+    loop.setReady(true);
+    await flush();
+    expect(error).toHaveBeenCalledTimes(1);
+    loop.tick();
+    await flush();
+    expect(recover).toHaveBeenCalledTimes(2);
+    loop.stop();
+  });
+});

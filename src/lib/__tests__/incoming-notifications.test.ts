@@ -94,3 +94,32 @@ describe("workspace-wide local notifications", () => {
     stop();
   });
 });
+
+describe("late notification privacy changes", () => {
+  it("suppresses a stale ordinary preview if the stored attachment is one-time", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    calls.message.mockResolvedValue({ ...message, oneTimeView: true });
+    await receive(message);
+    expect(calls.notify).not.toHaveBeenCalled();
+    stop();
+  });
+  it("does not notify after one-time consumption or a changed message timestamp", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    calls.message.mockResolvedValue({ ...message, oneTimeConsumed: true });
+    await receive(message);
+    calls.message.mockResolvedValue({ ...message, timestamp: 101 });
+    await receive(message);
+    expect(calls.notify).not.toHaveBeenCalled();
+    stop();
+  });
+  it("rechecks durable message state after reading asynchronous privacy preferences", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    calls.preferences.mockImplementation(async () => {
+      calls.marker.mockResolvedValue({});
+      return {};
+    });
+    await receive(message);
+    expect(calls.notify).not.toHaveBeenCalled();
+    stop();
+  });
+});
