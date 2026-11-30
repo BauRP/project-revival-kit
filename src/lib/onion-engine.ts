@@ -44,7 +44,8 @@ import {
 import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
-import { shouldPauseBlockedUserDispatch } from "./chat-preferences";
+import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
+import { isTorPaddingEnabled } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -370,21 +371,35 @@ async function bindNativeListeners(): Promise<void> {
  * protection against a global network observer. No backend is required.
  */
 export async function onionSendCoverFrame(): Promise<boolean> {
-  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus))
+  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled())
     return false;
   const peers = (await getAllContacts()).map((c) => c.onion)
     .filter((peer) => isValidOnion(peer) && onionIsConnectedTo(peer));
   if (!peers.length) return false;
   const chooser = crypto.getRandomValues(new Uint32Array(1))[0] % peers.length;
   const peer = peers[chooser];
+  const allowed = async () => {
+    try {
+      return await hasActiveProfileContact(peer) &&
+        chatAllowsOutbound(await getChatPreferences(peer)) &&
+        isTorPaddingEnabled() && isTorServiceReady(torStatus) && onionIsConnectedTo(peer);
+    } catch {
+      return false;
+    }
+  };
+  if (!await allowed()) return false;
   const bytes = crypto.getRandomValues(new Uint8Array(96));
-  return sendEphemeral(peer, "cover", { padding: bytesToBase64(bytes) });
+  const id = `cover-${crypto.randomUUID()}`;
+  const frame = await seal(peer, { kind: "cover", id, body: { padding: bytesToBase64(bytes) } });
+  // Revocation, blocking or opt-out may have happened during encryption.
+  if (!await allowed()) return false;
+  return ship(peer, frame, id);
 }
 
 
 async function seal(to: string, inner: InnerFrame): Promise<string> {
   const from = await ensureLocalIdentity();
-  const frame = await sealFrameAsync(inner, from, to, signingSecret as string);
+  const frame = await sealFrameAsync(inner, from, to, signingSecret as string, isTorPaddingEnabled());
   return JSON.stringify(frame);
 }
 

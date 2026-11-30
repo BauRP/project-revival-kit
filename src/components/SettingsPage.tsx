@@ -462,7 +462,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
             <SettingsSwitchRow
               icon={<Wifi size={18} />}
               title="Экспериментальные пакеты через Tor"
-              description="Только к подключённым контактам. Дополнительный трафик и расход батареи. Не гарантирует анонимности."
+              description="Дополнительные пакеты к разрешённым подключённым контактам и выравнивание размера небольших зашифрованных кадров. При экономии трафика — только Wi-Fi. Не гарантирует анонимности."
               checked={coverTraffic && isNative()}
               onToggle={handleToggleCoverTraffic}
             />

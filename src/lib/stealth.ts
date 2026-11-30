@@ -8,6 +8,7 @@
  * it consumes network data and battery, and it cannot defeat a global observer.
  */
 import { onionSendCoverFrame } from "./onion-engine";
+import { isTorPaddingEnabled } from "./traffic-padding-policy";
 const MIN_DELAY_MS = 60_000;
 const JITTER_MS = 60_000;
 
@@ -20,7 +21,7 @@ function randomDelay(): number {
   return MIN_DELAY_MS + n % JITTER_MS;
 }
 async function sendActualCoverPacket(): Promise<void> {
-  if (typeof document !== "undefined" && document.hidden) return;
+  if (!isTorPaddingEnabled() || (typeof document !== "undefined" && document.hidden)) return;
   if (await onionSendCoverFrame()) noisePacketsSent++;
 }
 export function startNetworkNoise(): void {

@@ -159,3 +159,9 @@ trivo-sync-elite-main/
 ## 20. Атомарный исходящий commit
 
 - sendP2PMessage → onionSendTextMessage: подготовка local body + sealed Tor frame вне транзакции; messages/outbox/lifecycle commit атомарен. Проверка точного authenticated snapshot, tombstone, expiry, route и duplicate content до записи; ACKed messages не переотправляются. Сеть после commit; неуспешный socket не отменяет durable ownership. Retry повторно проверяет родителя и актуальный frame. Native user outbox пока отсутствует; автоматическое возобновление импортированных backup frames запрещено.
+
+
+## 21. Ограниченное выравнивание размеров Tor кадров
+
+- При явном opt-in trivo-cover-traffic и разрешённом режиме экономии трафика JSON UTF-8 дополняется пробелами внутри NaCl box до 512/1024/2048/4096 bytes. Подпись v2 охватывает ciphertext, обычный JSON.parse старых получателей принимает trailing whitespace; большие payload и отключённый opt-in не меняются. Crypto worker и inline fallback получают один и тот же флаг. Нативные ACK limits сохранены, старые persisted frames не перепечатываются.
+- Дополнительные cover frames проверяют актуальное членство контакта, блокировку, opt-in и локальную готовность Tor до и после шифрования. При data saver неизвестная или cellular сеть не допускает дополнительный трафик; уже начатый socket write не отзывается. Это ограниченное уменьшение утечки длины, не постоянная скорость, не защита от глобального наблюдателя и не полная маскировка сетевых шаблонов.

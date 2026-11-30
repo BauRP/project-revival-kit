@@ -14,6 +14,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import nacl from "tweetnacl";
 import { decodeBase64, decodeUTF8, encodeBase64, encodeUTF8 } from "tweetnacl-util";
 import { publicKeyFromOnion } from "./onion-id";
+import { padTorPlaintext } from "./traffic-padding-policy";
 
 export interface SealedFrame {
   v: 2;
@@ -54,13 +55,15 @@ export function sealFrame(
   fromOnion: string,
   toOnion: string,
   signingSecretB64: string,
+  pad = false,
 ): SealedFrame {
   const recipientEd = publicKeyFromOnion(toOnion);
   if (!recipientEd) throw new Error("seal: invalid recipient onion address");
   const recipientX = ed25519.utils.toMontgomery(recipientEd);
   const eph = nacl.box.keyPair();
   const nonce = nacl.randomBytes(nacl.box.nonceLength);
-  const box = nacl.box(decodeUTF8(JSON.stringify(inner)), nonce, recipientX, eph.secretKey);
+  const plaintext = padTorPlaintext(decodeUTF8(JSON.stringify(inner)), pad);
+  const box = nacl.box(plaintext, nonce, recipientX, eph.secretKey);
   const unsigned = {
     v: 2 as const,
     from: fromOnion,

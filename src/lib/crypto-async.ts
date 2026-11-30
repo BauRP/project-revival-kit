@@ -199,9 +199,10 @@ export function sealFrameAsync(
   from: string,
   to: string,
   secretKey: string,
+  pad = false,
 ): Promise<SealedFrame> {
-  return dispatch("seal", { inner, from, to, secretKey }, () =>
-    sealFrame(inner, from, to, secretKey),
+  return dispatch("seal", { inner, from, to, secretKey, pad }, () =>
+    sealFrame(inner, from, to, secretKey, pad),
   );
 }
 

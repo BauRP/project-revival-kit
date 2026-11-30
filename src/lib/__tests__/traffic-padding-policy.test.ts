@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import nacl from "tweetnacl";
+import { encodeBase64, decodeBase64 } from "tweetnacl-util";
+import { onionFromPublicKey } from "../onion-id";
+import { openFrame, sealFrame } from "../envelope";
+import { allowsExtraTraffic, padTorPlaintext } from "../traffic-padding-policy";
+
+describe("bounded opt-in Tor frame padding", () => {
+  it("pads by byte length, preserves JSON and avoids modifying the input", () => {
+    const input = new TextEncoder().encode(JSON.stringify({ text: "Привет 🌍" }));
+    const original = input.slice();
+    const padded = padTorPlaintext(input, true);
+    expect(padded.length).toBe(512);
+    expect(input).toEqual(original);
+    expect(JSON.parse(new TextDecoder().decode(padded))).toEqual({ text: "Привет 🌍" });
+    expect(padTorPlaintext(input, false)).toBe(input);
+  });
+  it("bounds overhead and leaves large frames unchanged", () => {
+    for (const [length, expected] of [[512,512],[513,1024],[1025,2048],[2049,4096],[4097,4097],[100000,100000]]) {
+      expect(padTorPlaintext(new Uint8Array(length), true).length).toBe(expected);
+    }
+  });
+  it("honors explicit opt-in and suppresses extra traffic on unknown or cellular networks in saver mode", () => {
+    expect(allowsExtraTraffic(false, false, "wifi")).toBe(false);
+    expect(allowsExtraTraffic(true, true, "cellular")).toBe(false);
+    expect(allowsExtraTraffic(true, true, "unknown")).toBe(false);
+    expect(allowsExtraTraffic(true, true, "wifi")).toBe(true);
+    expect(allowsExtraTraffic(true, false, "cellular")).toBe(true);
+  });
+  it("keeps v2 signature and decryption compatible, matching small ciphertext sizes", () => {
+    const sender = nacl.sign.keyPair();
+    const recipient = nacl.sign.keyPair();
+    const from = onionFromPublicKey(sender.publicKey);
+    const to = onionFromPublicKey(recipient.publicKey);
+    const secret = encodeBase64(sender.secretKey);
+    const recipientSecret = encodeBase64(recipient.secretKey);
+    const small = { kind: "cover", body: { padding: "abc" } };
+    const text = { kind: "dispatch", body: { text: "Длиннее 🌍" } };
+    const padded = sealFrame(small, from, to, secret, true);
+    const second = sealFrame(text, from, to, secret, true);
+    const legacy = sealFrame(text, from, to, secret);
+    expect(padded.v).toBe(2);
+    expect(decodeBase64(padded.c).length).toBe(512 + nacl.box.overheadLength);
+    expect(second.c.length).toBe(padded.c.length);
+    expect(legacy.c.length).toBeLessThan(second.c.length);
+    expect(openFrame(padded, to, recipientSecret)).toEqual(small);
+    expect(openFrame(second, to, recipientSecret)).toEqual(text);
+    expect(openFrame(legacy, to, recipientSecret)).toEqual(text);
+    const tampered = { ...padded, c: second.c };
+    expect(() => openFrame(tampered, to, recipientSecret)).toThrow();
+  });
+});

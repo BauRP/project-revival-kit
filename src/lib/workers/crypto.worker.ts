@@ -90,7 +90,7 @@ function run(kind: CryptoJobKind, p: Record<string, unknown>): unknown {
       return encodeUTF8(opened);
     }
     case "seal":
-      return sealFrame(p.inner, String(p.from), String(p.to), String(p.secretKey));
+      return sealFrame(p.inner, String(p.from), String(p.to), String(p.secretKey), p.pad === true);
     case "open":
       return openFrame(p.frame as SealedFrame, String(p.self), String(p.secretKey));
     case "parse":
