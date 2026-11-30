@@ -139,3 +139,7 @@ trivo-sync-elite-main/
 ## 15. Шифрование текста отредактированных сообщений (2026-11-30)
 
 - Локальный и входящий lifecycle edit: AES-GCM sealedEditedText с AAD record key; flags остаются открытыми для существующих правил удаления и закрепления. UI read раскрывает текст и ограниченно мигрирует legacy edits, проверяя canonical deletion; backup V3 раскрывает текст перед экспортом и шифрует при restore. Inventory включает edit envelope. Исходный текст messages и остальные lifecycle fields ещё не переведены на полное шифрование.
+
+## 16. Шифрование исходного текста сообщений (2026-11-30)
+
+- protected-message-body: AES-GCM sealedMessageBody для text/caption с привязкой к id, from/to/timestamp. Локальные и входящие writers готовят ciphertext до транзакции; duplicate detection открывает snapshot и повторно сверяет body при commit, ACK status остаётся доступным. Chat reader раскрывает тело и ограниченно мигрирует legacy записи; уведомления повторно проверяют canonical deletion и body. V3 раскрывает тело при export и шифрует при restore. Метаданные вложений, routing, expiry, статусы и прочие поля остаются открытыми; полная история ещё не переведена на ciphertext, неоткрытые чаты требуют дальнейшей миграции.
