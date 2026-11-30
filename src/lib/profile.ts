@@ -13,7 +13,9 @@ import { readStoredLocalProfile, saveStoredLocalProfile, assertStoredProfileOwne
 import { validateEditableProfile, nextProfileTimestamp } from "./profile-policy";
 import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
-import { onionRegisterIncomingListener, onionSendDispatch } from "./onion-engine";
+import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, ensureLocalIdentity } from "./onion-engine";
+import { KeyedSerialQueue } from "./keyed-serial-queue";
+import { ProfileReconnectGate } from "./profile-sync-policy";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -291,10 +293,46 @@ function releaseProfile(userId: string): void {
   }
 }
 
+const profilePublishQueue = new KeyedSerialQueue();
+const profileReconnectGate = new ProfileReconnectGate();
+
+async function publishProfileToPeer(peer: string, profile: UserProfile): Promise<void> {
+  await profilePublishQueue.run(peer, async () => {
+    if (!await hasActiveProfileContact(peer) ||
+        !chatAllowsOutbound(await getChatPreferences(peer))) return;
+    // A slow earlier broadcast cannot publish a superseded local snapshot.
+    const current = getMyProfileSync();
+    if (!current || current.userId !== profile.userId || current.updatedAt !== profile.updatedAt) return;
+    await onionSendDispatch(peer, {
+      type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
+    });
+  });
+}
+
+/** Reconnect only re-announces to the specific authorized peer. No broadcast
+ * to every contact on an incoming probe, and no network side effects for strangers. */
+onionOnConnectionChange((peer, connected) => {
+  if (!connected || !isValidOnion(peer)) return;
+  void (async () => {
+    if (!await hasActiveProfileContact(peer) ||
+        !chatAllowsOutbound(await getChatPreferences(peer))) return;
+    const self = await ensureLocalIdentity();
+    if (self === peer) return;
+    const profile = await loadMyProfile(self);
+    if (profile.updatedAt <= 0 ||
+        !profileReconnectGate.begin(peer, profile.updatedAt, Date.now())) return;
+    try {
+      await publishProfileToPeer(peer, profile);
+    } catch (error) {
+      profileReconnectGate.failed(peer, profile.updatedAt);
+      throw error;
+    }
+  })().catch((error) => console.warn("[profile] reconnect synchronization deferred", error));
+});
+
 /** Send only to explicitly added contacts; delivery uses the existing sealed outbox. */
 async function publishProfileToContacts(profile: UserProfile): Promise<void> {
   if (!isValidOnion(profile.userId)) return;
-  const shared = makeSharedProfile(profile);
   const peers = (await getProfileSharingPeers()).filter((peer) => peer !== profile.userId);
   const errors: unknown[] = [];
   // Limit simultaneous encryption/sealing, IndexedDB writes and Tor dials
@@ -304,11 +342,7 @@ async function publishProfileToContacts(profile: UserProfile): Promise<void> {
       // A contact blocked since the last profile update must not receive
       // name, avatar or presence changes. Storage failure also blocks
       // publication rather than assuming a permissive default.
-      if (!await hasActiveProfileContact(peer) ||
-          !chatAllowsOutbound(await getChatPreferences(peer))) return;
-      return onionSendDispatch(peer, {
-        type: "profile_update", id: crypto.randomUUID(), profile: shared,
-      });
+      await publishProfileToPeer(peer, profile);
     }));
     for (const result of results)
       if (result.status === "rejected") errors.push(result.reason);

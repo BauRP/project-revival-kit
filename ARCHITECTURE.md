@@ -180,3 +180,8 @@ trivo-sync-elite-main/
 ## 24. Терминальные записи исходящей очереди и атомарный результат Tor
 
 - Внутренний attemptOutboxOutcome различает sent, failed (socket failure) и skipped (нет допустимой локальной записи/пауза). Public boolean сохраняется. Reconnect/poll drain не блокирует последующие события того же peer из-за локального skip. Проверка text parent, canonical tombstone, route, retention и точного sealed frame выполняется в transaction; terminal outbox rows удаляются без изменения history. Неизвестная identity, конфликтующие route и повреждённый deadline остаются fail-closed для восстановления. После socket I/O обновление retry и статуса sent в одной transaction с повторной проверкой parent/tombstone/expiry/точного frame. ACK remains authoritative. Уже начатый socket не отзывается; очередь всё ещё Dexie/WebView, не автономная native user queue.
+
+
+## 25. Восстановление и уплотнение синхронизации профиля
+
+- Tor reconnect → проверка актуального членства/блокировки → текущая локальная profile revision → bounded per-peer cooldown и serial publish → прежний signed profile_update. Повторное подключение одного peer не рассылает профиль всем контактам. В outbox хранится необязательный local-only profileRevision, без изменения схемы индексов. В одной транзакции новая revision заменяет старые queued profile updates; равная/более новая pending revision сохраняет exact sealed frame/id. Перед socket write проверяется текущий frame и членство. Уже начатый socket не отзывается; исторические ACK и remote monotonic version остаются авторитетными. При закрытом WebView автономной синхронизации нет.

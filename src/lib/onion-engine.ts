@@ -56,6 +56,7 @@ import { inspectAttachmentBlob } from "./security-scan";
 import { orderedCompleteChunkSet, matchesSignedChunkByteLength } from "./media-chunks";
 import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeVerifiedLegacyChunk } from "./partial-chunk-vault";
 import { validateSharedProfile } from "./profile-wire";
+import { chooseProfileQueueAction } from "./profile-sync-policy";
 import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
 import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
@@ -523,12 +524,17 @@ export async function onionSendDispatch(
         throw new Error("Dispatch ID already belongs to a different destination or event");
       return attemptOutbox(id);
     }
+    const profileRevision = kind === "profile_update"
+      ? validateSharedProfile(payload.profile, await ensureLocalIdentity())?.updatedAt
+      : undefined;
+    if (kind === "profile_update" && profileRevision === undefined)
+      throw new Error("Invalid local profile dispatch");
     const sealed = await seal(to, { kind: "dispatch", id, body: { payload: { ...payload, id } } });
     const now = Date.now();
     // Sealing is asynchronous. A user may delete the original message while
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
-    await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts, dxdb.messages], async () => {
+    const queuedId = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts, dxdb.messages], async () => {
       if (kind === "text_message") {
         const original = await dxdb.messages.get(id);
         if (!isMessageWithinRetention(payload) ||
@@ -579,7 +585,16 @@ export async function onionSendDispatch(
       if (concurrent) {
         if (concurrent.peer !== to || concurrent.kind !== kind)
           throw new Error("Dispatch ID already belongs to a different destination or event");
-        return;
+        return id;
+      }
+      if (kind === "profile_update" && profileRevision !== undefined) {
+        const pending = await dxdb.outbox.where("peer").equals(to)
+          .filter((row) => row.kind === "profile_update").toArray();
+        const action = chooseProfileQueueAction(pending, profileRevision);
+        // Reuse the exact sealed frame and immutable event ID while pending.
+        // Never replace a newer committed snapshot with an older callback.
+        if (action.reuseId !== undefined) return action.reuseId;
+        await dxdb.outbox.bulkDelete(action.retireIds);
       }
       if (kind === "history_protection") {
         // Replace earlier states and insert the newly sealed state in ONE
@@ -592,9 +607,11 @@ export async function onionSendDispatch(
       await dxdb.outbox.add({
         id, peer: to, kind: kind as OutboxKind, frame: sealed, status: "pending",
         attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now,
+        ...(profileRevision === undefined ? {} : { profileRevision }),
       });
+      return id;
     });
-    return attemptOutbox(id);
+    return attemptOutbox(queuedId);
   })();
   dispatchInFlight.set(id, { peer: to, kind, promise: work });
   try {
@@ -645,7 +662,14 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   // ship queued user text/profile/reactions against the latest block choice.
   // Keep ciphertext durable and retryable; control events remain eligible.
   if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return "skipped";
-  if (rec.kind === "profile_update" && !await hasActiveProfileContact(rec.peer)) return "skipped";
+  if (rec.kind === "profile_update") {
+    const eligible = await dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle, dxdb.outbox], async () => {
+      const current = await dxdb.outbox.get(id);
+      return !!current && sameOutboxFrameForResult(current, rec) &&
+        await hasActiveProfileContact(rec.peer);
+    });
+    if (!eligible) return "skipped";
+  }
   if (rec.kind === "text_message") {
     // Recheck after the asynchronous block preference read. A due expiry
     // must not send old ciphertext while the retention monitor catches up.
