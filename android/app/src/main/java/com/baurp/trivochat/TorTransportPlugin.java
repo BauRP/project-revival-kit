@@ -250,6 +250,16 @@ public class TorTransportPlugin extends Plugin {
         });
     }
 
+    /** Accepted into the service retry queue, NOT delivery to the peer. */
+    @PluginMethod
+    public void queueCommittedAck(PluginCall call) {
+        TorOnionService service = TorOnionService.get();
+        JSObject result = new JSObject();
+        result.put("accepted", service != null && service.queueCommittedAck(
+                call.getString("peer", ""), call.getString("frame", "")));
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void probe(PluginCall call) {
         final String onion = call.getString("onion", "");

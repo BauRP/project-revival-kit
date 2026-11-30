@@ -3,7 +3,7 @@
 //  ---------------------------------------------------------------------------
 //  The Android layer runs a real tor daemon (guardianproject tor-android),
 //  publishes this device's v3 Onion Service using the identity key supplied by
-//  JS. Queues live only in Dexie (see onion-engine.ts).
+//  JS. Durable user dispatch stays in Dexie; committed ACKs can retry natively.
 //
 //  There is NO web fallback: Tor hidden services cannot be hosted from a
 //  browser sandbox. On the web build every call resolves to an "unavailable"
@@ -56,6 +56,8 @@ export interface TorTransportPlugin {
   getStatus(): Promise<TorStatus>;
   /** Immediate synchronous-ish delivery attempt over the Tor SOCKS port. */
   send(options: { id: string; onion: string; frame: string }): Promise<TorSendResult>;
+  /** Queue a signed, sealed ACK after a durable dispatch commit. */
+  queueCommittedAck(options: { peer: string; frame: string }): Promise<{ accepted: boolean }>;
   /** TCP-reachability probe of a remote onion service through Tor. */
   probe(options: { onion: string }): Promise<{ reachable: boolean; rttMs: number }>;
   addListener(

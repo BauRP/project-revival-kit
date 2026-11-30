@@ -17,6 +17,7 @@ import android.os.IBinder;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
@@ -41,6 +42,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -55,8 +58,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *      so the .onion address is the device's stable identity.
  *   3. Accept inbound streams on the hidden service port and buffer every
  *      frame for the WebView (delivered live when it is awake).
- *   4. No native queue: Dexie (JS) is the single outbox; retries and
- *      DELIVERED_ACK handling live in src/lib/onion-engine.ts.
+ *   4. Dexie owns durable user-message dispatch. A bounded service-owned
+ *      queue retries already committed, sealed delivery confirmations.
  */
 public class TorOnionService extends Service {
 
@@ -102,6 +105,10 @@ public class TorOnionService extends Service {
     private volatile boolean initFailed = false;
 
     private final ExecutorService workers = Executors.newCachedThreadPool();
+    private final NativeAckQueue ackQueue = new NativeAckQueue();
+    private final ScheduledExecutorService ackWorker = Executors.newSingleThreadScheduledExecutor();
+    private final Object ackSocketLock = new Object();
+    private Socket ackSocket;
     // Never spawn an unbounded number of blocked socket workers on hostile or
     // unreliable Tor circuits. Connections rejected here are NOT ACKed.
     private final Semaphore inboundSlots = new Semaphore(24, true);
@@ -135,6 +142,7 @@ public class TorOnionService extends Service {
             createChannel();
             acquireWakeLock();
             registerTorStatusReceiver();
+            ackWorker.scheduleWithFixedDelay(this::retryCommittedAck, 0, 2, TimeUnit.SECONDS);
         } catch (Throwable startupFailure) {
             lastError = "Tor service initialization failed: "
                     + startupFailure.getClass().getSimpleName()
@@ -238,6 +246,11 @@ public class TorOnionService extends Service {
 
     private void shutdown() {
         shuttingDown = true;
+        ackQueue.close();
+        synchronized (ackSocketLock) {
+            Socks5Client.closeQuietly(ackSocket);
+        }
+        ackWorker.shutdownNow();
         reconnectHandler.removeCallbacksAndMessages(null);
         reconnectTask = null;
         reconnectAttempts = 0;
@@ -776,6 +789,51 @@ public class TorOnionService extends Service {
      * Immediate delivery attempt. `onion` is "<host>.onion" or
      * "<host>.onion:<port>".
      */
+    public boolean queueCommittedAck(String peer, String frame) {
+        String owner = onionAddress;
+        if (shuttingDown || !NativeAckQueue.validRoute(owner, peer) || frame == null
+                || frame.length() > NativeAckQueue.MAX_FRAME_CHARS) return false;
+        try {
+            org.json.JSONObject outer = new org.json.JSONObject(frame);
+            // The bridge accepts only the existing encrypted wire shape, not
+            // plaintext. The trusted JS caller generates and signs ACKs after commit.
+            if (outer.length() != 8 || outer.getInt("v") != 2
+                    || !owner.equals(outer.getString("from")) || !peer.equals(outer.getString("to"))
+                    || outer.getLong("ts") <= 0
+                    || !outer.getString("epk").matches("[A-Za-z0-9+/]{43}=")
+                    || !outer.getString("n").matches("[A-Za-z0-9+/]{32}")
+                    || !outer.getString("sig").matches("[A-Za-z0-9+/]{86}==")
+                    || !outer.getString("c").matches("[A-Za-z0-9+/]+={0,2}")) return false;
+            return ackQueue.offer(owner, peer, frame, SystemClock.elapsedRealtime());
+        } catch (org.json.JSONException failure) {
+            return false;
+        }
+    }
+
+    private void retryCommittedAck() {
+        if (shuttingDown || !isInboundListenerActive() || socksPort <= 0) return;
+        NativeAckQueue.Entry entry = ackQueue.take(onionAddress, SystemClock.elapsedRealtime());
+        if (entry == null) return;
+        boolean accepted = false;
+        Socket socket = new Socket();
+        try {
+            synchronized (ackSocketLock) {
+                if (shuttingDown || !entry.owner.equals(onionAddress)) return;
+                ackSocket = socket;
+            }
+            accepted = Socks5Client.sendFrame(socket, socksPort, entry.peer, VIRTUAL_PORT,
+                    entry.frame, 20_000);
+        } catch (RuntimeException failure) {
+            Log.w(TAG, "Committed ACK retry failed");
+        } finally {
+            Socks5Client.closeQuietly(socket);
+            synchronized (ackSocketLock) {
+                if (ackSocket == socket) ackSocket = null;
+            }
+            ackQueue.finish(entry, accepted, SystemClock.elapsedRealtime());
+        }
+    }
+
     public boolean sendNow(String onion, String frame) {
         if (!bootstrapped || socksPort <= 0 || onion == null || frame == null) return false;
         String host = onion;

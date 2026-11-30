@@ -406,6 +406,20 @@ async function ship(peer: string, sealed: string, id: string): Promise<boolean> 
   }
 }
 
+async function sendCommittedAck(peer: string, messageId: string): Promise<void> {
+  const id = `ack-${crypto.randomUUID()}`;
+  const frame = await seal(peer, { kind: "ack", id, body: { ids: [messageId] } });
+  if (isTorNativeAvailable()) {
+    try {
+      const result = await TorTransport.queueCommittedAck({ peer, frame });
+      if (result.accepted) return;
+    } catch {
+      // Older native bridge or unavailable service: preserve existing send path.
+    }
+  }
+  await ship(peer, frame, id);
+}
+
 async function sendEphemeral(
   peer: string,
   kind: InnerKind,
@@ -795,7 +809,7 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
       const payload: Record<string, unknown> = { ...body, from, to: self };
       const result = await commitDispatch(rawId, payload);
       if (shouldAckDispatch(result))
-        await sendEphemeral(from, "ack", { ids: [String(payload.id)] }).catch(() => false);
+        await sendCommittedAck(from, String(payload.id)).catch(() => undefined);
       if (shouldNotifyDispatch(result)) safeEach(incomingDispatchListeners, payload);
       return;
     }

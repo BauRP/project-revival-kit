@@ -28,6 +28,17 @@ public final class Socks5Client {
     public static Socket connect(int socksPort, String host, int port, int timeoutMs)
             throws IOException {
         Socket socket = new Socket();
+        try {
+            connectSocket(socket, socksPort, host, port, timeoutMs);
+            return socket;
+        } catch (IOException | RuntimeException failure) {
+            closeQuietly(socket);
+            throw failure;
+        }
+    }
+
+    private static void connectSocket(Socket socket, int socksPort, String host, int port, int timeoutMs)
+            throws IOException {
         socket.setSoTimeout(timeoutMs);
         socket.connect(new InetSocketAddress("127.0.0.1", socksPort), timeoutMs);
 
@@ -85,7 +96,6 @@ public final class Socks5Client {
             socket.close();
             throw new IOException("SOCKS5 unknown address type " + atyp);
         }
-        return socket;
     }
 
     /** Opens a circuit purely to prove the hidden service is up, then closes it. */
@@ -106,10 +116,15 @@ public final class Socks5Client {
      * by the remote {@link TorOnionService} listener.
      */
     public static boolean sendFrame(int socksPort, String host, int port, String frame, int timeoutMs) {
-        Socket socket = null;
+        return sendFrame(new Socket(), socksPort, host, port, frame, timeoutMs);
+    }
+
+    /** Caller-owned socket lets the service interrupt a pending ACK on stop. */
+    public static boolean sendFrame(Socket socket, int socksPort, String host, int port, String frame, int timeoutMs) {
         try {
-            socket = connect(socksPort, host, port, timeoutMs);
+            connectSocket(socket, socksPort, host, port, timeoutMs);
             byte[] payload = frame.getBytes(StandardCharsets.UTF_8);
+            if (payload.length == 0 || payload.length > MAX_FRAME_BYTES) return false;
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             out.writeInt(payload.length);
             out.write(payload);
