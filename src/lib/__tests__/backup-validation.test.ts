@@ -213,3 +213,11 @@ describe("restored signed profile identity text", () => {
       .toThrow("Invalid portable remote profile");
   });
 });
+
+  describe("portable attachments never contain device-local state", () => {
+    it("rejects encryption markers and migration claims in portable input", () => {
+      for (const extra of [{ encrypted: 1 }, { storageId: "local" }, { legacyMigrationToken: "claim" },
+        { mimeType: "application/x-trivo-protected-blob-v1" }])
+        expect(() => validateBackupStructure({ ...dump(), blobs: [{ ...blob(1, "AQ=="), ...extra }] })).toThrow(/attachment/);
+    });
+  });

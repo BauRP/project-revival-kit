@@ -21,7 +21,8 @@ import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
 import { platform } from "./platform";
-import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader } from "./protected-blob-format";
+import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration } from "./protected-blob-format";
+import { selectRestoreMedia, prepareRestoredMedia, sameClaimedLegacyBlob, type MediaReference } from "./protected-blob-migration";
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
 import { isValidOnion } from "./onion-id";
@@ -92,6 +93,8 @@ export interface BlobRecord {
   /** Android authenticated binary envelope; absent on legacy and web rows. */
   encrypted?: 1;
   storageId?: string;
+  /** Temporary optimistic claim for crash-safe conversion of legacy binary. */
+  legacyMigrationToken?: string;
 }
 
 export interface LifecycleRecord {
@@ -621,17 +624,89 @@ export async function discardUnreferencedUpload(fileId: string): Promise<boolean
   });
 }
 
+let legacyBlobCursor: string | undefined;
+let legacyBlobMigration: Promise<void> | null = null;
+let mediaMonitorEpoch = 0;
+
+/** Claim an exact legacy row, encrypt outside the transaction, then replace
+ * it atomically only if no normal writer or deletion has won in the meantime.
+ * A crash leaves the original Blob with a harmless claim, retried next sweep.
+ */
+async function migrateLegacyCompletedBlob(fileId: string, epoch: number): Promise<void> {
+  if (platform() !== "android" || epoch !== mediaMonitorEpoch) return;
+  const token = newBlobGeneration();
+  const claimed = await dxdb.transaction("rw", [dxdb.blobs, dxdb.lifecycle], async () => {
+    if (epoch !== mediaMonitorEpoch ||
+        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return undefined;
+    const row = await dxdb.blobs.get(fileId);
+    if (!row || isProtectedBlobRow(row)) return undefined;
+    verifiedBlobSize(row);
+    const next = { ...row, legacyMigrationToken: token };
+    await dxdb.blobs.put(next);
+    return next;
+  });
+  if (!claimed || epoch !== mediaMonitorEpoch) return;
+  const prepared = await prepareCompletedBlob(claimed);
+  if (!isProtectedBlobRow(prepared)) throw new Error("Legacy attachment encryption unavailable");
+  await dxdb.transaction("rw", [dxdb.blobs, dxdb.lifecycle], async () => {
+    if (epoch !== mediaMonitorEpoch ||
+        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return;
+    const latest = await dxdb.blobs.get(fileId);
+    if (sameClaimedLegacyBlob(claimed, latest)) await dxdb.blobs.put(prepared);
+  });
+}
+
+function migrateLegacyCompletedBlobs(): Promise<void> {
+  if (platform() !== "android") return Promise.resolve();
+  if (legacyBlobMigration) return legacyBlobMigration;
+  const epoch = mediaMonitorEpoch;
+  const work = (async () => {
+    const keys = await (legacyBlobCursor === undefined
+      ? dxdb.blobs.orderBy("fileId")
+      : dxdb.blobs.where("fileId").above(legacyBlobCursor)).limit(128).primaryKeys();
+    let converted = 0, bytes = 0;
+    for (const fileId of keys) {
+      if (epoch !== mediaMonitorEpoch) return;
+      const row = await dxdb.blobs.get(fileId);
+      if (row && !isProtectedBlobRow(row)) {
+        if (converted >= 8 || (converted > 0 && bytes + row.size > 64 * 1024 * 1024)) return;
+        try {
+          await migrateLegacyCompletedBlob(fileId, epoch);
+        } catch {
+          // Original bytes stay committed. Retry the failed row on the next
+          // full sweep without printing names, IDs or private content.
+          console.warn("[vault] legacy attachment migration deferred");
+        }
+        converted++;
+        bytes += row.size;
+      }
+      if (epoch !== mediaMonitorEpoch) return;
+      legacyBlobCursor = fileId;
+    }
+    if (keys.length < 128) legacyBlobCursor = undefined;
+  })();
+  legacyBlobMigration = work;
+  void work.finally(() => {
+    if (legacyBlobMigration === work) legacyBlobMigration = null;
+  }).catch(() => undefined);
+  return work;
+}
+
 let cacheMonitorTimer: ReturnType<typeof setInterval> | null = null;
 
 /** Start a background watchdog that re-checks the cache every 5 minutes. */
 export function startMediaCacheMonitor(intervalMs: number = 5 * 60 * 1000): void {
   if (cacheMonitorTimer) return;
+  void migrateLegacyCompletedBlobs().catch(() => console.warn("[vault] media migration unavailable"));
   cacheMonitorTimer = setInterval(() => {
     void enforceMediaCacheLimit().catch(() => undefined);
+    void migrateLegacyCompletedBlobs().catch(() => console.warn("[vault] media migration unavailable"));
   }, intervalMs);
 }
 
 export function stopMediaCacheMonitor(): void {
+  mediaMonitorEpoch++;
+  legacyBlobCursor = undefined;
   if (cacheMonitorTimer) {
     clearInterval(cacheMonitorTimer);
     cacheMonitorTimer = null;
@@ -648,7 +723,7 @@ export interface DexieDump {
   outbox: OutboxRecord[];
   lifecycle: LifecycleRecord[];
   /** Blobs are base64-encoded so the dump can live as a single JSON string. */
-  blobs: Array<Omit<BlobRecord, "data"> & { dataB64: string }>;
+  blobs: Array<Omit<BlobRecord, "data" | "encrypted" | "storageId" | "legacyMigrationToken"> & { dataB64: string }>;
 }
 
 // Preserve the existing portable archive schema while bounding the amount
@@ -764,8 +839,47 @@ export async function exportDexieDump(): Promise<DexieDump> {
   };
 }
 
+/** Predict media eligibility from one local read snapshot without copying
+ * the existing binary bodies. The final write transaction repeats the
+ * original deletion/consumption logic; a stale prediction cannot authorize.
+ */
+async function prepareAndroidRestoreMedia(dump: DexieDump): Promise<Map<string, BlobRecord> | null> {
+  if (!dump.blobs.length || platform() !== "android") return null;
+  const selected = await dxdb.transaction("r", [dxdb.blobs, dxdb.lifecycle, dxdb.messages], async () => {
+    const local: MediaReference[] = [];
+    await dxdb.messages.each(m => { local.push({ id: m.id, fileId: messageMediaFileId(m) }); });
+    const archive = dump.messages.map(m => ({ id: m.id, fileId: messageMediaFileId(m) }));
+    const marked = withExpiredBackupMarkers(dump.messages, dump.lifecycle, Date.now());
+    const deleted = new Set(marked.filter(isCanonicalDeletedMarkerRow).map(m => m.messageId));
+    const consumed = new Set(marked.filter(isCanonicalConsumedMediaRow).map(m => m.key));
+    const [localDeleted, localConsumed, existing] = await Promise.all([
+      dxdb.lifecycle.where("chatKey").equals(LOCAL_DELETED_CHAT_KEY).toArray(),
+      dxdb.lifecycle.where("chatKey").equals("consumed-media").toArray(),
+      dxdb.blobs.toCollection().primaryKeys(),
+    ]);
+    for (const m of localDeleted.filter(isCanonicalDeletedMarkerRow)) deleted.add(m.messageId);
+    for (const m of localConsumed.filter(isCanonicalConsumedMediaRow)) consumed.add(m.key);
+    // Also check actual primary keys, including damaged marker payloads.
+    const ids = [...new Set([...archive, ...local].map(m => m.id))];
+    for (const batch of boundedRecordBatches(ids)) {
+      const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
+      batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deleted.add(id); });
+    }
+    for (const batch of boundedRecordBatches(dump.blobs.map(b => b.fileId))) {
+      const rows = await dxdb.lifecycle.bulkGet(batch.map(consumedMediaKey));
+      batch.forEach((id, i) => { if (hasStoredConsumedMediaMarker(rows[i])) consumed.add(consumedMediaKey(id)); });
+    }
+    return selectRestoreMedia(archive, local, deleted, consumed, new Set(existing), dump.blobs);
+  });
+  if (!selected.size) return new Map();
+  const key = await dexieContactKey();
+  if (!key) throw new Error("Android restore attachment key unavailable");
+  return prepareRestoredMedia(dump.blobs, selected, key);
+}
+
 export async function importDexieDump(dump: DexieDump): Promise<void> {
   validateBackupStructure(dump);
+  const preparedMedia = await prepareAndroidRestoreMedia(dump);
   // Prepare authenticated ciphertext BEFORE the write transaction; async
   // WebCrypto inside IndexedDB would allow the transaction to auto-close.
   // Browser backup/preview retains the original legacy plaintext representation.
@@ -814,6 +928,17 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         ...currentTombstones.filter(isCanonicalConsumedMediaRow).map((row) => row.key),
         ...restoredTombstones.map((row) => row.key),
       ]);
+      // Canonical keys are authoritative even if damaged index fields
+      // conceal a marker from the indexed query.
+      const candidateMediaIds = new Set(dump.blobs.map(b => b.fileId));
+      for (const message of dump.messages) {
+        const fileId = messageMediaFileId(message);
+        if (fileId) candidateMediaIds.add(fileId);
+      }
+      for (const batch of boundedRecordBatches([...candidateMediaIds])) {
+        const rows = await dxdb.lifecycle.bulkGet(batch.map(consumedMediaKey));
+        batch.forEach((id, i) => { if (hasStoredConsumedMediaMarker(rows[i])) revoked.add(consumedMediaKey(id)); });
+      }
       // Preserve local removal decisions; a restored older archive must not
       // recreate a contact and silently restart sharing our profile.
       const [currentContactRows, localRemoved] = await Promise.all([
@@ -862,6 +987,10 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         ...currentDeleted.filter(isCanonicalDeletedMarkerRow).map((r) => r.messageId),
         ...restoredDeleted.map((r) => r.messageId),
       ]);
+      for (const batch of boundedRecordBatches(dump.messages.map(m => m.id))) {
+        const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
+        batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deletedIds.add(id); });
+      }
       await dxdb.messages.bulkPut((dump.messages || []).filter((m) =>
         !presentIds.has(m.id) && !deletedIds.has(m.id))
         .map((m) => sanitizeRestoredOneTimeMessage(stripSessionMediaUrl(m), revoked)));
@@ -938,11 +1067,19 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         if (existingBlobIds.has(b.fileId) ||
             deniedBackupMedia.has(b.fileId) ||
             isProtectedByConsumedTombstone(b.fileId, revoked)) continue;
-        await dxdb.blobs.put({
-          fileId: b.fileId, mimeType: b.mimeType, name: b.name,
-          size: b.size, storedAt: b.storedAt,
-          data: decodePortableMedia(b.dataB64, b.mimeType),
-        });
+        if (preparedMedia) {
+          const prepared = preparedMedia.get(b.fileId);
+          // A concurrent change made a skipped file eligible. Roll back the
+          // whole restore, not a partial plaintext or missing attachment.
+          if (!prepared) throw new Error("Restore media eligibility changed; retry the backup");
+          await dxdb.blobs.add(prepared);
+        } else {
+          await dxdb.blobs.add({
+            fileId: b.fileId, mimeType: b.mimeType, name: b.name,
+            size: b.size, storedAt: b.storedAt,
+            data: decodePortableMedia(b.dataB64, b.mimeType),
+          });
+        }
       }
       // One-time tombstones win over any previously restored local records.
       // Formerly we scanned every message once PER tombstone, which could

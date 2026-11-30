@@ -159,7 +159,9 @@ export function validateBackupStructure(dump: unknown): void {
   let encodedMediaBytes = 0;
   const blobIds = new Set<string>();
   for (const x of blobs) {
-    if (!record(x) || !validBlobFileId(x.fileId) || !id(x.name, 255) ||
+    if (!record(x) || "encrypted" in x || "storageId" in x || "legacyMigrationToken" in x ||
+        x.mimeType === "application/x-trivo-protected-blob-v1" ||
+        !validBlobFileId(x.fileId) || !id(x.name, 255) ||
         /[\\/\u202a-\u202e\u2066-\u2069]/.test(x.name as string) ||
         typeof x.mimeType !== "string" || x.mimeType.length > 128 ||
         /[\u0000-\u001f\u007f]/.test(x.mimeType) ||

@@ -43,14 +43,15 @@ function aad(row: BlobRecord, index: number): Uint8Array<ArrayBuffer> {
   return new TextEncoder().encode(JSON.stringify(["trivo-protected-blob", 1,
     row.fileId, row.storageId, row.name, row.mimeType, row.size, row.storedAt, row.origin ?? null, index]));
 }
-function nonceId(): string {
+export function newBlobGeneration(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
 export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promise<BlobRecord> {
   metadata(row);
   if (isProtectedBlobRow(row) || !validStoredBlobShape(row))
     throw new Error("Cannot seal malformed attachment");
-  const stored: BlobRecord = { ...row, encrypted: 1, storageId: nonceId() };
+  const { legacyMigrationToken: _claim, ...source } = row;
+  const stored: BlobRecord = { ...source, encrypted: 1, storageId: newBlobGeneration() };
   const parts: BlobPart[] = [];
   for (let index = 0; index < count(row.size); index++) {
     const offset = index * PROTECTED_BLOB_CHUNK_BYTES;
