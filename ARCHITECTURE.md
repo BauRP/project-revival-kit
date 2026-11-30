@@ -155,3 +155,7 @@ trivo-sync-elite-main/
 ## 19. Постоянный журнал подтверждений доставки Tor
 
 - NativeAckQueue → NativeAckDisk (noBackupFilesDir, AtomicFile, sync, verified commit) сохраняет sealed ACKs и bounded retry state до сетевой попытки. При restart восстановление зарезервированных попыток, wall-clock TTL, fail-closed corrupt journal. Ordinary stop сохраняет очередь; account wipe после stop очищает обе native очереди, identity transfer учитывает ACK count. Пользовательский outbox остаётся в Dexie; ACK retry не является автономной отправкой пользовательских сообщений. Android service должен быть запущен для повторов.
+
+## 20. Атомарный исходящий commit
+
+- sendP2PMessage → onionSendTextMessage: подготовка local body + sealed Tor frame вне транзакции; messages/outbox/lifecycle commit атомарен. Проверка точного authenticated snapshot, tombstone, expiry, route и duplicate content до записи; ACKed messages не переотправляются. Сеть после commit; неуспешный socket не отменяет durable ownership. Retry повторно проверяет родителя и актуальный frame. Native user outbox пока отсутствует; автоматическое возобновление импортированных backup frames запрещено.
