@@ -1,5 +1,6 @@
 import { dxdb, importDexieDump, type DexieDump } from "./dexie-db";
-import { dbReadBatchStrict, dbHasKeyPrefixStrict } from "./storage";
+import { dbReadBatchStrict, dbHasKeyPrefixStrict, dbGetStrict } from "./storage";
+import { LOCAL_PROFILE_ENCRYPTED_ID, LOCAL_PROFILE_LEGACY_ID } from "./protected-record-inventory";
 import { countScheduledOutbox } from "./outbox";
 import { getOrCreateIdentity, installRecoveredIdentity, type IdentityKeys } from "./crypto";
 import { onionStopForAccountDeletion } from "./onion-engine";
@@ -39,7 +40,7 @@ async function hasNonFixtureLegacyRecords(
 
 async function assertPristineDevice(): Promise<void> {
   const [contacts, messages, outbox, inbox, lifecycle, blobs, partialChunks, legacy,
-    legacyContacts, schedules, chatPreferences] = await Promise.all([
+    legacyContacts, schedules, chatPreferences, legacyProfile, sealedProfile] = await Promise.all([
       dxdb.contacts.count(), dxdb.messages.filter((message) =>
         !isBuiltInWelcomeMessage(message)).count(), dxdb.outbox.count(),
       dxdb.inbox_raw.count(), dxdb.lifecycle.count(), dxdb.blobs.count(),
@@ -48,7 +49,13 @@ async function assertPristineDevice(): Promise<void> {
       // An apparently unused install with stored privacy preferences is NOT
       // safe for replacing the identity. Includes sealed Android rows.
       dbHasKeyPrefixStrict("settings", "chat-preferences-"),
+      dbGetStrict<unknown>("settings", LOCAL_PROFILE_LEGACY_ID),
+      dbGetStrict<unknown>("settings", LOCAL_PROFILE_ENCRYPTED_ID),
     ]);
+  // A profile already bound to the temporary identity must not be orphaned
+  // by installing a different signing key, even on a chat-empty device.
+  if (legacyProfile !== undefined || sealedProfile !== undefined)
+    throw new Error("Identity transfer requires a fresh installation without a saved profile");
   // Native count includes damaged frames which cannot be decoded by
   // pendingInbound(); do not let such frames survive a key replacement.
   const nativeFrames = isTorNativeAvailable() ? (await TorTransport.inboundCount()).count +

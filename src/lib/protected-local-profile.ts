@@ -208,7 +208,14 @@ export async function saveStoredLocalProfile(
   profile: UserProfile, expectedPrevious?: UserProfile,
 ): Promise<void> {
   if (platform() !== "android") {
-    await dbPutStrict("settings", LOCAL_PROFILE_LEGACY_ID, profile);
+    if (expectedPrevious === undefined) {
+      await dbPutStrict("settings", LOCAL_PROFILE_LEGACY_ID, profile);
+    } else {
+      const stored = await dbGetStrict<unknown>("settings", LOCAL_PROFILE_LEGACY_ID);
+      assertStoredProfileOwner(stored, profile.userId);
+      assertProfileSnapshotUnchanged(stored as UserProfile | undefined, expectedPrevious);
+      await dbPutIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, stored, profile);
+    }
     return;
   }
   const key = await acquireLocalDataKey();

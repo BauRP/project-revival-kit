@@ -21,6 +21,8 @@ import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
 import { exportPortableChatPreferences, restorePortableChatPreferences } from "./backup-chat-preferences";
+import { onionFromPublicKey } from "./onion-id";
+import { exportMyProfileForBackup, restoreMyProfileFromBackup } from "./profile";
 
 
 const MAGIC = "TRIVO-BACKUP-V1";
@@ -87,7 +89,8 @@ export async function exportBackup(
   // Keystore ciphertext is not portable; decrypt validated chat preferences
   // into the same existing password-encrypted package as the history.
   const chatPreferences = await exportPortableChatPreferences();
-  const portable = makePortableBackupPackage(identity, dump, chatPreferences);
+  const localProfile = await exportMyProfileForBackup(onionFromPublicKey(identity.signing.publicKey));
+  const portable = makePortableBackupPackage(identity, dump, chatPreferences, localProfile);
   const envelope = await encryptBackupV2(JSON.stringify(portable), password);
   const json = JSON.stringify(envelope);
 
@@ -175,7 +178,7 @@ export async function importBackup(
   const parsed = envelope.magic === "TRIVO-BACKUP-V2"
     ? JSON.parse(await decryptBackupV2(envelope as BackupEnvelopeV2, password)) as unknown
     : decryptDump(envelope as EncryptedEnvelope, password);
-  const { dump, identity: backedUpIdentity, chatPreferences } = readPortableBackupPayload(parsed);
+  const { dump, identity: backedUpIdentity, chatPreferences, localProfile } = readPortableBackupPayload(parsed);
   if (backedUpIdentity) {
     const validated = validateIdentityKeys(backedUpIdentity);
     const current = validateIdentityKeys(await getOrCreateIdentity());
@@ -193,6 +196,7 @@ export async function importBackup(
       // restoreIdentityOnFreshDevice's rollback catch: once Dexie commits, a
       // failed cleanup must never roll the identity back over recovered data.
       await purgeExpiredLocalMessages();
+      if (localProfile) await restoreMyProfileFromBackup(localProfile);
       return { identityChanged: true };
     }
   }
@@ -201,6 +205,7 @@ export async function importBackup(
   // An older archive must not make already-expired disappearing messages
   // visible again, even briefly after restore.
   await purgeExpiredLocalMessages();
+  if (localProfile) await restoreMyProfileFromBackup(localProfile);
   return { identityChanged: false };
 }
 

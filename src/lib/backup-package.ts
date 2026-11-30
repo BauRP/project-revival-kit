@@ -1,5 +1,8 @@
 import type { DexieDump } from "./dexie-db";
 import type { IdentityKeys } from "./crypto";
+import type { UserProfile } from "./profile";
+import { onionFromPublicKey } from "./onion-id";
+import { validatePortableLocalProfile } from "./backup-profile-policy";
 import { validateBackupStructure } from "./backup-validation";
 import { validatePortableChatPreferences, type PortableChatPreference } from "./backup-chat-preferences";
 
@@ -13,21 +16,27 @@ export interface PortableBackupPackage {
   database: DexieDump;
   /** Optional for archives created before Android chat settings encryption. */
   chatPreferences?: PortableChatPreference[];
+  localProfile?: UserProfile;
 }
 export function makePortableBackupPackage(
   identity: IdentityKeys, database: DexieDump,
   chatPreferences?: PortableChatPreference[],
+  localProfile?: UserProfile,
 ): PortableBackupPackage {
   validateBackupStructure(database);
   const portable = chatPreferences === undefined
     ? undefined : validatePortableChatPreferences(chatPreferences);
+  const profile = localProfile === undefined ? undefined :
+    validatePortableLocalProfile(localProfile, onionFromPublicKey(identity.signing.publicKey));
   return { format: "TRIVO-PORTABLE-PACKAGE-V1", identity, database,
-    ...(portable === undefined ? {} : { chatPreferences: portable }) };
+    ...(portable === undefined ? {} : { chatPreferences: portable }),
+    ...(profile === undefined ? {} : { localProfile: profile }) };
 }
 
 export function readPortableBackupPayload(
   value: unknown,
-): { dump: DexieDump; identity: IdentityKeys | null; chatPreferences: PortableChatPreference[] } {
+): { dump: DexieDump; identity: IdentityKeys | null; chatPreferences: PortableChatPreference[];
+  localProfile?: UserProfile } {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid backup content");
   const candidate = value as Partial<PortableBackupPackage> & Partial<DexieDump>;
@@ -35,8 +44,11 @@ export function readPortableBackupPayload(
     if (!candidate.identity) throw new Error("Backup does not contain an identity");
     validateBackupStructure(candidate.database);
     const chatPreferences = validatePortableChatPreferences(candidate.chatPreferences);
+    const profile = candidate.localProfile === undefined ? undefined :
+      validatePortableLocalProfile(candidate.localProfile,
+        onionFromPublicKey(candidate.identity.signing.publicKey));
     return { dump: candidate.database as DexieDump, identity: candidate.identity,
-      chatPreferences };
+      chatPreferences, ...(profile === undefined ? {} : { localProfile: profile }) };
   }
   // Old encrypted V2 / legacy V1 backups contain only the Dexie dump. Keep
   // backwards compatibility without pretending that identity was recovered.

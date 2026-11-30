@@ -11,6 +11,9 @@
 import localPeerCache from "./local-peer-cache";
 import { readStoredLocalProfile, saveStoredLocalProfile, assertStoredProfileOwner } from "./protected-local-profile";
 import { validateEditableProfile, nextProfileTimestamp } from "./profile-policy";
+import { validatePortableLocalProfile, shouldRestorePortableProfile } from "./backup-profile-policy";
+import { getOrCreateIdentity } from "./crypto";
+import { onionFromPublicKey } from "./onion-id";
 import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, ensureLocalIdentity } from "./onion-engine";
@@ -91,6 +94,39 @@ export async function loadMyProfile(userId: string): Promise<UserProfile> {
   localProfile = resolved;
   localLoaded = true;
   return localProfile;
+}
+
+/** Snapshot persisted profile, not stale in-memory state. No network side
+ * effect and no export of the device-specific encryption key or envelope. */
+export async function exportMyProfileForBackup(userId: string): Promise<UserProfile | undefined> {
+  const { value } = await readStoredLocalProfile(userId);
+  assertStoredProfileOwner(value, userId);
+  return validatePortableLocalProfile(value, userId);
+}
+
+/** Restore after history and identity commit, through the existing protected
+ * profile writer. A backup must not undo a newer live profile edit. */
+export function restoreMyProfileFromBackup(incoming: UserProfile): Promise<boolean> {
+  const work = profileMutationTail.then(async () => {
+    const owner = onionFromPublicKey((await getOrCreateIdentity()).signing.publicKey);
+    const next = validatePortableLocalProfile(incoming, owner);
+    if (!next) throw new Error("Missing local profile in restore");
+    const { value } = await readStoredLocalProfile(owner);
+    assertStoredProfileOwner(value, owner);
+    const previous = value as UserProfile | undefined;
+    if (!shouldRestorePortableProfile(previous, next)) return false;
+    await saveStoredLocalProfile(next, previous ?? emptyProfile(owner));
+    localProfile = next;
+    localLoaded = true;
+    // Do not broadcast private profile content as a side effect of importing
+    // an archive. Normal authorized profile synchronization resumes later.
+    localListeners.forEach((callback) => {
+      try { callback(next); } catch { /* isolate listeners */ }
+    });
+    return true;
+  });
+  profileMutationTail = work.then(() => undefined, () => undefined);
+  return work;
 }
 
 /** Returns the in-memory copy of the local profile without touching IndexedDB. */
