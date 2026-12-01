@@ -73,6 +73,7 @@ import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
+import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
@@ -548,6 +549,9 @@ async function queueDispatch(
       throw new Error("Invalid local profile dispatch");
     const sealed = await seal(to, { kind: "dispatch", id, body: { payload: { ...payload, id } } });
     const now = Date.now();
+    const reactionSnapshot = kind === "message_reaction" && selfOnion && typeof payload.messageId === "string"
+      ? await dxdb.lifecycle.get(JSON.stringify(["reaction",to,payload.messageId,selfOnion])) : undefined;
+    const openedReaction = reactionSnapshot ? await openStoredReaction(reactionSnapshot) : undefined;
     // Sealing is asynchronous. A user may delete the original message while
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
@@ -584,7 +588,8 @@ async function queueDispatch(
         const key = JSON.stringify(["reaction", to, mid, selfOnion]);
         const intent = await dxdb.lifecycle.get(key);
         const queued = await dxdb.outbox.get(id);
-        const action = planReactionHandoff(intent, to, selfOnion, mid, id,
+        if (!sameReactionSnapshot(intent,reactionSnapshot)) throw new Error("Reaction intent changed during authentication");
+        const action = planReactionHandoff(openedReaction, to, selfOnion, mid, id,
           payload.emoji, payload.updatedAt, queued);
         if (action === "complete") return null;
         if (action === "insert") {
@@ -781,17 +786,23 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     // Resolve the current immutable event through the peer's reaction rows.
     // This also covers retries after restart and toggles during permission
     // reads. A frame already being sent cannot be recalled.
+    const owner = selfOnion;
+    if (!owner) return "skipped";
+    const findIntent = () => dxdb.lifecycle.where("chatKey").equals(`reaction::${rec.peer}`)
+      .filter(candidate => candidate.data?.reactorId === owner && candidate.data?.outboundEventId === id).first();
+    const snapshot = await findIntent();
+    const opened = snapshot ? await openStoredReaction(snapshot) : undefined;
     const eligible = await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.lifecycle], async () => {
       const current = await dxdb.outbox.get(id);
       if (!current || !sameOutboxFrameForResult(current, rec)) return false;
-      if (!selfOnion) return false;
-      const row = await dxdb.lifecycle.where("chatKey").equals(`reaction::${rec.peer}`)
-        .filter(candidate => isCurrentQueuedReaction(candidate, rec.peer, selfOnion!, id)).first();
-      if (row) {
+      if (selfOnion !== owner) return false;
+      const row = await findIntent();
+      if (!sameReactionSnapshot(row,snapshot)) throw new Error("Reaction changed during retry authentication");
+      if (row && opened && isCurrentQueuedReaction(opened,rec.peer,owner,id)) {
         const parent = await dxdb.messages.get(row.messageId);
         const erased = await dxdb.lifecycle.get(deletedMessageKey(row.messageId));
         if (!hasStoredDeletedMessageMarker(erased) &&
-            canReactToVisibleMessage(parent, rec.peer, selfOnion, erased?.data)) return true;
+            canReactToVisibleMessage(parent, rec.peer, owner, erased?.data)) return true;
       }
       await dxdb.outbox.delete(id);
       return false;
@@ -1155,6 +1166,18 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       preparedEdit = await prepareEditPatch(`${ck}::${mid}`, payload.patch);
     }
   }
+  const reactionMid = type === "message_reaction" ? boundedDispatchString(payload.messageId) : undefined;
+  const reactionAt = payload.updatedAt;
+  const reactionEmoji = payload.emoji;
+  const preparedReaction = reactionMid && reactionMid.length <= 128 &&
+    typeof payload.from === "string" && typeof reactionAt === "number" &&
+    Number.isSafeInteger(reactionAt) && reactionAt > 0 && reactionAt <= Date.now()+60_000 &&
+    (reactionEmoji === null || (typeof reactionEmoji === "string" && !!reactionEmoji && reactionEmoji.length <= 24))
+    ? await prepareStoredReaction({
+      key:JSON.stringify(["reaction",payload.from,reactionMid,payload.from]),
+      chatKey:"reaction::"+payload.from,messageId:reactionMid,updatedAt:reactionAt,
+      data:{reactorId:payload.from,emoji:reactionEmoji},
+    }) : undefined;
   await dxdb.transaction("rw", [
     dxdb.messages, dxdb.inbox_raw, dxdb.lifecycle, dxdb.contacts,
     dxdb.blobs, dxdb.partial_chunks, dxdb.outbox,
@@ -1217,13 +1240,13 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       const timestamp = incomingAt;
       const previous = await dxdb.lifecycle.get(key);
       if (shouldApplyRemoteReaction(previous?.updatedAt, timestamp)) {
-        await dxdb.lifecycle.put({
-          key,
-          chatKey: `reaction::${String(payload.from)}`,
-          messageId: mid,
-          data: { reactorId: String(payload.from), emoji },
-          updatedAt: timestamp,
-        });
+        if (!preparedReaction || preparedReaction.key !== key ||
+            preparedReaction.updatedAt !== timestamp) {
+          rejected = true;
+          await dxdb.inbox_raw.delete(rawId);
+          return;
+        }
+        await dxdb.lifecycle.put(preparedReaction);
         fresh = true;
       }
     } else if (type === "profile_update") {

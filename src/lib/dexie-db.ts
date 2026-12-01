@@ -34,6 +34,7 @@ import { mayCreateContact, hasProfileSharingMembership, type ContactMembershipOr
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
 import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
 import { prepareEditPatch, openStoredEdit, hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
+import { prepareStoredReaction, needsReactionProtection, sameReactionSnapshot } from "./protected-reaction";
 
 export interface ContactRecord {
   onion: string;
@@ -741,6 +742,7 @@ function migrateLegacyCompletedBlobs(): Promise<void> {
 // plaintext snapshot and no crypto inside IndexedDB transactions.
 let historyBodyCursor: string | undefined;
 let historyEditCursor: string | undefined;
+let historyReactionCursor: string | undefined;
 let historyMigrationRunning = false;
 let historyMigrationTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -819,6 +821,32 @@ async function migratePrivateHistoryBatch(): Promise<void> {
     }
     if (editKeys.length === 0 || (editKeys.length < 128 &&
         historyEditCursor === editKeys[editKeys.length - 1])) historyEditCursor = undefined;
+    const reactionKeys = await (historyReactionCursor === undefined
+      ? dxdb.lifecycle.orderBy("key")
+      : dxdb.lifecycle.where("key").above(historyReactionCursor)).limit(128).primaryKeys();
+    converted = 0;
+    for (const id of reactionKeys) {
+      if (!active()) return;
+      const row = await dxdb.lifecycle.get(id);
+      if (row && needsReactionProtection(row)) {
+        if (converted >= 16) break;
+        try {
+          const prepared = await prepareStoredReaction(row);
+          await dxdb.transaction("rw",[dxdb.messages,dxdb.lifecycle],async()=>{
+            const current = await dxdb.lifecycle.get(id);
+            const parent = await dxdb.messages.get(row.messageId);
+            const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)));
+            if (active() && sameReactionSnapshot(current,row) &&
+                portableReactionHasLiveParent(row,parent,deleted)) await dxdb.lifecycle.put(prepared);
+          });
+        } catch { console.warn("[vault] reaction migration deferred"); }
+        converted++;
+      }
+      if (!active()) return;
+      historyReactionCursor = id;
+    }
+    if (!reactionKeys.length || (reactionKeys.length < 128 &&
+        historyReactionCursor === reactionKeys[reactionKeys.length-1])) historyReactionCursor = undefined;
   } finally {
     historyMigrationRunning = false;
   }
@@ -854,6 +882,7 @@ export function stopMediaCacheMonitor(): void {
   legacyBlobCursor = undefined;
   historyBodyCursor = undefined;
   historyEditCursor = undefined;
+  historyReactionCursor = undefined;
   if (historyMigrationTimer) clearInterval(historyMigrationTimer);
   historyMigrationTimer = null;
   if (cacheMonitorTimer) {
@@ -1060,7 +1089,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
   const importedLifecycle: LifecycleRecord[] = [];
   for (let i = 0; i < dump.lifecycle.length; i += 8) {
     const batch = await Promise.all(dump.lifecycle.slice(i, i + 8).map(async (row) => {
-      if (isPortableReactionNamespace(row)) return normalizePortableReaction(row);
+      if (isPortableReactionNamespace(row)) return prepareStoredReaction(normalizePortableReaction(row));
       if (row.chatKey !== "remote-profile") {
         if (typeof row.data.editedText !== "string") return row;
         if (row.data.deletedForEveryone === true ||

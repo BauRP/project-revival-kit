@@ -7,6 +7,7 @@ import { normalizeLegacyReactions } from "./reaction-policy";
 import { platform } from "./platform";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { hasSealedLegacyReactions, protectLegacyReactions, revealLegacyReactions } from "./protected-legacy-reactions";
+import { prepareStoredReaction } from "./protected-reaction";
 
 type ReactionMap = Record<string, Record<string,string>>;
 let closed = false;
@@ -43,6 +44,12 @@ export function migrateLegacyReactions(peer: string): Promise<ReactionMap> {
     for (let offset = 0; offset < entries.length; offset += 64) {
       if (closed) throw new Error("Reaction migration closed");
       const batch = entries.slice(offset, offset + 64);
+      const prepared = new Map<string, Awaited<ReturnType<typeof prepareStoredReaction>>>();
+      for (const [id,actors] of batch) {
+        const parent = await dxdb.messages.get(id);
+        for (const row of legacyReactionRows(peer,id,actors,parent,false))
+          prepared.set(row.key,await prepareStoredReaction(row));
+      }
       await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
         for (const [id, actors] of batch) {
           const [parent, tombstone] = await Promise.all([
@@ -51,7 +58,10 @@ export function migrateLegacyReactions(peer: string): Promise<ReactionMap> {
           if (!parent && tombstone === undefined) { pending[id] = actors; continue; }
           const rows = legacyReactionRows(peer, id, actors, parent, tombstone !== undefined);
           for (const row of rows) {
-            if (await dxdb.lifecycle.get(row.key) === undefined) await dxdb.lifecycle.add(row);
+            if (await dxdb.lifecycle.get(row.key) !== undefined) continue;
+            const ready = prepared.get(row.key);
+            if (ready) await dxdb.lifecycle.add(ready);
+            else pending[id] = actors; // parent changed during preparation; retry
           }
         }
       });

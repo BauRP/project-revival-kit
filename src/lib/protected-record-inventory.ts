@@ -14,6 +14,7 @@ import { hasProtectedEditRow } from "./protected-edit-text";
 import { hasProtectedMessageBody } from "./protected-message-body";
 import { ORGANIZATION_KEYS, isProtectedOrganizationRecord } from "./organization-record-policy";
 import { hasSealedLegacyReactions } from "./protected-legacy-reactions";
+import { hasProtectedReaction } from "./protected-reaction";
 
 export const LOCAL_PROFILE_LEGACY_ID = "my-profile-v1";
 export const LOCAL_PROFILE_ENCRYPTED_ID = "my-profile-sealed-v1";
@@ -50,7 +51,7 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
     // A missing wrapper must not bootstrap a different key even when a
     // future partial migration left a single authenticated history row.
     dxdb.messages.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)).count(),
-    dxdb.lifecycle.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row)).count(),
+    dxdb.lifecycle.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row)).count(),
     // Even a damaged protected chat record blocks key regeneration.
     dbHasKeyPrefixStrict("settings", "chat-preferences-sealed-"),
     dxdb.blobs.filter(isProtectedBlobRow).count(),

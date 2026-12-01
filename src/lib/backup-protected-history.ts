@@ -7,6 +7,7 @@ import { looksLikeProtectedHistoryRow, openHistoryMessage, openHistoryLifecycle 
 import { assertPortableBackupFits } from "./backup-budget";
 import { hasProtectedEditRow, openStoredEdit } from "./protected-edit-text";
 import { hasProtectedMessageBody, openMessageBody } from "./protected-message-body";
+import { hasProtectedReaction, openStoredReaction } from "./protected-reaction";
 
 export async function decodePortableHistory(
   messages: readonly StoredMessage[],
@@ -14,7 +15,7 @@ export async function decodePortableHistory(
   acquireKey: () => Promise<CryptoKey | null>,
 ): Promise<{ messages: StoredMessage[]; lifecycle: LifecycleRecord[] }> {
   const protectedExists = messages.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)) ||
-    lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row));
+    lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row));
   if (!protectedExists) return { messages: [...messages], lifecycle: [...lifecycle] };
   const key = await acquireKey();
   if (!key) throw new Error("Cannot export encrypted history without Android key");
@@ -38,7 +39,7 @@ export async function decodePortableHistory(
   }
   for (const row of lifecycle) {
     const opened = looksLikeProtectedHistoryRow(row) ? await openHistoryLifecycle(key, row) : row;
-    const decoded = await openStoredEdit(opened, async () => key);
+    const decoded = await openStoredReaction(await openStoredEdit(opened, async () => key),async()=>key);
     account(decoded);
     portableLifecycle.push(decoded);
   }

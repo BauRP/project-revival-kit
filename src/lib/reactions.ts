@@ -8,6 +8,7 @@ import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-
 import { isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
+import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
 
 /** Reactions are durable Dexie records, with tombstones for removals. */
 export type ReactionMap = Record<string, Record<string, string>>;
@@ -18,8 +19,10 @@ export const reactionRecordKey = (peer: string, message: string, reactor: string
 /** Rebuild the visible map from durable records (including older local data). */
 export async function getReactions(chatId: string): Promise<ReactionMap> {
   const map = await readLegacyReactions(chatId);
-  // Hydrate one row at a time to avoid duplicating a large lifecycle table.
-  await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).each((row) => {
+  // Resolve ciphertext outside IndexedDB transactions. Only bounded batches
+  // of reaction rows (plus the visible map) are retained.
+  const keys = await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).primaryKeys();
+  const hydrate = (row: LifecycleRecord) => {
     const actor = row.data?.reactorId;
     const emoji = row.data?.emoji;
     if (typeof actor !== "string" || !actor || actor.length > 128 ||
@@ -34,7 +37,11 @@ export async function getReactions(chatId: string): Promise<ReactionMap> {
       delete actors[actor];
     } else return;
     map[row.messageId] = actors;
-  });
+  };
+  for (let offset = 0; offset < keys.length; offset += 128) {
+    const rows = await dxdb.lifecycle.bulkGet(keys.slice(offset,offset+128));
+    for (const row of rows) if (row) hydrate(await openStoredReaction(row));
+  }
   const ids = Object.keys(map);
   if (!ids.length) return map;
   const visible: ReactionMap = Object.create(null);
@@ -77,7 +84,19 @@ export async function toggleReaction(
       typeof emoji !== "string" || !emoji || emoji.length > 24)
     throw new Error("Invalid reaction");
   const legacy = await readLegacyReactions(chatId);
-  await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
+  const key = reactionRecordKey(chatId,messageId,reactorId);
+  let committed = false;
+  for (let attempt = 0; attempt < 6 && !committed; attempt++) {
+    const snapshot = await dxdb.lifecycle.get(key);
+    const opened = snapshot ? await openStoredReaction(snapshot) : undefined;
+    const oldEmoji = opened ? opened.data.emoji : legacy?.[messageId]?.[reactorId];
+    const updatedAt = nextReactionUpdatedAt(snapshot?.updatedAt || 0, Date.now());
+    const record = await prepareStoredReaction({
+      key, chatKey:reactionChatKey(chatId), messageId, updatedAt,
+      data:{reactorId,emoji:oldEmoji === emoji ? null : emoji,outboundEventId:crypto.randomUUID(),
+        outboundPending:isValidOnion(chatId)},
+    });
+    committed = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
     // A deleted message stays deleted even when the UI still displays its
     // redacted placeholder or an event races the user's Delete action.
     const stored = await dxdb.messages.get(messageId);
@@ -85,8 +104,8 @@ export async function toggleReaction(
     if (hasReactionDeletionMarker(erased) ||
         !canReactToVisibleMessage(stored, chatId, reactorId, erased?.data))
       throw new Error("Cannot react to a deleted or unrelated message");
-    const key = reactionRecordKey(chatId, messageId, reactorId);
     const previous = await dxdb.lifecycle.get(key);
+    if (!sameReactionSnapshot(previous,snapshot)) return false;
     // The previous queued encrypted reaction is superseded by this toggle.
     // Cancel only a matching peer/kind in the same Dexie transaction.
     const oldEvent = previous?.data?.outboundEventId;
@@ -95,18 +114,11 @@ export async function toggleReaction(
       if (queued?.peer === chatId && queued.kind === "message_reaction")
         await dxdb.outbox.delete(oldEvent);
     }
-    const oldEmoji = previous ? previous.data.emoji : legacy?.[messageId]?.[reactorId];
-    const nextEmoji = oldEmoji === emoji ? null : emoji;
-    const updatedAt = nextReactionUpdatedAt(previous?.updatedAt || 0, Date.now());
-    const record: LifecycleRecord = {
-      key, chatKey: reactionChatKey(chatId), messageId,
-      // Before the encrypted Tor outbox accepts this event, keep a durable
-      // recovery marker. Each toggle has a unique immutable dispatch ID.
-      data: { reactorId, emoji: nextEmoji, outboundEventId: crypto.randomUUID(),
-        outboundPending: isValidOnion(chatId) }, updatedAt,
-    };
     await dxdb.lifecycle.put(record);
-  });
+    return true;
+    });
+  }
+  if (!committed) throw new Error("Concurrent reaction change; retry");
   // Start the durable handoff even when subsequent UI hydration fails.
   if (isValidOnion(chatId)) void persistReactionToOutbox(chatId, messageId, reactorId)
     .catch(() => console.warn("[reactions] encrypted handoff deferred"));
@@ -194,7 +206,8 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
     });
     if (!stored) return false;
   }
-  const emoji = stored.data.emoji;
+  const opened = await openStoredReaction(stored);
+  const emoji = opened.data.emoji;
   if (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) return false;
   const eventId = stored.data.outboundEventId;
   if (!isValidDispatchId(eventId) || !active()) return false;
