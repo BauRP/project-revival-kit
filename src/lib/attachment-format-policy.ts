@@ -2,7 +2,7 @@
  * Generic binary attachments remain supported. Explicit known formats must
  * have matching headers, including when a provider leaves MIME unspecified.
  */
-type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg" | "zip" | "rar" | "7z" | "gzip";
+type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg" | "zip" | "rar" | "7z" | "gzip" | "avi" | "aac" | "ole";
 const MIME: Record<string, Family> = {
   "application/zip": "zip", "application/x-zip-compressed": "zip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "zip",
@@ -13,6 +13,10 @@ const MIME: Record<string, Family> = {
   "application/vnd.oasis.opendocument.presentation": "zip",
   "application/vnd.rar": "rar", "application/x-rar-compressed": "rar",
   "application/x-7z-compressed": "7z", "application/gzip": "gzip", "application/x-gzip": "gzip",
+  "video/x-msvideo": "avi", "video/avi": "avi", "video/msvideo": "avi",
+  "audio/aac": "aac", "audio/x-aac": "aac", "audio/aacp": "aac",
+  "application/msword": "ole", "application/vnd.ms-excel": "ole",
+  "application/vnd.ms-powerpoint": "ole",
   "application/pdf": "pdf", "audio/wav": "wave", "audio/x-wav": "wave",
   "audio/wave": "wave", "audio/vnd.wave": "wave",
   "audio/flac": "flac", "audio/x-flac": "flac",
@@ -27,6 +31,7 @@ const MIME: Record<string, Family> = {
 const EXTENSION: Record<string, Family> = {
   zip: "zip", docx: "zip", xlsx: "zip", pptx: "zip", odt: "zip", ods: "zip", odp: "zip",
   rar: "rar", "7z": "7z", gz: "gzip", tgz: "gzip",
+  avi: "avi", aac: "aac", doc: "ole", xls: "ole", ppt: "ole",
   pdf: "pdf", wav: "wave", wave: "wave", flac: "flac",
   ogg: "ogg", oga: "ogg", ogv: "ogg", opus: "ogg",
   mp4: "mp4", m4a: "mp4", m4v: "mp4", mov: "mp4", "3gp": "mp4",
@@ -40,6 +45,17 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
     String.fromCharCode(...header.subarray(at, at + length));
   const starts = (...bytes: number[]) => bytes.every((byte, i) => header[i] === byte);
   switch (family) {
+    case "avi":
+      return header.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI ";
+    case "aac":
+      // ADTS sync and layer bits; verify frequency index and frame header size.
+      return header.length >= 7 && header[0] === 0xff && (header[1] & 0xf6) === 0xf0 &&
+        ((header[2] >> 2) & 15) < 13;
+    case "ole":
+      // Compound File Binary Format (legacy Office), not macro inspection.
+      return header.length >= 512 && starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1) &&
+        header[28] === 0xfe && header[29] === 0xff &&
+        (header[30] === 9 || header[30] === 12) && header[31] === 0;
     case "zip":
       return (starts(0x50,0x4b,0x03,0x04) && header.length >= 30) ||
         (starts(0x50,0x4b,0x05,0x06) && header.length >= 22);

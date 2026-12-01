@@ -271,3 +271,21 @@ describe("offline archive and office container headers", () => {
     expect(check("file.rar","application/zip",zip).safe).toBe(false);
   });
 });
+
+describe("legacy Office, AVI and AAC bounded format checks", () => {
+  it("validates AVI and AAC even with generic provider MIME", () => {
+    const avi = [...new TextEncoder().encode("RIFF0000AVI ")];
+    expect(check("movie.avi","application/octet-stream",avi).safe).toBe(true);
+    expect(check("movie.avi","video/x-msvideo",[...new TextEncoder().encode("RIFF0000WAVE")]).safe).toBe(false);
+    expect(check("voice.aac","audio/aac",[0xff,0xf1,0x50,0x80,0,0,0]).safe).toBe(true);
+    expect(check("voice.aac","audio/aac",[0xff,0xf1,0x7c,0,0,0,0]).safe).toBe(false);
+  });
+  it("validates legacy Office container without claiming macro safety", () => {
+    const ole = new Array(512).fill(0);
+    ole.splice(0,8,0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1);
+    ole.splice(28,4,0xfe,0xff,9,0);
+    expect(check("sheet.xls","application/vnd.ms-excel",ole).safe).toBe(true);
+    expect(check("old.doc","application/octet-stream",ole.slice(0,8)).safe).toBe(false);
+    expect(check("slide.ppt","application/vnd.ms-powerpoint",[1,2,3]).safe).toBe(false);
+  });
+});

@@ -1,16 +1,13 @@
-// Media upload service — now backed by the dedicated Trivo Node.js server.
-// All images are scrubbed of EXIF/GPS/metadata before upload (zero-knowledge privacy).
-import { TRIVO_MAX_UPLOAD_BYTES, uploadFileToTrivo, type UploadProgress } from "./media-store";
+// Local attachment preparation; files are stored in Dexie and transferred over Tor.
+// Supported images are scrubbed of private metadata before local persistence.
+import { TRIVO_MAX_UPLOAD_BYTES, uploadFileToTrivo, registerStoredMediaUrl, type UploadProgress } from "./media-store";
 
 export interface MediaAttachment {
   id: string;
-  /** Server-issued file identifier. Required to re-download with x-api-key. */
+  /** Stable local attachment identifier used by the authenticated Tor transfer. */
   fileId: string;
   type: "image" | "audio" | "file";
-  /** Best-effort URL for local rendering. On the sender this is an object URL
-   *  generated from the source file; on the receiver it is resolved lazily by
-   *  `ensureMediaUrl()` (see trivo-server.ts) which fetches the file with the
-   *  required x-api-key header and replaces this field with a blob URL. */
+  /** Revocable local object URL, never a remote URL or durable wire field. */
   url: string;
   name: string;
   size: number;
@@ -35,7 +32,7 @@ export async function uploadMedia(file: File, opts: UploadOptions = {}): Promise
   const handle = uploadFileToTrivo(file, file.name, opts.onProgress);
   opts.onHandle?.(handle.abort);
   const { fileId, prepared, name, size, mimeType } = await handle.promise;
-  const localUrl = opts.privateOneTime ? "" : URL.createObjectURL(prepared);
+  const localUrl = opts.privateOneTime ? "" : registerStoredMediaUrl(fileId, prepared);
 
   return {
     id: fileId,

@@ -4,7 +4,8 @@
 //  over the sealed Tor blob protocol (onion-engine.ts).
 // ============================================================================
 
-import { dxdb, getBlob, putBlob, discardUnreferencedUpload } from "./dexie-db";
+import { dxdb, getBlob, hasBlob, putBlob, discardUnreferencedUpload, type BlobRecord } from "./dexie-db";
+import { validBlobFileId } from "./blob-request-policy";
 import { onionRequestBlob } from "./onion-engine";
 import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
@@ -117,74 +118,85 @@ async function assertNotConsumed(fileId: string): Promise<void> {
 }
 
 const blobUrlCache = new Map<string, string>();
+const inFlight = new Map<string, { cancelled: boolean; promise?: Promise<string> }>();
 
-/** Erase this WebView's in-memory preview handles after local deletion. */
+/** Register sender and receiver previews in the same revocable registry.
+ * Only the protected viewer owns a separate, non-cached URL. */
+export function registerStoredMediaUrl(fileId: string, data: Blob): string {
+  if (!validBlobFileId(fileId)) throw new Error("Invalid attachment ID");
+  const existing = blobUrlCache.get(fileId);
+  if (existing) return existing;
+  const url = URL.createObjectURL(data);
+  blobUrlCache.set(fileId, url);
+  return url;
+}
+
+/** Cancel an unresolved preview as well as revoking an existing URL.
+ * A delayed header read or Tor response must not recreate the revoked URL. */
 export function revokeStoredMediaUrls(fileIds: readonly string[]): void {
   for (const id of fileIds) {
+    const flight = inFlight.get(id);
+    if (flight) flight.cancelled = true;
     const url = blobUrlCache.get(id);
-    if (!url) continue;
-    URL.revokeObjectURL(url);
-    blobUrlCache.delete(id);
+    if (url) {
+      blobUrlCache.delete(id);
+      URL.revokeObjectURL(url);
+    }
   }
 }
-const inFlight = new Map<string, Promise<string>>();
 
 async function assertSafeToOpen(record: { name: string; mimeType: string; data: Blob }): Promise<void> {
   const scan = await inspectAttachmentBlob(record.name, record.mimeType, record.data);
   if (!scan.safe) throw new Error("Attachment type failed local safety checks");
 }
 
-/**
- * Resolve a fileId to a local blob URL. Order of attempts:
- *   1) URL already cached in this page session.
- *   2) Blob present in Dexie (sender side, or a previously received chunk set).
- *   3) Ask the original peer over the open RTCDataChannel.
- */
+/** Load authenticated bytes without creating an ordinary object URL.
+ * Single-use viewing uses this path directly, before its consume transaction. */
+async function loadAttachment(fileId: string, peer?: string, assertActive: () => void = () => {}): Promise<BlobRecord> {
+  if (!validBlobFileId(fileId)) throw new Error("Invalid attachment ID");
+  assertActive();
+  await assertNotConsumed(fileId);
+  assertActive();
+  let record = await getBlob(fileId);
+  assertActive();
+  if (!record) {
+    if (!peer || !await onionRequestBlob(fileId, peer).catch(() => false))
+      throw new Error("Attachment is unavailable");
+    assertActive();
+    await assertNotConsumed(fileId);
+    record = await getBlob(fileId);
+  }
+  if (!record) throw new Error("Attachment is unavailable");
+  await assertSafeToOpen(record);
+  assertActive();
+  await assertNotConsumed(fileId);
+  if (!await hasBlob(fileId)) throw new Error("Attachment was removed");
+  assertActive();
+  return record;
+}
+
+/** Resolve a stable attachment ID through local Dexie or authenticated Tor.
+ * The in-flight registry is invalidated by deletion, consumption or repair. */
 export function downloadFromTrivo(fileId: string, peer?: string): Promise<string> {
-  if (!fileId) return Promise.reject(new Error("downloadFromTrivo: missing fileId"));
+  if (!validBlobFileId(fileId)) return Promise.reject(new Error("Invalid attachment ID"));
   const pending = inFlight.get(fileId);
-  if (pending) return pending;
-
-  const task = (async (): Promise<string> => {
-    // Check BEFORE returning even a cached URL: consumed media is never replayable.
-    await assertNotConsumed(fileId);
-    const cached = blobUrlCache.get(fileId);
-    const local = await getBlob(fileId);
-    if (cached && local) {
-      // Previously a cache hit skipped the file-signature check entirely.
-      // A restored legacy Blob must meet today's safety rules as well.
-      await assertSafeToOpen(local);
-      await assertNotConsumed(fileId);
-      return cached;
-    }
-    if (cached) revokeStoredMediaUrls([fileId]);
-    if (local) {
-      await assertSafeToOpen(local);
-      // The file can be consumed in another async task while its header is
-      // being inspected. Do not reopen/cache that one-time media afterwards.
-      await assertNotConsumed(fileId);
-      const url = URL.createObjectURL(local.data);
-      blobUrlCache.set(fileId, url);
-      return url;
-    }
-    // Try to pull it from any open peer connection that has it.
-    const ok = peer ? await onionRequestBlob(fileId, peer).catch(() => false) : false;
-    if (!ok) throw new Error(`Blob ${fileId} not available locally or via peer`);
-    // The viewer may have consumed the attachment while the Tor fetch was
-    // in flight. Never return a freshly downloaded copy after revocation.
-    await assertNotConsumed(fileId);
-    const fetched = await getBlob(fileId);
-    if (!fetched) throw new Error(`Blob ${fileId} not in Dexie after peer fetch`);
-    await assertSafeToOpen(fetched);
-    await assertNotConsumed(fileId);
-    const url = URL.createObjectURL(fetched.data);
-    blobUrlCache.set(fileId, url);
-    return url;
-  })();
-
-  inFlight.set(fileId, task);
+  if (pending?.promise) return pending.promise;
+  const flight: { cancelled: boolean; promise?: Promise<string> } = { cancelled: false };
+  const assertActive = () => {
+    if (flight.cancelled) throw new Error("Attachment preview revoked");
+  };
+  const task = Promise.resolve().then(async () => {
+    const record = await loadAttachment(fileId, peer, assertActive);
+    assertActive();
+    return registerStoredMediaUrl(fileId, record.data);
+  }).catch(error => {
+    revokeStoredMediaUrls([fileId]);
+    throw error;
+  });
+  flight.promise = task;
+  inFlight.set(fileId, flight);
   void task.finally(() => {
-    if (inFlight.get(fileId) === task) inFlight.delete(fileId);
+    if (inFlight.get(fileId) === flight) inFlight.delete(fileId);
   }).catch(() => undefined);
   return task;
 }
@@ -193,46 +205,26 @@ export async function ensureMediaUrl<T extends { fileId?: string; url?: string }
   media: T | null | undefined,
   peer?: string,
 ): Promise<T | null | undefined> {
-  if (!media) return media;
-  const needsResolve =
-    !!media.fileId &&
-    (!media.url ||
-      media.url.startsWith("trivo://") ||
-      media.url.length === 0 ||
-      media.url.startsWith("blob:") === false);
-  // Do not trust a cached object URL after another tab or background task
-  // revoked the file. The durable one-time tombstone takes precedence.
-  if (media.fileId) {
-    try { await assertNotConsumed(media.fileId); }
-    catch {
-      // A background task may have consumed the file. Forget both the stale
-      // UI reference and its WebView object URL to avoid retaining a private
-      // Blob in memory after the durable tombstone was committed elsewhere.
-      revokeStoredMediaUrls([media.fileId]);
-      (media as { url?: string }).url = undefined;
-      return media;
-    }
-  }
-  // Only fetch when we don't already have a usable local URL.
-  if (!needsResolve && media.url) {
-    if (media.fileId && blobUrlCache.get(media.fileId) === media.url &&
-        !(await getBlob(media.fileId))) {
-      revokeStoredMediaUrls([media.fileId]);
-      (media as { url?: string }).url = undefined;
-    } else return media;
-  }
-  if (!media.fileId) return media;
+  if (!media || !media.fileId) return media;
+  const id = media.fileId;
   try {
-    const url = await downloadFromTrivo(media.fileId, peer);
-    // A user may consume the attachment in another task while Tor is
-    // resolving its URL. Recheck before exposing the returned reference.
-    await assertNotConsumed(media.fileId);
-    (media as { url?: string }).url = url;
-  } catch (e) {
-    // On failed or revoked media lookup, do not leave a stale preview URL
-    // from an earlier WebView session attached to the UI message object.
-    (media as { url?: string }).url = undefined;
-    console.warn("[trivo] ensureMediaUrl failed", e);
+    await assertNotConsumed(id);
+    // An arbitrary blob URL is not evidence that the current WebView owns it.
+    // Reuse only the registered URL with a still-present local file.
+    const cached = blobUrlCache.get(id);
+    if (cached && media.url === cached && await hasBlob(id) &&
+        blobUrlCache.get(id) === cached) {
+      await assertNotConsumed(id);
+      if (blobUrlCache.get(id) === cached) return media;
+    }
+    const url = await downloadFromTrivo(id, peer);
+    await assertNotConsumed(id);
+    if (blobUrlCache.get(id) !== url) throw new Error("Attachment preview revoked");
+    media.url = url;
+  } catch {
+    media.url = undefined;
+    revokeStoredMediaUrls([id]);
+    console.warn("[trivo] attachment preview unavailable");
   }
   return media;
 }
@@ -251,11 +243,7 @@ export async function purgeConsumedMedia(fileId: string): Promise<void> {
     await dxdb.blobs.delete(fileId);
     await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
   });
-  const url = blobUrlCache.get(fileId);
-  if (url) {
-    blobUrlCache.delete(fileId);
-    URL.revokeObjectURL(url);
-  }
+  revokeStoredMediaUrls([fileId]);
 }
 
 /**
@@ -269,16 +257,21 @@ export async function purgeConsumedMedia(fileId: string): Promise<void> {
 export async function consumeOneTimeMediaForViewing(
   messageId: string, fileId: string, peer?: string, assertActive: () => void = () => {},
 ): Promise<string> {
-  if (!messageId || !fileId) throw new Error("Missing one-time media identity");
+  if (!messageId || !validBlobFileId(fileId)) throw new Error("Missing one-time media identity");
   assertActive();
-  await downloadFromTrivo(fileId, peer);
-  const record = await getBlob(fileId);
-  if (!record) throw new Error("One-time attachment is no longer available");
-  await assertSafeToOpen(record);
+  // Check the parent before any fetch or decoding, not merely before consume.
+  await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    const message = await dxdb.messages.get(messageId);
+    const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
+    if (!mayConsumeOneTimeMedia(message, fileId, peer, deleted))
+      throw new Error("One-time attachment was already opened or changed");
+    await assertNotConsumed(fileId);
+  });
   assertActive();
-  const isolatedUrl = URL.createObjectURL(record.data);
-  try {
-    await dxdb.transaction("rw", [
+  revokeStoredMediaUrls([fileId]);
+  const record = await loadAttachment(fileId, peer, assertActive);
+  assertActive();
+  await dxdb.transaction("rw", [
       dxdb.messages, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks,
     ], async () => {
       const message = await dxdb.messages.get(messageId);
@@ -296,11 +289,10 @@ export async function consumeOneTimeMediaForViewing(
       await dxdb.messages.update(messageId, { media: undefined, oneTimeConsumed: true });
       await dxdb.blobs.delete(fileId);
       await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
-    });
-    revokeStoredMediaUrls([fileId]);
-    return isolatedUrl;
-  } catch (error) {
-    URL.revokeObjectURL(isolatedUrl);
-    throw error;
-  }
+  });
+  revokeStoredMediaUrls([fileId]);
+  // Only after durable consume may the viewer acquire an isolated URL.
+  // If the session was cancelled after commit, keep the tombstone and do not reveal.
+  assertActive();
+  return URL.createObjectURL(record.data);
 }
