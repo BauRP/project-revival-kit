@@ -399,8 +399,10 @@ export async function putReceivedBlob(
     const reader = createCompletedBlobReader(await dexieContactKey(), prior);
     try {
       if (prior.size === 0) await reader.read(0, 0);
-      for (let start = 0; start < prior.size; start += 1024 * 1024)
-        await reader.read(start, Math.min(prior.size, start + 1024 * 1024));
+      for (let start = 0; start < prior.size; start += 1024 * 1024) {
+        const verified = await reader.read(start, Math.min(prior.size, start + 1024 * 1024));
+        verified.fill(0); // authentication only; do not keep a second plaintext copy
+      }
     } finally { reader.close(); }
   }
   const prepared = priorMatching ? undefined : await prepareCompletedBlob({
@@ -498,18 +500,22 @@ export async function getBlobTransferSource(fileId: string) {
   if (!stored) return undefined;
   const protectedRow = isProtectedBlobRow(stored);
   const reader = createCompletedBlobReader(protectedRow ? await dexieContactKey() : null, stored);
+  let closed = false;
   return {
     name: stored.name, mimeType: stored.mimeType, size: stored.size,
     async read(start: number, end: number): Promise<Uint8Array | undefined> {
+      if (closed) return undefined;
       const bytes = await reader.read(start, end);
-      const current = await readAvailableStoredBlob(fileId);
-      if (!current || (protectedRow && !sameProtectedBlobGeneration(stored, current))) {
-        bytes.fill(0);
-        return undefined;
-      }
-      return bytes;
+      let accepted = false;
+      try {
+        const current = await readAvailableStoredBlob(fileId);
+        if (closed || !current || (protectedRow && !sameProtectedBlobGeneration(stored, current)))
+          return undefined;
+        accepted = true;
+        return bytes;
+      } finally { if (!accepted) bytes.fill(0); }
     },
-    close: reader.close,
+    close() { closed = true; reader.close(); },
   };
 }
 

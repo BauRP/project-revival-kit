@@ -3,6 +3,13 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-02 — защита оперативной памяти и отмена передачи вложений
+
+- build-483 (https://github.com/BauRP/project-revival-kit/actions/runs/46769096688) exact SHA cd2291d4839289d8ae0d27542a3a31e7d1d5bcf0: at inspection in_progress; unit/IndexedDB/TypeScript/web, models, Android JVM/APK, integrity and Android 10/13 smoke succeeded; API35 inference and final result not yet confirmed. Confirmed overall remains 79,6%, #18 99,7%, zero confirmed increments.
+- #2/#6/#12/#14/#20/#19: wipe owned temporary raw-key and plaintext buffers after local-record crypto and completed-blob seal/open; prevent overlapping sequential-reader reads and reject late reads after close (including legacy and final Dexie authorization), clear discarded output and duplicate verification copies. #3/#9: same archive and attachment formats, unchanged validation. #18: two targeted regression tests. No guarantee of erasing JS strings or platform-managed copies. No schema/wire/dependency changes.
+- Local full build not performed; new package pending exact CI. Main/AGENTS.md unchanged; stage1 80/20; #1/#13 paused. Next confirm speech runtime and new package, then remaining history metadata encryption and safe autonomous dispatch subject to existing Dexie ownership. No manual device tasks.
+
+
 ## 2026-12-02 — исправление build-482 и длинные голосовые сообщения
 
 - build-482 (https://github.com/BauRP/project-revival-kit/actions/runs/46766339964) exact SHA cb23d4159c86794dea1f580e20913aba5b11b12f: completed/failure. Unit, real IndexedDB, TypeScript, web build and all three verified model assets passed; Android build failed at generated Cordova checkDebugAndroidTestDuplicateClasses (Kotlin stdlib 1.8.22 vs legacy jdk7/jdk8 1.6.21). #19/#18: move existing runtime version alignment to root allprojects (including generated modules), retain all instrumentation.

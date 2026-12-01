@@ -102,3 +102,28 @@ describe("bounded encrypted attachment transfer", () => {
     reader.close();
   });
 });
+
+
+describe("attachment reader cancellation and bounded concurrency", () => {
+  it("rejects overlapping reads without corrupting the active authenticated range", async () => {
+    const k = await key(10);
+    const sealed = await sealCompletedBlob(k, row(new Blob(["private"])));
+    const reader = createCompletedBlobReader(k, sealed);
+    try {
+      const first = reader.read(0, 7);
+      await expect(reader.read(0, 1)).rejects.toThrow(/busy/);
+      expect(await first).toEqual(new TextEncoder().encode("private"));
+      expect(await reader.read(1, 3)).toEqual(new TextEncoder().encode("ri"));
+    } finally { reader.close(); }
+  });
+  it("never returns a late plaintext or encrypted read after close", async () => {
+    const k = await key(11);
+    const legacy = row(new Blob(["private"]));
+    for (const record of [legacy, await sealCompletedBlob(k, legacy)]) {
+      const reader = createCompletedBlobReader(k, record);
+      const pending = reader.read(0, 7);
+      reader.close();
+      await expect(pending).rejects.toThrow(/closed/);
+    }
+  });
+});

@@ -56,19 +56,24 @@ export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promis
   for (let index = 0; index < count(row.size); index++) {
     const offset = index * PROTECTED_BLOB_CHUNK_BYTES;
     const plain = await row.data.slice(offset, offset + PROTECTED_BLOB_CHUNK_BYTES).arrayBuffer();
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const cipher = await crypto.subtle.encrypt(
-      { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, plain,
-    );
-    // Verify before a caller can commit the new representation.
-    const checked = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, cipher,
-    );
     const expected = new Uint8Array(plain);
-    const actual = new Uint8Array(checked);
-    if (actual.length !== expected.length || actual.some((b, i) => b !== expected[i]))
-      throw new Error("Protected attachment round-trip failed");
-    parts.push(new Blob([iv, cipher]));
+    let actual: Uint8Array | undefined;
+    try {
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const cipher = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, plain,
+      );
+      // Verify before a caller can commit the new representation.
+      actual = new Uint8Array(await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, cipher,
+      ));
+      if (actual.length !== expected.length || actual.some((b, i) => b !== expected[i]))
+        throw new Error("Protected attachment round-trip failed");
+      parts.push(new Blob([iv, cipher]));
+    } finally {
+      expected.fill(0);
+      actual?.fill(0);
+    }
   }
   stored.data = new Blob(parts, { type: PROTECTED_BLOB_MIME });
   if (!validStoredBlobShape(stored)) throw new Error("Protected attachment size mismatch");
@@ -83,7 +88,10 @@ async function openChunk(key: CryptoKey, row: BlobRecord, index: number): Promis
     { name: "AES-GCM", iv, additionalData: aad(row, index), tagLength: 128 },
     key, chunk.slice(12),
   );
-  if (plain.byteLength !== plainLength) throw new Error("Protected attachment chunk length mismatch");
+  if (plain.byteLength !== plainLength) {
+    new Uint8Array(plain).fill(0);
+    throw new Error("Protected attachment chunk length mismatch");
+  }
   return plain;
 }
 function validateReadableBlob(key: CryptoKey | null, row: BlobRecord): void {
@@ -97,8 +105,11 @@ export async function openCompletedBlob(key: CryptoKey | null, row: BlobRecord):
   validateReadableBlob(key, row);
   if (!isProtectedBlobRow(row)) return row;
   const parts: Blob[] = [];
-  for (let index = 0; index < count(row.size); index++)
-    parts.push(new Blob([await openChunk(key!, row, index)]));
+  for (let index = 0; index < count(row.size); index++) {
+    const bytes = new Uint8Array(await openChunk(key!, row, index));
+    try { parts.push(new Blob([bytes])); }
+    finally { bytes.fill(0); }
+  }
   const { encrypted: _encrypted, storageId: _storageId, ...metadataFields } = row;
   return { ...metadataFields, data: new Blob(parts, { type: row.mimeType }) };
 }
@@ -112,6 +123,7 @@ export function createCompletedBlobReader(key: CryptoKey | null, row: BlobRecord
   let cachedIndex = -1;
   let cached: Uint8Array | undefined;
   let closed = false;
+  let reading = false;
   async function load(index: number): Promise<Uint8Array> {
     if (closed) throw new Error("Attachment reader closed");
     if (cached && cachedIndex === index) return cached;
@@ -127,19 +139,37 @@ export function createCompletedBlobReader(key: CryptoKey | null, row: BlobRecord
       if (closed || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
           start < 0 || end < start || end > row.size || end - start > PROTECTED_BLOB_CHUNK_BYTES)
         throw new Error("Invalid attachment read range");
-      if (!protectedRow) return new Uint8Array(await row.data.slice(start, end).arrayBuffer());
-      const output = new Uint8Array(end - start);
-      if (row.size === 0) await load(0); // even an empty file has an authenticated tag
-      for (let pos = start; pos < end;) {
-        const index = Math.floor(pos / PROTECTED_BLOB_CHUNK_BYTES);
-        const plain = await load(index);
-        const within = pos % PROTECTED_BLOB_CHUNK_BYTES;
-        const n = Math.min(end - pos, plain.length - within);
-        if (n <= 0) throw new Error("Invalid protected attachment range");
-        output.set(plain.subarray(within, within + n), pos - start);
-        pos += n;
-      }
-      return output;
+      // This is a sequential reader. A concurrent caller could otherwise
+      // wipe the cached plaintext while another read is copying from it.
+      if (reading) throw new Error("Attachment reader busy");
+      reading = true;
+      let output: Uint8Array | undefined;
+      try {
+        if (!protectedRow) {
+          output = new Uint8Array(await row.data.slice(start, end).arrayBuffer());
+        } else {
+          output = new Uint8Array(end - start);
+          if (row.size === 0) await load(0); // authenticate even an empty file
+          for (let pos = start; pos < end;) {
+            const index = Math.floor(pos / PROTECTED_BLOB_CHUNK_BYTES);
+            const plain = await load(index);
+            if (closed) throw new Error("Attachment reader closed");
+            const within = pos % PROTECTED_BLOB_CHUNK_BYTES;
+            const n = Math.min(end - pos, plain.length - within);
+            if (n <= 0) throw new Error("Invalid protected attachment range");
+            output.set(plain.subarray(within, within + n), pos - start);
+            pos += n;
+          }
+        }
+        if (closed) throw new Error("Attachment reader closed");
+        return output;
+      } catch (error) {
+        output?.fill(0);
+        cached?.fill(0);
+        cached = undefined;
+        cachedIndex = -1;
+        throw error;
+      } finally { reading = false; }
     },
     close(): void { closed = true; cached?.fill(0); cached = undefined; },
   };

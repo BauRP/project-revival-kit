@@ -53,7 +53,10 @@ export async function importLocalRecordKey(rawKey: Uint8Array): Promise<CryptoKe
   if (!(rawKey instanceof Uint8Array) || rawKey.byteLength !== 32)
     throw new Error("Local storage AES key must be exactly 32 bytes");
   if (!globalThis.crypto?.subtle) throw new Error("Secure on-device WebCrypto unavailable");
-  return crypto.subtle.importKey("raw", new Uint8Array(rawKey), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  const copy = new Uint8Array(rawKey);
+  try {
+    return await crypto.subtle.importKey("raw", copy, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  } finally { copy.fill(0); }
 }
 
 export async function sealLocalRecord(
@@ -62,17 +65,19 @@ export async function sealLocalRecord(
   const aad = new Uint8Array(binding(table, recordId));
   if (typeof plaintext !== "string") throw new Error("Invalid plaintext");
   const bytes = new Uint8Array(encoder.encode(plaintext));
-  if (bytes.byteLength > MAX_PLAINTEXT_BYTES) throw new Error("Local record too large");
-  if (!globalThis.crypto?.subtle) throw new Error("Secure on-device WebCrypto unavailable");
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
-    key, bytes,
-  );
-  return {
-    version: VERSION, algorithm: "AES-256-GCM",
-    nonce: encode64(iv), ciphertext: encode64(new Uint8Array(ciphertext)),
-  };
+  try {
+    if (bytes.byteLength > MAX_PLAINTEXT_BYTES) throw new Error("Local record too large");
+    if (!globalThis.crypto?.subtle) throw new Error("Secure on-device WebCrypto unavailable");
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
+      key, bytes,
+    );
+    return {
+      version: VERSION, algorithm: "AES-256-GCM",
+      nonce: encode64(iv), ciphertext: encode64(new Uint8Array(ciphertext)),
+    };
+  } finally { bytes.fill(0); }
 }
 
 export async function openLocalRecord(
@@ -92,7 +97,9 @@ export async function openLocalRecord(
       { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
       key, ciphertext,
     );
-    return decoder.decode(plaintext);
+    const bytes = new Uint8Array(plaintext);
+    try { return decoder.decode(bytes); }
+    finally { bytes.fill(0); }
   } catch {
     throw new Error("Local record authentication failed");
   }

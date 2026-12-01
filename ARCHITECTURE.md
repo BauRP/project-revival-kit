@@ -361,3 +361,8 @@ trivo-sync-elite-main/
 
 - Build-482 prepared all three pinned models successfully, then failed on generated Cordova AndroidTest duplicate Kotlin classes (stdlib 1.8.22 vs jdk7/jdk8 1.6.21). Align all modules' Kotlin runtime variants to the existing root 2.1.0 setting, not just app; preserve instrumentation and all security checks. No dependency version bump relative to the existing app.
 - Offline speech now accepts up to 300 seconds (9,600,000 native PCM bytes), keeps 16 MiB compressed and 24 million decoded sample caps, aborts after 10 minutes, and reuses already-mono 16kHz decoded buffer rather than copying the full recording. Multichannel conversion still uses bounded existing rendering path. UI limits synchronized for RU/KK/EN; boundary tests updated. No cloud, wire, schema or queue ownership change; inference, long audio performance and APK pending exact CI. Remaining native dispatch and encrypted history not implemented by this package.
+
+## 62. Защита временных буферов и отмена чтения вложений (2026-12-02)
+
+- Completed-blob AES-GCM seal/verify and open paths wipe owned temporary plaintext buffers on success/failure; copied raw local key and local-record encoded/decoded buffers are wiped after WebCrypto. JS strings, Blob copies and platform internals cannot be guaranteed erased. No encryption format changes.
+- Per-reader single-flight prevents concurrent cache overwrite; close rejects late plaintext/encrypted reads. Recheck close and durable authorization after the Dexie await, wipe output on failure; duplicate-authentication reads discard verified plaintext immediately. Two targeted regressions for concurrency and close. No native queue or full-history encryption claim.
