@@ -3,6 +3,14 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — остановка локальных миграций перед wipe и очистка уведомлений
+
+- [build-470](https://github.com/BauRP/project-revival-kit/actions/runs/46662423776) completed/success exact SHA 212996084a20925bd3a6306bc6c3b8ee79822cc9; build-469 also completed/success. Подтверждённая инженерная оценка 78,7%, включая ранее предварительно начисленную работу. Не начислять повторно.
+- #2/#6/#12/#20: local maintenance admission and single-flight for history/media/cache sweeps; account wipe drains tracked work before DB deletion, timeout aborts destructive steps, ordinary monitor stop unchanged. Not a barrier for every independent DB operation. #8/#17/#19: durable notification switch persistence, revoke outstanding alert checks and clear pending/delivered Android notifications plus bounded browser registry when disabling alerts or hiding previews; localized errors, new alerts suppressed during cleanup; OS history not erased. #18: seven targeted regression tests added (3 maintenance, 2 browser, 2 native mocked IO).
+- 9 code/test files + 3 docs; no main/AGENTS.md/wire/schema/dependency changes. No local clone/dependencies available. New code and tests pending existing full CI; current confirmed progress remains 78,7%, per-direction increments 0 until verified; #18 remains 99,5%. No extra manual emulator/phone tasks. Stage 1, 80/20, #1/#13 paused.
+- Next: confirm new exact SHA CI, then mandatory full history encryption beyond body/edit/blob, offline STT bundled model/runtime, autonomous native user dispatch. Do not repeat this package.
+
+
 ## 2026-12-01 — подготовка аватаров и надёжное редактирование профиля
 
 - [build-468](https://github.com/BauRP/project-revival-kit/actions/runs/46659310170) completed/success SHA ad23a3f6c1b4e5fba5d53be5ac7b34e238a26036; подтверждённая инженерная оценка 77,9%. Build-469 SHA 015eca0c94ba6b912b3be248144ae9dba5002207 на момент работы in_progress; кандидат 78,3% до completed/success.

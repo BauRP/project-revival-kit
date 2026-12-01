@@ -8,6 +8,7 @@
 //   - lifecycle : per-chat edit/delete/pin mirror
 
 import Dexie, { type Table } from "dexie";
+import { LocalMaintenanceGate } from "./local-maintenance-gate";
 import { consumedMediaKey, consumedMediaFileIds, hasConsumedMediaReference, isConsumedMediaRecord, isProtectedByConsumedTombstone, sanitizeRestoredOneTimeMessage, hasStoredConsumedMediaMarker, isCanonicalConsumedMediaRow } from "./one-time-policy";
 import { validateBackupStructure } from "./backup-validation";
 import { stripSessionMediaUrl } from "./backup-media-policy";
@@ -823,19 +824,27 @@ async function migratePrivateHistoryBatch(): Promise<void> {
 }
 
 let cacheMonitorTimer: ReturnType<typeof setInterval> | null = null;
+const maintenanceGate = new LocalMaintenanceGate();
 
 /** Start a background watchdog that re-checks the cache every 5 minutes. */
 export function startMediaCacheMonitor(intervalMs: number = 5 * 60 * 1000): void {
-  if (cacheMonitorTimer) return;
+  if (cacheMonitorTimer || maintenanceGate.isClosed) return;
+  const migrateMedia = () => {
+    void maintenanceGate.run("media", migrateLegacyCompletedBlobs)
+      .catch(() => console.warn("[vault] media migration unavailable"));
+  };
   if (platform() === "android") {
-    const sweep = () => { void migratePrivateHistoryBatch().catch(() => console.warn("[vault] history migration unavailable")); };
+    const sweep = () => {
+      void maintenanceGate.run("history", migratePrivateHistoryBatch)
+        .catch(() => console.warn("[vault] history migration unavailable"));
+    };
     sweep();
     historyMigrationTimer = setInterval(sweep, 15_000);
   }
-  void migrateLegacyCompletedBlobs().catch(() => console.warn("[vault] media migration unavailable"));
+  migrateMedia();
   cacheMonitorTimer = setInterval(() => {
-    void enforceMediaCacheLimit().catch(() => undefined);
-    void migrateLegacyCompletedBlobs().catch(() => console.warn("[vault] media migration unavailable"));
+    void maintenanceGate.run("cache", enforceMediaCacheLimit).catch(() => undefined);
+    migrateMedia();
   }, intervalMs);
 }
 
@@ -850,6 +859,13 @@ export function stopMediaCacheMonitor(): void {
     clearInterval(cacheMonitorTimer);
     cacheMonitorTimer = null;
   }
+}
+
+/** Do not delete DB/Keystore while a monitor still owns a migration or
+ * cache transaction. The closed admission is permanent until app reload. */
+export async function stopLocalMaintenanceForWipe(): Promise<void> {
+  stopMediaCacheMonitor();
+  await maintenanceGate.closeAndWait();
 }
 
 // ─── Backup / restore dumps ──────────────────────────────────

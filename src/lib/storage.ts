@@ -548,7 +548,9 @@ function deleteIndexedDb(name: string): Promise<void> {
 
 export async function nukeAllData(): Promise<void> {
   // Never claim success when the database is locked or deletion failed.
-  const [{ dxdb }, { closeScheduledOutbox }] = await Promise.all([import("./dexie-db"), import("./outbox")]);
+  const [{ dxdb, stopLocalMaintenanceForWipe }, { closeScheduledOutbox }] =
+    await Promise.all([import("./dexie-db"), import("./outbox")]);
+  await stopLocalMaintenanceForWipe();
   await closeScheduledOutbox();
   dxdb.close();
   await dxdb.delete();

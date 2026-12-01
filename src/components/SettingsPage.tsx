@@ -31,6 +31,7 @@ import { Switch } from "./ui/switch";
 import { nukeAllData } from "@/lib/storage";
 import { isDataSaverEnabled, setDataSaverEnabled } from "@/lib/data-saver";
 import { LocalNotifications } from "@capacitor/local-notifications";
+import { clearPrivateNotifications, saveNotificationPreference } from "@/lib/notifications";
 import { isNative } from "@/lib/platform";
 import { startNetworkNoise, stopNetworkNoise } from "@/lib/stealth";
 import { exportBackup, importBackup, listAvailableBackups } from "@/lib/backup";
@@ -146,6 +147,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
   const [hideContent, setHideContent] = useState(() =>
     readStoredBoolean("trivo-hide-content", true),
   );
+  const [notificationFeedback, setNotificationFeedback] = useState("");
   const [dataSaver, setDataSaver] = useState(() => isDataSaverEnabled());
   const [coverTraffic, setCoverTraffic] = useState(() => readStoredBoolean("trivo-cover-traffic", false));
   const [showTransparency, setShowTransparency] = useState(false);
@@ -211,8 +213,23 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
   );
 
   const handleToggleNotifications = useCallback(async (checked: boolean) => {
-    setNotifications(checked);
-    writeStoredBoolean("trivo-notifications", checked);
+    setNotificationFeedback("");
+    try {
+      saveNotificationPreference("trivo-notifications", checked);
+      setNotifications(checked);
+    } catch {
+      setNotifications(readStoredBoolean("trivo-notifications", true));
+      setNotificationFeedback(language === "kk" ? "Баптау сақталмады." :
+        language === "en" ? "Setting could not be saved." : "Не удалось сохранить настройку.");
+      return;
+    }
+    if (!checked) {
+      try { await clearPrivateNotifications(); }
+      catch {
+        setNotificationFeedback(language === "kk" ? "Бұрынғы хабарландыруларды толық жою мүмкін болмады." :
+          language === "en" ? "Some previous notifications could not be cleared." : "Не удалось очистить все прежние уведомления.");
+      }
+    }
     if (checked) {
       try {
         if (isNative()) {
@@ -224,12 +241,27 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
         // Permission prompts may be blocked by the WebView; keep preference state stable.
       }
     }
-  }, []);
+  }, [language]);
 
-  const handleToggleHideContent = useCallback((checked: boolean) => {
-    setHideContent(checked);
-    writeStoredBoolean("trivo-hide-content", checked);
-  }, []);
+  const handleToggleHideContent = useCallback(async (checked: boolean) => {
+    setNotificationFeedback("");
+    try {
+      saveNotificationPreference("trivo-hide-content", checked);
+      setHideContent(checked);
+    } catch {
+      setHideContent(readStoredBoolean("trivo-hide-content", true));
+      setNotificationFeedback(language === "kk" ? "Баптау сақталмады." :
+        language === "en" ? "Setting could not be saved." : "Не удалось сохранить настройку.");
+      return;
+    }
+    if (checked) {
+      try { await clearPrivateNotifications(); }
+      catch {
+        setNotificationFeedback(language === "kk" ? "Бұрынғы хабарландыруларды толық жою мүмкін болмады." :
+          language === "en" ? "Some previous notifications could not be cleared." : "Не удалось очистить все прежние уведомления.");
+      }
+    }
+  }, [language]);
 
   const handleToggleCoverTraffic = useCallback((enabled: boolean) => {
     setCoverTraffic(enabled);
@@ -401,6 +433,11 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
               checked={hideContent}
               onToggle={handleToggleHideContent}
             />
+            {notificationFeedback && (
+              <p role="status" className="px-4 py-2 text-xs text-gray-700 dark:text-neutral-300">
+                {notificationFeedback}
+              </p>
+            )}
           </div>
         </section>
 

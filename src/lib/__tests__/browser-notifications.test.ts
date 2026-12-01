@@ -13,7 +13,7 @@ vi.mock("@/lib/translation-config", () => ({
 vi.mock("@/lib/platform", () => ({ isNative: () => false }));
 vi.mock("@/lib/safe-storage", () => ({ isStorageAvailable: () => true }));
 
-import { notifyIncomingMessage } from "../notifications";
+import { clearPrivateNotifications, notifyIncomingMessage, saveNotificationPreference } from "../notifications";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -79,5 +79,34 @@ describe("current notification eligibility", () => {
     expect(shown).not.toHaveBeenCalled();
     await notifyIncomingMessage("Peer","Private",{},async () => ({}));
     expect(shown).toHaveBeenCalledOnce();
+  });
+});
+
+describe("notification privacy changes", () => {
+  it("closes already visible browser notifications and suppresses an outstanding recheck", async () => {
+    const close = vi.fn(), shown = vi.fn();
+    vi.stubGlobal("window", { Notification: true });
+    class AllowedNotification {
+      static permission = "granted";
+      close = close;
+      constructor(title: string) { shown(title); }
+    }
+    vi.stubGlobal("Notification", AllowedNotification);
+    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    await notifyIncomingMessage("Peer", "Secret");
+    let release!: (value: {}) => void;
+    const delayed = notifyIncomingMessage("Peer", "Delayed", {},
+      () => new Promise(resolve => { release = resolve; }));
+    await clearPrivateNotifications();
+    release({});
+    await delayed;
+    expect(close).toHaveBeenCalledOnce();
+    expect(shown).toHaveBeenCalledOnce();
+  });
+  it("reports failed preference persistence instead of claiming a successful toggle", () => {
+    vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: () => "false" });
+    expect(() => saveNotificationPreference("trivo-hide-content", true)).toThrow("not saved");
+    vi.stubGlobal("localStorage", { setItem: vi.fn(), getItem: () => "true" });
+    expect(() => saveNotificationPreference("trivo-hide-content", true)).not.toThrow();
   });
 });

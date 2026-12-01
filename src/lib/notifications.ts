@@ -24,14 +24,63 @@ function preference(key: string, fallback: boolean): boolean {
   }
 }
 
+// A restrictive preference change revokes outstanding permission checks and
+// waits for native schedules already submitted before clearing the OS tray.
+let notificationRevision = 0;
+let clearingNotifications: Promise<void> | null = null;
+const nativeSchedules = new Set<Promise<unknown>>();
+const browserNotifications = new Set<Notification>();
+
+export function clearPrivateNotifications(): Promise<void> {
+  notificationRevision++;
+  if (clearingNotifications) return clearingNotifications;
+  const work = Promise.resolve().then(async () => {
+    for (const notification of browserNotifications) {
+      try { notification.close(); } catch { /* browser may have closed it */ }
+    }
+    browserNotifications.clear();
+    await Promise.allSettled([...nativeSchedules]);
+    if (!isNative()) return;
+    // Both pending and delivered alerts can contain a previous private preview.
+    // Attempt both even if one OS call fails, and report incomplete cleanup.
+    const outcomes = await Promise.allSettled([
+      (async () => {
+        const { notifications } = await LocalNotifications.getPending();
+        if (notifications.length) await LocalNotifications.cancel({ notifications });
+      })(),
+      LocalNotifications.removeAllDeliveredNotifications(),
+    ]);
+    if (outcomes.some(result => result.status === "rejected"))
+      throw new Error("Unable to clear all previous notifications");
+  });
+  clearingNotifications = work;
+  const finish = () => {
+    if (clearingNotifications === work) clearingNotifications = null;
+  };
+  void work.then(finish, finish);
+  return work;
+}
+
+/** Persist a notification setting before reporting the new state to the UI. */
+export function saveNotificationPreference(
+  key: "trivo-notifications" | "trivo-hide-content", value: boolean,
+): void {
+  if (!isStorageAvailable("localStorage")) throw new Error("Notification settings unavailable");
+  localStorage.setItem(key, String(value));
+  if (localStorage.getItem(key) !== String(value)) throw new Error("Notification setting was not saved");
+}
+
 /** Respect privacy preferences BEFORE constructing any notification payload. */
 export async function notifyIncomingMessage(
   title: string, body: string, policy: Omit<NotificationPolicyInput, "enabled"> = {},
   recheck?: () => Promise<Omit<NotificationPolicyInput, "enabled"> | null>,
 ): Promise<void> {
+  if (clearingNotifications) return;
+  const revision = notificationRevision;
+  const stillCurrent = () => revision === notificationRevision && !clearingNotifications;
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
-    return current !== null && shouldNotifyChat({
+    return stillCurrent() && current !== null && shouldNotifyChat({
       ...current, enabled: preference("trivo-notifications", true),
     });
   };
@@ -43,10 +92,21 @@ export async function notifyIncomingMessage(
     try {
       if (typeof window === "undefined" || !("Notification" in window) ||
           Notification.permission !== "granted") return;
-      if (!await allowedNow() || Notification.permission !== "granted") return;
+      if (!await allowedNow() || !stillCurrent() || Notification.permission !== "granted") return;
       const { title: safeTitle, body: safeBody } =
         safeNotificationText(title, body, preference("trivo-hide-content", true));
-      new Notification(safeTitle, { body: safeBody });
+      const notification = new Notification(safeTitle, { body: safeBody });
+      if (typeof notification.close === "function") {
+        browserNotifications.add(notification);
+        notification.addEventListener?.("close", () => browserNotifications.delete(notification), { once: true });
+        if (browserNotifications.size > 128) {
+          const oldest = browserNotifications.values().next().value;
+          if (oldest) {
+            browserNotifications.delete(oldest);
+            oldest.close();
+          }
+        }
+      }
     } catch (error) {
       console.warn("[notifications] browser notification unavailable", error);
     }
@@ -59,10 +119,10 @@ export async function notifyIncomingMessage(
     // Native permission checks yield to Settings/UI. The user may have
     // disabled alerts or hidden previews while the permission call ran.
     // Recheck both preferences immediately before scheduling private content.
-    if (!await allowedNow()) return;
+    if (!await allowedNow() || !stillCurrent()) return;
     const { title: safeTitle, body: safeBody } =
       safeNotificationText(title, body, preference("trivo-hide-content", true));
-    await LocalNotifications.schedule({
+    const pending = LocalNotifications.schedule({
       notifications: [
         {
           id: nextLocalNotificationId(),
@@ -73,6 +133,9 @@ export async function notifyIncomingMessage(
         },
       ],
     });
+    nativeSchedules.add(pending);
+    try { await pending; }
+    finally { nativeSchedules.delete(pending); }
   } catch (error) {
     console.warn("[notifications] unable to show notification", error);
   }
