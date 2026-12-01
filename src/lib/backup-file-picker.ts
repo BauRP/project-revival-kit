@@ -8,17 +8,22 @@ import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-poli
 export function pickBackupFileAsText(
   createInput: () => HTMLInputElement = () => document.createElement("input"),
   readTimeoutMs = 120_000,
+  selectionTimeoutMs = 300_000,
 ): Promise<string> {
   if (!Number.isSafeInteger(readTimeoutMs) || readTimeoutMs < 1 || readTimeoutMs > 600_000)
     return Promise.reject(new Error("Invalid backup read timeout"));
+  if (!Number.isSafeInteger(selectionTimeoutMs) || selectionTimeoutMs < 1 || selectionTimeoutMs > 600_000)
+    return Promise.reject(new Error("Invalid backup selection timeout"));
   return new Promise<string>((resolve, reject) => {
     const input = createInput();
     input.type = "file";
     input.accept = ".tvc,application/octet-stream,application/json";
     let settled = false;
     let readTimer: ReturnType<typeof setTimeout> | null = null;
+    let selectionTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
+      if (selectionTimer !== null) { clearTimeout(selectionTimer); selectionTimer = null; }
       if (readTimer !== null) {
         clearTimeout(readTimer);
         readTimer = null;
@@ -35,6 +40,7 @@ export function pickBackupFileAsText(
     };
     const onCancel = () => finish(new Error("Backup file selection cancelled"));
     const onChange = () => {
+      if (selectionTimer !== null) { clearTimeout(selectionTimer); selectionTimer = null; }
       const file = input.files?.[0];
       if (!file) {
         finish(new Error("No backup file selected"));
@@ -71,6 +77,7 @@ export function pickBackupFileAsText(
 
     input.addEventListener("change", onChange);
     input.addEventListener("cancel", onCancel);
+    selectionTimer = setTimeout(() => finish(new Error("Backup file selection timed out; no data was restored")), selectionTimeoutMs);
     try { input.click(); }
     catch (error) { finish(error); }
   });

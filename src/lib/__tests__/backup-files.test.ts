@@ -48,3 +48,20 @@ describe("unfinished encrypted backups", () => {
     expect(() => pendingBackupFilename("../bad.tvc")).toThrow();
   });
 });
+
+import { listLocalBackupEntries } from "../backup-files";
+describe("explicit native backup selection", () => {
+  const old = "TrivoBackup-2026-11-01T01-20-30-000Z-00000000.tvc";
+  const recent = "TrivoAutoBackup-2026-11-03T01-20-30-000Z-12345678.tvc";
+  const file = (name: string, size=100) => ({name,size,type:"file"});
+  it("lists only finished files newest first and keeps legacy copies selectable", () => {
+    const result = listLocalBackupEntries([file(old),file(recent),file("TrivoBackup.tvc"),file(recent)],1000);
+    expect(result.map(row=>row.filename)).toEqual([recent,old,"TrivoBackup.tvc"]);
+    expect(result[0]).toMatchObject({kind:"auto",size:100,createdAt:Date.parse("2026-11-03T01:20:30.000Z")});
+  });
+  it("rejects unsafe paths, directories, invalid dates, pending, empty and oversized entries", () => {
+    expect(listLocalBackupEntries([null,file("../TrivoBackup.tvc"),file(old+".pending"),
+      {...file(old),type:"directory"},file(recent,0),file(recent,1001),
+      file("TrivoBackup-2026-02-30T00-00-00-000Z-00000000.tvc")],1000)).toEqual([]);
+  });
+});

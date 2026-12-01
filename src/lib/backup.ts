@@ -16,7 +16,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, newestBackupFilename, pendingBackupFilename } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, newestBackupFilename, pendingBackupFilename, listLocalBackupEntries, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -140,14 +140,22 @@ export async function exportBackup(
  * Restore the local Dexie DB from a .tvc file. On native platforms we read
  * `filename` from Documents; on the web we open a file picker.
  */
+export async function listAvailableBackups(): Promise<LocalBackupEntry[]> {
+  if (!isNative()) return [];
+  const { files } = await Filesystem.readdir({ path: "", directory: Directory.Documents });
+  return listLocalBackupEntries(files, MAX_BACKUP_FILE_BYTES);
+}
+
 export async function importBackup(
   password: string,
   filename?: string,
-  options: { allowEmptyDeviceIdentityTransfer?: boolean } = {},
+  options: { allowEmptyDeviceIdentityTransfer?: boolean; source?: "documents" | "picker" } = {},
 ): Promise<{ identityChanged: boolean }> {
   let json: string;
 
-  if (isNative()) {
+  if (options.source === "picker" && filename !== undefined)
+    throw new Error("Conflicting backup sources");
+  if (isNative() && options.source !== "picker") {
     const fileToRead = filename ?? newestBackupFilename(
       (await Filesystem.readdir({ path: "", directory: Directory.Documents })).files.map((f) => f.name),
     );
@@ -160,6 +168,7 @@ export async function importBackup(
       path: fileToRead, directory: Directory.Documents,
     });
     assertBackupFileSize(stats.size);
+    if (stats.type !== "file" || stats.size === 0) throw new Error("Backup file is unavailable or empty");
     const res = await Filesystem.readFile({
       path: fileToRead,
       directory: Directory.Documents,

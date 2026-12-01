@@ -308,45 +308,41 @@ export async function getMessagesForChat(peer: string): Promise<P2PMessage[]> {
   );
   const result: StoredMessage[] = [];
   let migrated = 0;
+  const readLive = (id: string) => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)))) return undefined;
+    return dxdb.messages.get(id);
+  });
   for (const row of mergeConversationRows(sent, received, now)) {
-    const opened = await openMessageBody(row);
-    let current = row;
-    if (hasProtectedMessageBody(row)) {
-      const latest = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-        if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id))))
-          return undefined;
-        return dxdb.messages.get(row.id);
-      });
-      if (!latest || !sameMessageBody(row, latest) || !isMessageWithinRetention(latest)) continue;
-      current = useAuthenticatedBody(latest, row, opened);
-    } else if (migrated < 16 && (row.text || typeof row.caption === "string")) {
-      const prepared = await prepareMessageBody(row);
+    let current = await readLive(row.id);
+    if (!current || !isMessageWithinRetention(current) ||
+        current.from !== row.from || current.to !== row.to || current.timestamp !== row.timestamp) continue;
+    if (!hasProtectedMessageBody(current) && migrated < 16 &&
+        (current.text || typeof current.caption === "string")) {
+      const snapshot = current;
+      const prepared = await prepareMessageBody(snapshot);
       if (hasProtectedMessageBody(prepared)) {
         migrated++;
-        const latest = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
-          const live = await dxdb.messages.get(row.id);
-          const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)));
-          const next = migratedMessageBody(row, prepared, live, deleted);
-          if (next) await dxdb.messages.put(next);
+        current = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
+          const live = await dxdb.messages.get(snapshot.id);
+          const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(snapshot.id)));
+          const next = migratedMessageBody(snapshot, prepared, live, deleted);
+          if (next) { await dxdb.messages.put(next); return next; }
           return deleted ? undefined : live;
         });
-        if (!latest || !isMessageWithinRetention(latest)) continue;
-        // The background sweep may have encrypted this same row first.
-        // Authenticate that version instead of showing an empty message.
-        if (hasProtectedMessageBody(latest)) {
-          const openedLatest = await openMessageBody(latest);
-          const verified = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-            if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)))) return undefined;
-            return dxdb.messages.get(row.id);
-          });
-          if (!verified || !sameMessageBody(latest, verified) || !isMessageWithinRetention(verified)) continue;
-          current = useAuthenticatedBody(verified, latest, openedLatest);
-        } else current = latest;
       }
+    }
+    if (!current || !isMessageWithinRetention(current) ||
+        current.from !== row.from || current.to !== row.to || current.timestamp !== row.timestamp) continue;
+    if (hasProtectedMessageBody(current)) {
+      const snapshot = current;
+      const opened = await openMessageBody(snapshot);
+      const latest = await readLive(snapshot.id);
+      if (!latest || !sameMessageBody(snapshot, latest) || !isMessageWithinRetention(latest)) continue;
+      current = useAuthenticatedBody(latest, snapshot, opened);
     }
     result.push(current);
   }
-  return result as unknown as P2PMessage[];
+  return result.filter(row => isMessageWithinRetention(row)) as unknown as P2PMessage[];
 }
 
 /** Reject a damaged legacy source instead of silently marking it migrated

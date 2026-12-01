@@ -18,3 +18,9 @@ describe("indexed conversation lookup", () => {
       .map(x=>x.id)).toEqual(["a","z"]);
   });
 });
+
+it("does not display corrupt or elapsed explicit retention deadlines", () => {
+  const rows = [0,-1,NaN,Infinity,100,101].map((deleteAt,i)=>({id:String(i),timestamp:i,deleteAt}));
+  expect(mergeConversationRows(rows,[],100).map(row=>row.id)).toEqual(["5"]);
+  expect(mergeConversationRows([{id:"legacy",timestamp:1}],[],100)).toHaveLength(1);
+});

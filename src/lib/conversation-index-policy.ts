@@ -1,3 +1,5 @@
+import { isMessageWithinRetention } from "./message-retention";
+
 /** Merge the two indexed chat queries without duplicating a self-directed
  * message. Expiration happens before display; sorting is stable for same-ms
  * messages, which matters when reopening long conversations.
@@ -17,6 +19,6 @@ export function mergeConversationRows<T extends ConversationRow>(
     if (!byId.has(row.id)) byId.set(row.id,row);
   }
   return Array.from(byId.values())
-    .filter(row => !row.deleteAt || row.deleteAt > now)
+    .filter(row => isMessageWithinRetention(row, now))
     .sort((a,b) => a.timestamp-b.timestamp || a.id.localeCompare(b.id));
 }

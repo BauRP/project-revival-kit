@@ -39,3 +39,35 @@ export function automaticBackupsToPrune(names: readonly string[], keep = 7): str
     timestamp(b).localeCompare(timestamp(a)) || b.localeCompare(a));
   return copies.slice(keep);
 }
+
+/** A directory listing is untrusted metadata. Never select directories,
+ * incomplete writes, unknown paths or oversized archives for recovery. */
+export interface LocalBackupEntry {
+  filename: string;
+  kind: "manual" | "auto" | "legacy";
+  createdAt: number | null;
+  size: number;
+}
+export function listLocalBackupEntries(items: readonly unknown[], maxBytes: number): LocalBackupEntry[] {
+  const entries = new Map<string, LocalBackupEntry>();
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const row = item as { name?: unknown; type?: unknown; size?: unknown };
+    if (row.type !== "file" || typeof row.name !== "string" || !isSafeBackupFilename(row.name) ||
+        typeof row.size !== "number" || !Number.isSafeInteger(row.size) ||
+        row.size <= 0 || row.size > maxBytes) continue;
+    const match = NAME.exec(row.name);
+    const stamp = match?.[2];
+    let createdAt: number | null = null;
+    if (stamp) {
+      const iso = stamp.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+      const time = Date.parse(iso);
+      if (!Number.isFinite(time) || new Date(time).toISOString() !== iso) continue;
+      createdAt = time;
+    }
+    entries.set(row.name, { filename: row.name, kind: row.name === LEGACY ? "legacy" :
+      isAutomaticBackupFilename(row.name) ? "auto" : "manual", createdAt, size: row.size });
+  }
+  return [...entries.values()].sort((a,b) =>
+    (b.createdAt ?? -1) - (a.createdAt ?? -1) || b.filename.localeCompare(a.filename));
+}

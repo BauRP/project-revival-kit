@@ -18,7 +18,7 @@ import {
   Download,
   Upload,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useIdentity } from "@/contexts/IdentityContext";
@@ -33,7 +33,10 @@ import { isDataSaverEnabled, setDataSaverEnabled } from "@/lib/data-saver";
 import { LocalNotifications } from "@capacitor/local-notifications";
 import { isNative } from "@/lib/platform";
 import { startNetworkNoise, stopNetworkNoise } from "@/lib/stealth";
-import { exportBackup, importBackup } from "@/lib/backup";
+import { exportBackup, importBackup, listAvailableBackups } from "@/lib/backup";
+import type { LocalBackupEntry } from "@/lib/backup-files";
+import { isStorageAvailable } from "@/lib/safe-storage";
+import { readNotificationPreference, notificationPreferenceUnavailable } from "@/lib/notification-policy";
 import { disableAutomaticBackups, enableAutomaticBackups, isAutomaticBackupEnabled } from "@/lib/auto-backup";
 
 interface SettingsPageProps {
@@ -42,10 +45,11 @@ interface SettingsPageProps {
 
 const readStoredBoolean = (key: string, fallback: boolean) => {
   try {
+    if (!isStorageAvailable("localStorage")) return notificationPreferenceUnavailable(key, fallback);
     const value = localStorage.getItem(key);
-    return value === null ? fallback : value === "true";
+    return readNotificationPreference(key, value, fallback);
   } catch {
-    return fallback;
+    return notificationPreferenceUnavailable(key, fallback);
   }
 };
 
@@ -153,6 +157,25 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
   const [allowIdentityTransfer, setAllowIdentityTransfer] = useState(false);
   const [autoBackupEnabled, setAutoBackupEnabled] = useState(false);
   const [backupFeedback, setBackupFeedback] = useState("");
+  const [backupEntries, setBackupEntries] = useState<LocalBackupEntry[]>([]);
+  const [selectedBackup, setSelectedBackup] = useState("");
+  const [backupListLoading, setBackupListLoading] = useState(false);
+  const [backupListError, setBackupListError] = useState(false);
+  const [backupListRevision, refreshBackupList] = useState(0);
+  const backupOperation = useRef(false);
+  useEffect(() => {
+    if (!isNative()) return;
+    let live = true;
+    setBackupListLoading(true); setBackupListError(false);
+    void listAvailableBackups().then(entries => {
+      if (!live) return;
+      setBackupEntries(entries);
+      // Keep an explicit selection even if automatic rotation removed it.
+      // Never silently restore a different archive.
+    }).catch(() => { if (live) { setBackupEntries([]); setBackupListError(true); } })
+      .finally(() => { if (live) setBackupListLoading(false); });
+    return () => { live = false; };
+  }, [backupListRevision]);
 
   // Android hardware Back / web Back / Esc must pop THIS screen back to
   // Profile instead of exiting the app. Layered LIFO: any open sub-sheet or
@@ -244,18 +267,26 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
     return () => { cancelled = true; };
   }, []);
 
-  const handleBackup = async (restore: boolean) => {
-    if (backupBusy) return;
+  const handleBackup = async (restore: boolean, source: "documents" | "picker" = "documents") => {
+    if (backupOperation.current) return;
+    if (restore && isNative() && source === "documents" &&
+        (!selectedBackup || !backupEntries.some(entry => entry.filename === selectedBackup))) {
+      setBackupFeedback("Выберите доступную резервную копию из списка");
+      return;
+    }
     if (backupPassword.trim().length < 12) {
       setBackupFeedback("Введите пароль резервной копии длиной от 12 символов");
       return;
     }
+    backupOperation.current = true;
     setBackupBusy(true);
     setBackupFeedback("");
     try {
       if (restore) {
-        const result = await importBackup(backupPassword, undefined, {
+        const result = await importBackup(backupPassword,
+          isNative() && source === "documents" ? selectedBackup : undefined, {
           allowEmptyDeviceIdentityTransfer: allowIdentityTransfer,
+          source,
         });
         if (result.identityChanged) {
           window.location.reload(); // reload all cached signing/Tor identity state
@@ -264,6 +295,10 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
         setBackupFeedback("Переписка восстановлена без удаления текущих сообщений");
       } else {
         const result = await exportBackup(backupPassword);
+        if (isNative()) {
+          setSelectedBackup(result.filename);
+          refreshBackupList(v => v + 1);
+        }
         if (autoBackupEnabled) await enableAutomaticBackups(backupPassword);
         setBackupFeedback("Зашифрованная копия создана: " + result.filename +
           (autoBackupEnabled ? ". Ежедневные автокопии включены." : ""));
@@ -272,6 +307,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
       setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
     } finally {
       setBackupPassword(""); // Never retain a recovery password in UI after use
+      backupOperation.current = false;
       setBackupBusy(false);
     }
   };
@@ -427,16 +463,35 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
               <span>Я переношу аккаунт на пустой телефон и разрешаю заменить временную личность
                 ключами из зашифрованной копии. При наличии переписки замена будет отклонена.</span>
             </label>
+            {isNative() && <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-neutral-300">
+                <span>Доступные резервные копии ({backupEntries.length})</span>
+                <button type="button" disabled={backupBusy || backupListLoading} onClick={() => refreshBackupList(v => v + 1)} className="text-primary disabled:opacity-50">Обновить</button>
+              </div>
+              {backupListError && <p role="alert" className="text-xs text-destructive">Не удалось прочитать список копий. Можно выбрать файл вручную.</p>}
+              {backupListLoading && <p role="status" className="text-xs">Загрузка списка…</p>}
+              <select aria-label="Выбрать резервную копию" value={selectedBackup} disabled={backupBusy || backupListLoading}
+                onChange={event => setSelectedBackup(event.target.value)}
+                className="w-full rounded-lg border border-gray-300 bg-transparent px-2 py-2 text-xs text-gray-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100">
+                <option value="">Выберите копию</option>
+                {selectedBackup && !backupEntries.some(entry => entry.filename === selectedBackup) && <option value={selectedBackup} disabled>Выбранная копия недоступна</option>}
+                {backupEntries.map(entry => <option key={entry.filename} value={entry.filename}>
+                  {entry.createdAt === null ? "Старая копия" : new Date(entry.createdAt).toLocaleString()} · {entry.kind === "auto" ? "Авто" : "Ручная"} · {(entry.size / 1048576).toFixed(1)} МБ · {entry.filename.slice(-12,-4)}
+                </option>)}
+              </select>
+            </div>}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" disabled={backupBusy} onClick={() => void handleBackup(false)}
                 className="flex items-center justify-center gap-2 rounded-lg bg-primary/15 px-2 py-3 text-xs font-semibold text-primary disabled:opacity-50">
                 <Download size={16} /> Создать копию
               </button>
-              <button type="button" disabled={backupBusy} onClick={() => void handleBackup(true)}
+              <button type="button" disabled={backupBusy || (isNative() && (backupListLoading || !backupEntries.some(entry => entry.filename === selectedBackup)))} onClick={() => void handleBackup(true)}
                 className="flex items-center justify-center gap-2 rounded-lg bg-primary/15 px-2 py-3 text-xs font-semibold text-primary disabled:opacity-50">
                 <Upload size={16} /> Восстановить
               </button>
             </div>
+            {isNative() && <button type="button" disabled={backupBusy} onClick={() => void handleBackup(true, "picker")}
+              className="w-full rounded-lg border border-primary/30 px-2 py-2 text-xs font-semibold text-primary disabled:opacity-50">Выбрать файл с устройства</button>}
             {backupFeedback && <p role="status" className="break-words text-xs text-gray-600 dark:text-neutral-300">{backupFeedback}</p>}
           </div>
         </section>
