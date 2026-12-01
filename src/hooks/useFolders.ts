@@ -1,115 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
-
-export interface ChatFolder {
-  id: string;
-  name: string;
-  position: number;
-  is_system: boolean;
-}
-
-const LS_KEY = "trivo-chat-folders-v1";
-// Only the system "ВСЕ" tab is seeded by default. Users create their own custom groups.
-const DEFAULTS: Omit<ChatFolder, "id">[] = [{ name: "ВСЕ", position: 0, is_system: true }];
-
-const seedLocal = (): ChatFolder[] =>
-  DEFAULTS.map((d, i) => ({ ...d, id: `local-${i}-${d.name}` }));
-
-const readLocal = (): ChatFolder[] => {
-  try {
-    if (typeof localStorage === "undefined") return seedLocal();
-    const raw = localStorage.getItem(LS_KEY);
-    if (!raw) {
-      const seeded = seedLocal();
-      localStorage.setItem(LS_KEY, JSON.stringify(seeded));
-      return seeded;
-    }
-    const parsed = JSON.parse(raw) as ChatFolder[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : seedLocal();
-  } catch {
-    return seedLocal();
-  }
-};
-
-const writeLocal = (folders: ChatFolder[]) => {
-  try {
-    if (typeof localStorage === "undefined") return;
-    localStorage.setItem(LS_KEY, JSON.stringify(folders));
-  } catch {
-    /* ignore */
-  }
-};
-
-/**
- * Folder data store — 100% local / serverless.
- * Trivo Chat Elite has no backend account system: folders live in device
- * storage only and never leave the handset.
- */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { readFolderCatalog, subscribeFolderCatalog, addLocalFolder, renameLocalFolder, removeLocalFolder, type ChatFolder } from "@/lib/folder-catalog";
+export type { ChatFolder };
+/** Both folder screens observe the same durable catalog, not separate localStorage snapshots. */
 export const useFolders = () => {
   const [folders, setFolders] = useState<ChatFolder[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-
+  const [error, setError] = useState(false);
+  const scope = useRef({ active: false, revision: 0 });
   const load = useCallback(async () => {
-    setLoading(true);
-    const local = readLocal();
-    setFolders(local);
-    setActiveId((prev) => prev ?? local[0]?.id ?? null);
-    setLoading(false);
+    if (!scope.current.active) return;
+    const token = ++scope.current.revision;
+    try {
+      const rows = await readFolderCatalog();
+      if (!scope.current.active || token !== scope.current.revision) return;
+      setFolders(rows);
+      setActiveId(prev => rows.some(row => row.id === prev) ? prev : rows[0]?.id ?? null);
+      setError(false);
+    } catch {
+      if (!scope.current.active || token !== scope.current.revision) return;
+      setFolders([]); setActiveId(null); setError(true);
+    } finally {
+      if (scope.current.active && token === scope.current.revision) setLoading(false);
+    }
   }, []);
-
   useEffect(() => {
+    scope.current.active = true;
+    const unsubscribe = subscribeFolderCatalog(() => { void load(); });
     void load();
+    return () => { scope.current.active = false; scope.current.revision++; unsubscribe(); };
   }, [load]);
-
-  const addFolder = useCallback(
-    async (name: string) => {
-      const trimmed = name.trim();
-      if (!trimmed) return;
-      const next: ChatFolder = {
-        id: `local-${Date.now()}`,
-        name: trimmed.toUpperCase(),
-        position: folders.length,
-        is_system: false,
-      };
-      const updated = [...folders, next];
-      setFolders(updated);
-      writeLocal(updated);
-    },
-    [folders],
-  );
-
-  const renameFolder = useCallback(
-    async (id: string, name: string) => {
-      const trimmed = name.trim().toUpperCase();
-      if (!trimmed) return;
-      const updated = folders.map((f) => (f.id === id ? { ...f, name: trimmed } : f));
-      setFolders(updated);
-      writeLocal(updated);
-    },
-    [folders],
-  );
-
-  const removeFolder = useCallback(
-    async (id: string) => {
-      const target = folders.find((f) => f.id === id);
-      if (!target || target.is_system) return;
-      const updated = folders.filter((f) => f.id !== id);
-      setFolders(updated);
-      if (activeId === id) setActiveId(updated[0]?.id ?? null);
-      writeLocal(updated);
-    },
-    [folders, activeId],
-  );
-
   return {
-    folders,
-    activeId,
-    setActiveId,
-    loading,
-    hasSession: false,
-    addFolder,
-    renameFolder,
-    removeFolder,
-    reload: load,
+    folders, activeId, setActiveId, loading, error, hasSession: false,
+    addFolder: addLocalFolder, renameFolder: renameLocalFolder, removeFolder: removeLocalFolder, reload: load,
   };
 };

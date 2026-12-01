@@ -4,6 +4,8 @@ import { eraseIdentityVault } from "./crypto";
 import { runAccountWipe } from "./account-wipe";
 import { pauseAutomaticBackupsForWipe } from "./auto-backup";
 import { stopNetworkNoise } from "./stealth";
+import { stopMessageRetentionForWipe } from "./message-retention";
+import { stopChatPreferenceMigrationForWipe } from "./chat-preference-migration";
 import { goHome } from "./home-navigation";
 
 let panicActive = false;
@@ -14,6 +16,8 @@ export async function executePanic(): Promise<void> {
   panicActive = true;
   try {
     stopNetworkNoise();
+    await stopMessageRetentionForWipe();
+    await stopChatPreferenceMigrationForWipe();
     await pauseAutomaticBackupsForWipe();
     await runAccountWipe({
       stopTransport: onionStopForAccountDeletion,

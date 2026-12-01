@@ -13,7 +13,7 @@ interface Props {
 }
 
 const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
-  const { folders, addFolder } = useFolders();
+  const { folders, addFolder, loading: foldersLoading, error: foldersError, reload: reloadFolders } = useFolders();
   const customFolders = folders.filter((f) => !f.is_system);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [newName, setNewName] = useState("");
@@ -22,6 +22,7 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const creatingRef = useRef(false);
   const scope = useRef({ open, chatId });
   scope.current = { open, chatId };
   useEffect(() => {
@@ -47,10 +48,10 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
   };
 
   const handleSave = async () => {
-    if (!chatId || loadedFor !== chatId || savingRef.current) return;
+    if (!chatId || loadedFor !== chatId || savingRef.current || foldersLoading || foldersError) return;
     savingRef.current = true; setSaving(true);
     try {
-      await setChatFolders(chatId, Array.from(selected));
+      await setChatFolders(chatId, customFolders.filter(folder => selected.has(folder.id)).map(folder => folder.id));
       if (scope.current.open && scope.current.chatId === chatId) {
         toast({ title: "Группы обновлены" }); onClose();
       }
@@ -65,9 +66,14 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
       setCreating(false);
       return;
     }
-    await addFolder(trimmed);
-    setNewName("");
-    setCreating(false);
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    try {
+      await addFolder(trimmed);
+      setNewName(""); setCreating(false);
+    } catch {
+      toast({ title: "Не удалось создать папку", variant: "destructive" });
+    } finally { creatingRef.current = false; }
   };
 
   return (
@@ -104,7 +110,8 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
             </div>
 
             <div className="max-h-[40vh] overflow-y-auto scrollbar-hide space-y-1.5">
-              {customFolders.length === 0 && !creating && (
+              {foldersError && <button type="button" onClick={() => void reloadFolders()} className="text-xs text-destructive">Не удалось загрузить папки. Повторить</button>}
+              {customFolders.length === 0 && !creating && !foldersLoading && !foldersError && (
                 <p className="text-xs text-muted-foreground py-4 text-center">
                   Нет групп. Создайте первую ниже.
                 </p>
@@ -157,7 +164,7 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
             </div>
 
             <button
-              disabled={saving || loadedFor !== chatId}
+              disabled={saving || loadedFor !== chatId || foldersLoading || foldersError}
               onClick={handleSave}
               className="w-full py-2.5 rounded-xl bg-[#00FFFF] text-black font-bold uppercase tracking-wide text-sm"
               style={{ boxShadow: "0 0 16px rgba(0,255,255,0.5)" }}

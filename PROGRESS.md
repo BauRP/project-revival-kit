@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — шифрование каталога папок, исправление build-474
+
+- build-473 completed/success SHA 48a192b75c4efd3fae46ac86f034264185fb4be6. build-474 (https://github.com/BauRP/project-revival-kit/actions/runs/46686076371) failed, SHA 4edfaba9d6ce2d96fc01453292e8e15fb58cd224: 750/751 tests, concurrent favorite update MissingAPIError (real IndexedDB reached during concurrent dynamic mock imports); use statically imported shared key, retain failing test. Do not treat the previous package as verified. Confirmed readiness 78,7%.
+- #2/#6/#20/#12/#19: folder catalog encrypted at rest on Android, migration from localStorage with committed authenticated readback and conflict preservation before cleanup, stable folder IDs, validation and consistent cross-screen updates. No full DB encryption or portable folder backup yet. Panic deletion now closes expiry/preferences maintenance too. #18 five new regression cases. New package pending CI; confirmed per-direction increments 0 until verified. Stage 1 80/20; #1/#13 paused. No main/AGENTS.md/wire/schema/dependency change. Next: remaining history metadata, real offline STT runtime/model and autonomous native dispatch; do not repeat this package. Physical checks separate.
+
+
 ## 2026-12-01 — шифрование избранного и распределения контактов по папкам
 
 - build-472 completed/success exact SHA 9d9f14d6a918bf842037ad5b11bf3379aa29774e; build-473 (https://github.com/BauRP/project-revival-kit/actions/runs/46684149556) exact SHA 48a192b75c4efd3fae46ac86f034264185fb4be6: in_progress/pending. Confirmed engineering baseline 78,7%, no unearned increase.

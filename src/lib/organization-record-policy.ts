@@ -1,6 +1,7 @@
 export const FOLDER_ASSIGNMENTS_KEY = "folder-assignments-v1";
 export const FAVORITES_KEY = "starred-chats";
-export const ORGANIZATION_KEYS = [FOLDER_ASSIGNMENTS_KEY, FAVORITES_KEY] as const;
+export const FOLDER_CATALOG_KEY = "trivo-chat-folders-v1";
+export const ORGANIZATION_KEYS = [FOLDER_ASSIGNMENTS_KEY, FAVORITES_KEY, FOLDER_CATALOG_KEY] as const;
 export type OrganizationKey = typeof ORGANIZATION_KEYS[number];
 export function isProtectedOrganizationRecord(value: unknown): boolean {
   return !!value && typeof value === "object" && !Array.isArray(value) && ("sealed" in value || "kind" in value);
@@ -58,4 +59,39 @@ export function changeFolderMemberships(prior: FolderAssignments, chatId: string
   for (const id of Object.keys(next)) next[id] = next[id].filter(peer => peer !== chatId);
   for (const id of new Set(folderIds)) next[id] = [...(next[id] ?? []), chatId];
   return parseFolderAssignments(next);
+}
+
+export interface ChatFolder {
+  id: string;
+  name: string;
+  position: number;
+  is_system: boolean;
+}
+export const SYSTEM_FOLDER_ID = "local-0-ВСЕ";
+export function defaultFolders(): ChatFolder[] {
+  return [{ id: SYSTEM_FOLDER_ID, name: "ВСЕ", position: 0, is_system: true }];
+}
+/** Preserve legacy IDs and order; invalid data cannot be replaced by defaults. */
+export function parseFolderCatalog(value: unknown): ChatFolder[] {
+  if (value === undefined) return defaultFolders();
+  if (!Array.isArray(value) || !value.length || value.length > 2000)
+    throw new Error("Invalid chat folder catalog");
+  const seen = new Set<string>();
+  const rows = value.map((item, position): ChatFolder => {
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new Error("Invalid chat folder");
+    const row = item as Record<string, unknown>;
+    requireOrganizationId(row.id);
+    if (seen.has(row.id) || typeof row.name !== "string" || !row.name.trim() ||
+        row.name.length > 128 || /[\u0000-\u001f\u007f]/.test(row.name) ||
+        !Number.isSafeInteger(row.position) || (row.position as number) < 0 ||
+        typeof row.is_system !== "boolean" ||
+        row.is_system !== (row.id === SYSTEM_FOLDER_ID) ||
+        (row.is_system && row.name !== "ВСЕ"))
+      throw new Error("Invalid or duplicate chat folder");
+    seen.add(row.id);
+    return { id: row.id, name: row.name, position, is_system: row.is_system };
+  });
+  if (rows[0].id !== SYSTEM_FOLDER_ID) throw new Error("Missing system chat folder");
+  return rows;
 }

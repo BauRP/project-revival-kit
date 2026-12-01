@@ -1,7 +1,8 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { motion } from "framer-motion";
 import { Plus, X } from "lucide-react";
 import { useFolders, type ChatFolder } from "@/hooks/useFolders";
+import { toast } from "@/hooks/use-toast";
 
 const SWIPE_THRESHOLD = 60; // px
 
@@ -11,11 +12,18 @@ interface Props {
 }
 
 const TabbedWorkspace = ({ onActiveFolderChange }: Props) => {
-  const { folders, activeId, setActiveId, addFolder, removeFolder, loading } = useFolders();
+  const { folders, activeId, setActiveId, addFolder, removeFolder, loading, error, reload } = useFolders();
   const [editing, setEditing] = useState(false);
   const [newName, setNewName] = useState("");
   const dragStartX = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const saving = useRef(false);
+  const notify = useRef(onActiveFolderChange);
+  notify.current = onActiveFolderChange;
+  useEffect(() => {
+    const folder = folders.find(row => row.id === activeId);
+    notify.current?.(folder && !folder.is_system ? folder : null);
+  }, [activeId, folders]);
 
   const activeIndex = Math.max(
     0,
@@ -49,15 +57,21 @@ const TabbedWorkspace = ({ onActiveFolderChange }: Props) => {
       setEditing(false);
       return;
     }
-    await addFolder(newName);
-    setNewName("");
-    setEditing(false);
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      await addFolder(newName);
+      setNewName(""); setEditing(false);
+    } catch {
+      toast({ title: "Не удалось сохранить папку", variant: "destructive" });
+    } finally { saving.current = false; }
   };
 
   if (loading) {
     return <div className="h-11 border-b border-border/40" aria-hidden="true" />;
   }
 
+  if (error) return <button type="button" onClick={() => void reload()} className="h-11 px-4 text-xs text-destructive">Не удалось загрузить папки. Повторить</button>;
   const systemFolders = folders.filter((f) => f.is_system);
   const customFolders = folders.filter((f) => !f.is_system);
 
@@ -99,7 +113,7 @@ const TabbedWorkspace = ({ onActiveFolderChange }: Props) => {
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                removeFolder(f.id);
+                void removeFolder(f.id).catch(() => toast({ title: "Не удалось удалить папку", variant: "destructive" }));
               }}
               className="opacity-60 hover:opacity-100 cursor-pointer inline-flex"
             >
