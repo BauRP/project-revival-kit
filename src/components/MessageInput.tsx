@@ -77,27 +77,18 @@ const MessageInput = ({
   const isRecording =
     recState === "recording" || recState === "requesting" || recState === "stopping";
 
-  // Safety: if the picker/keyboard steals focus while recording, hard-cancel.
-  useEffect(() => {
-    if (!isRecording) return;
-    const onVis = () => {
-      if (document.hidden) cancel();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  }, [isRecording, cancel]);
-
+  // Visibility and cancellation are enforced inside the recorder session.
   const handleMicTap = async () => {
     if (hasText) return;
     if (isRecording) {
       // Tap = stop + send.
-      const file = await stop();
-      if (!file) return;
-      if (durationMs < 1000) {
+      const result = await stop();
+      if (!result) return;
+      if (result.durationMs < 1000) {
         toast({ title: t("recordingHold") || "Hold to record" });
         return;
       }
-      onVoiceRecorded?.(file, durationMs);
+      onVoiceRecorded?.(result.file, result.durationMs);
       return;
     }
     await start();

@@ -215,7 +215,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [showAttach, setShowAttach] = useState(false);
   const [silent, setSilent] = useState(false);
   const [oneTimeView, setOneTimeView] = useState(false);
-  const [showRoundVideo, setShowRoundVideo] = useState(false);
+  const [roundVideoChat, setRoundVideoChat] = useState<string | null>(null);
+  const captureScope = JSON.stringify([userId, chatId]);
   const [viewerMessage, setViewerMessage] = useState<Message | null>(null);
   const viewerUrlRef = useRef<string | null>(null);
   const openingOneTimeRef = useRef(false);
@@ -988,7 +989,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const handleFileSelect = async (accept: string) => {
     setShowAttach(false);
     if (accept === "round-video") {
-      setShowRoundVideo(true);
+      setRoundVideoChat(captureScope);
       return;
     }
     if (fileInputRef.current) {
@@ -2419,6 +2420,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       </AnimatePresence>
 
       <MessageInput
+        key={captureScope}
         value={input}
         onValueChange={setInput}
         onSubmit={() => sendMessage()}
@@ -2593,8 +2595,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       />
 
       <RoundVideoRecorder
-        open={showRoundVideo}
-        onClose={() => setShowRoundVideo(false)}
+        key={captureScope}
+        open={roundVideoChat === captureScope}
+        onClose={() => setRoundVideoChat(null)}
         onRecorded={handleRoundVideoRecorded}
       />
 

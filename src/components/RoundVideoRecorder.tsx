@@ -7,7 +7,8 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Send } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useCallback } from "react";
+import { LocalCaptureSession } from "@/lib/local-capture-session";
 import { toast } from "@/hooks/use-toast";
 
 interface RoundVideoRecorderProps {
@@ -28,126 +29,109 @@ const RoundVideoRecorder = ({
   maxDurationMs = 60_000,
 }: RoundVideoRecorderProps) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const startedAtRef = useRef<number>(0);
+  const sessionRef = useRef<LocalCaptureSession | null>(null);
   const rafRef = useRef<number | null>(null);
+  const limitRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [recording, setRecording] = useState(false);
-  const [progress, setProgress] = useState(0); // 0..1
+  const [progress, setProgress] = useState(0);
   const [elapsed, setElapsed] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const callbacks = useRef({ onClose, onRecorded });
+  callbacks.current = { onClose, onRecorded };
 
-  const cleanup = () => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  const release = useCallback(() => {
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
-    try {
-      recorderRef.current?.stop();
-    } catch {
-      /* ignore */
-    }
-    recorderRef.current = null;
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    streamRef.current = null;
-    chunksRef.current = [];
-    setRecording(false);
-    setProgress(0);
-    setElapsed(0);
-  };
+    if (limitRef.current !== undefined) clearTimeout(limitRef.current);
+    limitRef.current = undefined;
+    const session = sessionRef.current;
+    sessionRef.current = null;
+    session?.cancel();
+    if (videoRef.current) videoRef.current.srcObject = null;
+  }, []);
+  const cancel = useCallback(() => {
+    release();
+    callbacks.current.onClose();
+  }, [release]);
 
-  useEffect(() => {
-    if (!open) {
-      cleanup();
-      return;
-    }
-    let cancelled = false;
-    (async () => {
+  useLayoutEffect(() => {
+    setReady(false); setRecording(false); setStopping(false); setElapsed(0); setProgress(0);
+    if (!open) return;
+    const session = new LocalCaptureSession(() => {
+      if (sessionRef.current !== session) return;
+      toast({ title: "Не удалось завершить видеозапись", variant: "destructive" });
+      cancel();
+    });
+    sessionRef.current = session;
+    const hide = () => { if (document.hidden && sessionRef.current === session) cancel(); };
+    document.addEventListener("visibilitychange", hide);
+    if (document.hidden) cancel();
+    else void (async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: 480, height: 480 },
-          audio: true,
+          video: { facingMode: "user", width: 480, height: 480 }, audio: true,
         });
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+        if (sessionRef.current !== session || document.hidden) session.cancel();
+        if (!session.attach(stream)) {
+          if (sessionRef.current === session) cancel();
           return;
         }
-        streamRef.current = stream;
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
-          await videoRef.current.play().catch(() => {
-            /* autoplay race */
-          });
+          void videoRef.current.play().catch(() => {});
         }
-      } catch (err) {
-        console.error("[RoundVideo] camera error", err);
-        toast({ title: "Camera unavailable", variant: "destructive" });
-        onClose();
+        setReady(true);
+      } catch {
+        if (sessionRef.current !== session) return;
+        toast({ title: "Камера или микрофон недоступны", variant: "destructive" });
+        cancel();
       }
     })();
     return () => {
-      cancelled = true;
-      cleanup();
+      document.removeEventListener("visibilitychange", hide);
+      release();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, cancel, release]);
 
-  const tick = () => {
-    const now = performance.now();
-    const dt = now - startedAtRef.current;
-    setElapsed(dt);
-    setProgress(Math.min(1, dt / maxDurationMs));
-    if (dt >= maxDurationMs) {
-      stopAndSend();
-      return;
-    }
-    rafRef.current = requestAnimationFrame(tick);
-  };
-
-  const startRecording = () => {
-    if (!streamRef.current || recording) return;
-    chunksRef.current = [];
-    const mime = MediaRecorder.isTypeSupported("video/mp4")
-      ? "video/mp4"
-      : MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
-        ? "video/webm;codecs=vp9,opus"
-        : "video/webm";
-    const rec = new MediaRecorder(streamRef.current, {
-      mimeType: mime,
-      videoBitsPerSecond: 1_000_000,
-    });
-    recorderRef.current = rec;
-    rec.ondataavailable = (e) => {
-      if (e.data.size > 0) chunksRef.current.push(e.data);
-    };
-    rec.start(250);
-    startedAtRef.current = performance.now();
-    setRecording(true);
-    rafRef.current = requestAnimationFrame(tick);
-  };
-
-  const stopAndSend = () => {
-    const rec = recorderRef.current;
-    if (!rec) return;
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  const stopAndSend = async () => {
+    const session = sessionRef.current;
+    if (!session || !session.recording || session.stopping) return;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
-    const duration = performance.now() - startedAtRef.current;
-    rec.onstop = () => {
-      const ext = rec.mimeType.includes("mp4") ? "mp4" : "webm";
-      const blob = new Blob(chunksRef.current, { type: rec.mimeType });
-      const file = new File([blob], `round-video-${Date.now()}.${ext}`, { type: rec.mimeType });
-      onRecorded(file, Math.round(duration));
-      cleanup();
-      onClose();
-    };
-    try {
-      rec.stop();
-    } catch {
-      /* ignore */
+    if (limitRef.current !== undefined) clearTimeout(limitRef.current);
+    limitRef.current = undefined;
+    setStopping(true);
+    const result = await session.stop();
+    if (sessionRef.current !== session) return;
+    const allowed = !document.hidden;
+    release();
+    if (result && allowed) {
+      const type = result.blob.type;
+      if (type.startsWith("video/")) {
+        const ext = type.includes("mp4") ? "mp4" : "webm";
+        const file = new File([result.blob], `round-video-${Date.now()}.${ext}`, { type });
+        callbacks.current.onRecorded(file, result.durationMs);
+      } else toast({ title: "Неподдерживаемый формат видеозаписи", variant: "destructive" });
     }
+    callbacks.current.onClose();
   };
-
-  const cancel = () => {
-    cleanup();
-    onClose();
+  const startRecording = () => {
+    const session = sessionRef.current;
+    if (!ready || !session || session.recording || session.stopping || document.hidden) return;
+    const mime = ["video/mp4", "video/webm;codecs=vp9,opus", "video/webm"]
+      .find(value => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(value));
+    if (!session.begin({ ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 1_000_000 })) return;
+    setRecording(true);
+    const tick = () => {
+      if (sessionRef.current !== session || !session.recording) return;
+      const dt = session.elapsedMs;
+      setElapsed(dt); setProgress(Math.min(1, dt / maxDurationMs));
+      if (dt >= maxDurationMs) { void stopAndSend(); return; }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    limitRef.current = setTimeout(() => void stopAndSend(), maxDurationMs);
   };
 
   // Ring geometry
@@ -232,6 +216,7 @@ const RoundVideoRecorder = ({
               <button
                 type="button"
                 onClick={startRecording}
+                disabled={!ready}
                 className="w-16 h-16 rounded-full bg-[#00FFFF] text-black flex items-center justify-center"
                 style={{ boxShadow: "0 0 18px rgba(0,255,255,0.7)" }}
                 aria-label="Start recording"
@@ -242,6 +227,7 @@ const RoundVideoRecorder = ({
               <button
                 type="button"
                 onClick={stopAndSend}
+                disabled={stopping}
                 className="w-16 h-16 rounded-full bg-[#00FFFF] text-black flex items-center justify-center"
                 style={{ boxShadow: "0 0 22px rgba(0,255,255,0.9)" }}
                 aria-label="Stop and send"
