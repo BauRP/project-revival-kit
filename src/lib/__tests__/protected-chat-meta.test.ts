@@ -143,3 +143,24 @@ describe("safe chat summary migration and actual primary keys", () => {
     })).rejects.toThrow("authentication failed");
   });
 });
+
+import { repairSummaryPreview } from "../chat-meta-policy";
+it("authenticates a cleaned preview before replacing the protected cache", async () => {
+  const k = await key(52);
+  const original = {...meta(),lastMessageId:"message-1"};
+  const encrypted = await sealChatMeta(k,original);
+  const snapshot = await openChatMeta(k,peer,encrypted);
+  const repaired = repairSummaryPreview(snapshot,snapshot,"")!;
+  const replacement = await sealChatMeta(k,repaired);
+  let disk:unknown = encrypted;
+  await commitSealedChatMeta(repaired,replacement,{
+    write:async value=>{disk=value;},
+    read:async()=>disk,
+    decrypt:value=>openChatMeta(k,peer,value),
+  });
+  const verified=await openChatMeta(k,peer,disk);
+  expect(verified.lastMessage).toBe("");
+  expect(verified.lastMessageId).toBe("message-1");
+  expect(verified.friendName).toBe(original.friendName);
+  expect(verified.unread).toBe(original.unread);
+});

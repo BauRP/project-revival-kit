@@ -257,7 +257,12 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
   const { t } = useLanguage();
 
   useEffect(() => {
+    let active = true;
+    let loading = false;
     const loadChats = async () => {
+      if (!active || loading) return;
+      loading = true;
+      try {
       const metas = await getAllChatMetas();
       const starred = (await dbGet<string[]>("settings", "starred-chats")) || [];
       const chatList: Chat[] = await Promise.all(
@@ -285,11 +290,18 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
           };
         }),
       );
-      setChats(chatList);
+      if (active) setChats(chatList);
+      } catch {
+        // Never continue displaying private cached previews when their
+        // authoritative storage cannot be checked.
+        if (active) setChats(previous => previous.map(chat => ({ ...chat, lastMessage: "" })));
+      } finally {
+        loading = false;
+      }
     };
-    loadChats();
+    void loadChats();
     const interval = setInterval(loadChats, 3000);
-    return () => clearInterval(interval);
+    return () => { active = false; clearInterval(interval); };
   }, [t]);
 
   const toggleStar = async (e: React.MouseEvent, id: string) => {

@@ -65,3 +65,34 @@ describe("outgoing chat summary preservation", () => {
     expect(next.lastMessageId).toBe("outgoing");
   });
 });
+
+import { summarySourceState, safeSummaryText, repairSummaryPreview, isSummaryMessageId } from "../chat-meta-policy";
+import type { StoredMessage } from "../dexie-db";
+describe("chat previews respect durable message privacy", () => {
+  const row: StoredMessage = { id:"m3", from:"self", to:friendId, timestamp:300, status:"delivered",text:"private" };
+  it("requires a live source and hides deletion markers, expiry and unrelated conversations", () => {
+    expect(summarySourceState(friendId,row.id,row,undefined,undefined,400)).toBe("visible");
+    expect(summarySourceState(friendId,row.id,undefined,undefined,undefined,400)).toBe("unavailable");
+    expect(summarySourceState(friendId,row.id,row,{},undefined,400)).toBe("unavailable");
+    expect(summarySourceState(friendId,row.id,{...row,deleteAt:400},undefined,undefined,400)).toBe("unavailable");
+    expect(summarySourceState(friendId,row.id,{...row,from:"other",to:"third"},undefined,undefined,400)).toBe("unavailable");
+    expect(summarySourceState(friendId,row.id,{...row,text:""},undefined,undefined,400)).toBe("unavailable");
+    expect(isSummaryMessageId(undefined)).toBe(false);
+    expect(isSummaryMessageId("bad\nID")).toBe(false);
+  });
+  it("keeps one-time attachment names and captions out of ordinary previews", () => {
+    const media = { ...row, text:"secret caption", media:{fileId:"private"}, oneTimeView:true };
+    expect(safeSummaryText("secret caption",summarySourceState(friendId,row.id,media,undefined,undefined,400))).toBe("Одноразовое вложение");
+    expect(summarySourceState(friendId,row.id,{...media,oneTimeView:false},undefined,{},400)).toBe("private");
+    expect(safeSummaryText("secret","unavailable")).toBe("");
+  });
+  it("clears only the exact stale cached preview, retaining unread and concurrent profile changes", () => {
+    const snapshot = initial();
+    const live = {...snapshot,friendName:"updated",unread:5};
+    expect(repairSummaryPreview(live,snapshot,"")).toEqual({...live,lastMessage:""});
+    expect(repairSummaryPreview({...live,lastMessageId:"m4"},snapshot,"")).toBeUndefined();
+    expect(repairSummaryPreview({...live,lastMessageTime:301},snapshot,"")).toBeUndefined();
+    expect(repairSummaryPreview({...live,lastMessage:"new"},snapshot,"")).toBeUndefined();
+    expect(repairSummaryPreview(undefined,snapshot,"")).toBeUndefined();
+  });
+});

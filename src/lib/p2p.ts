@@ -6,7 +6,7 @@
 
 import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./storage";
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
-import { mergeIncomingChatSummary, mergeOutgoingChatSummary, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
+import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
@@ -434,22 +434,63 @@ export async function mutateChatMeta(
   return updated;
 }
 
+async function readSummarySource(peer: string, id: unknown): Promise<ReturnType<typeof summarySourceState>> {
+  if (!isSummaryMessageId(id)) return "unavailable";
+  return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    const row = await dxdb.messages.get(id);
+    const deleted = await dxdb.lifecycle.get(deletedMessageKey(id));
+    const fileId = messageMediaFileId(row);
+    const consumed = fileId ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
+    return summarySourceState(peer, id, row, deleted, consumed);
+  });
+}
+
 export async function recordIncomingChatSummary(input: IncomingChatSummary): Promise<void> {
+  const state = await readSummarySource(input.friendId, input.messageId);
+  if (state === "unavailable") return;
   await mutateChatMeta(input.friendId, (current) =>
-    mergeIncomingChatSummary(current, input));
+    mergeIncomingChatSummary(current, { ...input, text: safeSummaryText(input.text, state) }));
 }
 
 export async function recordOutgoingChatSummary(input: OutgoingChatSummary): Promise<void> {
+  const state = await readSummarySource(input.friendId, input.messageId);
+  if (state === "unavailable") return;
   await mutateChatMeta(input.friendId, (current) =>
-    mergeOutgoingChatSummary(current, input));
+    mergeOutgoingChatSummary(current, { ...input, text: safeSummaryText(input.text, state) }));
+}
+
+/** A summary lives in a separate legacy DB. Revalidate it against the
+ * authoritative message/tombstone before exposing a cached private preview.
+ * CAS repairs the cached text without replacing newer summaries. A failed
+ * storage read hides the preview for this read only, not a destructive write. */
+async function guardStoredChatSummary(meta: ChatMeta): Promise<ChatMeta> {
+  if (!meta.lastMessage) return meta;
+  let safeText: string;
+  try {
+    safeText = safeSummaryText(meta.lastMessage, await readSummarySource(meta.friendId, meta.lastMessageId));
+  } catch {
+    return { ...meta, lastMessage: "" };
+  }
+  if (safeText === meta.lastMessage) return meta;
+  try {
+    await mutateStoredChatMeta(meta.friendId, current => repairSummaryPreview(current, meta, safeText));
+  } catch {
+    console.warn("[p2p] chat preview cleanup deferred");
+  }
+  return { ...meta, lastMessage: safeText };
 }
 
 export async function getChatMeta(friendId: string): Promise<ChatMeta | undefined> {
-  return readStoredChatMeta(friendId);
+  const meta = await readStoredChatMeta(friendId);
+  return meta ? guardStoredChatSummary(meta) : undefined;
 }
 
 export async function getAllChatMetas(): Promise<ChatMeta[]> {
-  return readAllStoredChatMetas();
+  const metas = await readAllStoredChatMetas();
+  const result: ChatMeta[] = [];
+  for (let offset = 0; offset < metas.length; offset += 8)
+    result.push(...await Promise.all(metas.slice(offset, offset + 8).map(guardStoredChatSummary)));
+  return result;
 }
 
 // ─── Listener API ────────────────────────────────────────────

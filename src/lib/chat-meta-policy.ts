@@ -1,5 +1,9 @@
 /** Deterministic merge for peer chat summaries, safe for CAS retries. */
 import type { ChatMeta } from "./p2p";
+import type { StoredMessage } from "./dexie-db";
+import { isMessageWithinRetention } from "./message-retention";
+import { hasProtectedMessageBody } from "./protected-message-body";
+import { isPrivateOneTimeAttachment } from "./one-time-policy";
 
 export interface IncomingChatSummary {
   friendId: string;
@@ -60,4 +64,40 @@ export function mergeOutgoingChatSummary(
     unread: previous?.unread ?? 0,
     started: true,
   };
+}
+
+/** A chat preview is only a cache, never authority to show erased content.
+ * A valid source must still exist in this conversation. Unbound legacy
+ * previews are not displayed; this does not erase the actual chat history. */
+export function isSummaryMessageId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 128 &&
+    !/[\u0000-\u001f\u007f]/.test(value);
+}
+export function summarySourceState(
+  peer: string, id: string, row: StoredMessage | undefined,
+  deleted: unknown, consumed: unknown, now = Date.now(),
+): "visible" | "private" | "unavailable" {
+  if (!isSummaryMessageId(id) || !row || row.id !== id || deleted !== undefined ||
+      row.from === row.to || (row.from !== peer && row.to !== peer) ||
+      !isMessageWithinRetention(row, now)) return "unavailable";
+  // Global/local redaction leaves only a routing/status shell.
+  if (!hasProtectedMessageBody(row) && row.text === "" && !row.media)
+    return "unavailable";
+  if (consumed !== undefined || isPrivateOneTimeAttachment(row)) return "private";
+  return "visible";
+}
+export function safeSummaryText(text: string, state: ReturnType<typeof summarySourceState>): string {
+  return state === "visible" ? text : state === "private" ? "Одноразовое вложение" : "";
+}
+export function repairSummaryPreview(
+  current: ChatMeta | undefined, snapshot: ChatMeta, safeText: string,
+): ChatMeta | undefined {
+  if (!current || current.friendId !== snapshot.friendId ||
+      current.lastMessageId !== snapshot.lastMessageId ||
+      current.lastMessageTime !== snapshot.lastMessageTime ||
+      current.lastMessage !== snapshot.lastMessage ||
+      current.lastMessage === safeText) return undefined;
+  // Keep the ordering timestamp and event ID, unread count and concurrent
+  // profile fields. Never overwrite a newer message with a stale cleanup.
+  return { ...current, lastMessage: safeText };
 }

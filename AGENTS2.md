@@ -206,3 +206,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Native inbound replay: NativeInboundReplay owns one generation/single-flight, stops late page/ACK callbacks, and account wipe must wait for the active replay before DB deletion (timeout aborts wipe). Keep real integration tests for commit-before-ACK, paging past failures and stop/wipe; no claim of full native user outbox.
 
 - TransportStartup + stopTransport serialize native startup/stop, cancel late startup and wait for tracked maintenance/dispatch before account wipe. No restart in the same WebView after destructive wipe begins; restart required after failed wipe. This does not replace full independent app-task shutdown or native autonomous user dispatch.
+
+- Chat summaries are a cache: getChatMeta/getAllChatMetas and new summary writers validate source row, route, tombstone, retention and consumed/one-time state. Clear stale cached text by exact snapshot CAS; missing source ID may not disclose legacy preview. Never remove message history as a side effect of preview cleanup.
