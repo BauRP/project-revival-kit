@@ -13,11 +13,15 @@ export function unavailableTorStatus(reason: string): TorStatus {
 }
 
 export function verifyLocalTorStatus(status: TorStatus, expectedOnion: string | null): TorStatus {
-  if (!status || typeof status.running !== "boolean" ||
+  if (!status || typeof status !== "object" || Array.isArray(status) || typeof status.running !== "boolean" ||
       typeof status.bootstrapped !== "boolean" ||
       !Number.isSafeInteger(status.bootstrapPercent) ||
       status.bootstrapPercent < 0 || status.bootstrapPercent > 100 ||
-      (status.onion !== null && typeof status.onion !== "string")) {
+      (status.onion !== null && typeof status.onion !== "string") ||
+      !Number.isSafeInteger(status.socksPort) || status.socksPort < 0 || status.socksPort > 65535 ||
+      !Number.isSafeInteger(status.servicePort) || status.servicePort < 0 || status.servicePort > 65535 ||
+      (status.inboundListening !== undefined && typeof status.inboundListening !== "boolean") ||
+      (status.lastError !== undefined && status.lastError !== null && typeof status.lastError !== "string")) {
     return unavailableTorStatus("Invalid native Tor status");
   }
   if (status.onion !== null &&
@@ -45,5 +49,5 @@ export function isTorServiceReady(status: TorStatus): boolean {
     status.socksPort > 0 && status.socksPort <= 65535 &&
     Number.isSafeInteger(status.servicePort) &&
     status.servicePort > 0 && status.servicePort <= 65535 &&
-    !status.lastError;
+    (status.lastError === undefined || status.lastError === null || status.lastError === "");
 }

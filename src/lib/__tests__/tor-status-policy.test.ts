@@ -68,3 +68,13 @@ describe("live native listener and identity status", () => {
     expect(isCurrentTorStatusRead(4, 5)).toBe(false);
   });
 });
+
+it("rejects malformed native bridge fields before publishing status to UI", () => {
+  for (const patch of [{socksPort:-1},{servicePort:"8443"},{inboundListening:1},{lastError:false},{lastError:{}}]) {
+    const malformed = {...ready,...patch} as unknown as TorStatus;
+    expect(verifyLocalTorStatus(malformed,ready.onion)).toEqual(unavailableTorStatus("Invalid native Tor status"));
+    expect(isTorServiceReady(malformed)).toBe(false);
+  }
+  const stopped = {...ready,running:false,bootstrapped:false,bootstrapPercent:0,onion:null,socksPort:0,servicePort:0,inboundListening:false};
+  expect(verifyLocalTorStatus(stopped,ready.onion)).toEqual(stopped);
+});

@@ -50,6 +50,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
+import { NativeInboundReplay } from "./native-inbound-replay";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
@@ -296,56 +297,17 @@ export async function onionInit(): Promise<string> {
   }
 }
 
-let nativeReplay: Promise<void> | null = null;
-let nativeReplayOffset = 0;
+const nativeReplay = new NativeInboundReplay({
+  pending: offset => TorTransport.pendingInbound({ offset }),
+  commit: frame => acceptRawFrame(frame),
+  acknowledge: id => TorTransport.acknowledgeInbound({ id }),
+  reportFailure: () => console.warn("[onion] retaining uncommitted native frame"),
+});
 
-/**
- * Native frames may have arrived while the WebView was stopped. The service
- * already durably committed their sealed bytes before its transport ACK.
- * Deleting a native entry is only safe AFTER acceptRawFrame has completed.
- */
+/** Native removal follows durable Dexie commit; late native notifications
+ * cannot restart a replay after polling has been stopped. */
 export function replayNativeInbound(): Promise<void> {
-  if (!isTorNativeAvailable()) return Promise.resolve();
-  if (nativeReplay) return nativeReplay;
-  const work = (async () => {
-    // Bounded per invocation, giving rendering and other work opportunities.
-    // pollTick and the native event listener will continue replay as needed.
-    for (let batch = 0; batch < 32; batch++) {
-      const { entries } = await TorTransport.pendingInbound({ offset: nativeReplayOffset });
-      if (entries.length === 0) {
-        nativeReplayOffset = 0;
-        break;
-      }
-      let progressed = 0;
-      let failed = 0;
-      for (const entry of entries) {
-        try {
-          await acceptRawFrame(entry.frame);
-          await TorTransport.acknowledgeInbound({ id: entry.id });
-          progressed++;
-        } catch (error) {
-          // One temporarily unprocessable frame must not prevent the other
-          // entries in the batch from committing to Dexie.
-          failed++;
-          console.warn("[onion] retaining uncommitted native frame", error);
-        }
-      }
-      // Entries successfully acknowledged disappear and shift the queue
-      // towards the front. Only failed entries remain before the cursor.
-      // A persistent poison frame cannot block messages behind it.
-      nativeReplayOffset += failed;
-      if (entries.length < 8 || nativeReplayOffset >= 4096) {
-        nativeReplayOffset = 0;
-        break;
-      }
-      // No progress: avoid hammering the failing records. The next poll
-      // resumes after them, so other senders' messages still get through.
-      if (progressed === 0) break;
-    }
-  })();
-  nativeReplay = work;
-  void work.finally(() => { if (nativeReplay === work) nativeReplay = null; }).catch(() => undefined);
-  return work;
+  return isTorNativeAvailable() ? nativeReplay.run() : Promise.resolve();
 }
 
 async function bindNativeListeners(): Promise<void> {
@@ -1872,12 +1834,14 @@ function pollTick(): void {
 
 export function startPolling(): void {
   if (pollTimer) return;
+  nativeReplay.start();
   pollLanes.start();
   pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
   pollTick();
 }
 
 export function stopPolling(): void {
+  nativeReplay.stop();
   pollLanes.stop();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
@@ -1889,6 +1853,9 @@ export function stopPolling(): void {
 export async function onionStopForAccountDeletion(): Promise<void> {
   stopPolling();
   if (isTorNativeAvailable()) await TorTransport.stop();
+  // Do not close/delete IndexedDB while an already-started native replay
+  // commit is still writing it. A timeout aborts the destructive sequence.
+  await nativeReplay.waitForIdle();
   notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
 }
 

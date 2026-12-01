@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+import { NativeInboundReplay, type NativeInboundEntry } from "../native-inbound-replay";
+import { runAccountWipe } from "../account-wipe";
+const entry = (i:number): NativeInboundEntry => ({id:i.toString(16).padStart(64,"0"),frame:"sealed-"+i});
+function deferred() {
+  let resolve!:()=>void;
+  const promise = new Promise<void>(done=>{resolve=done;});
+  return {promise,resolve};
+}
+function fixture(rows:NativeInboundEntry[]) {
+  const queue=[...rows], offsets:number[]=[], log:string[]=[];
+  const io={
+    pending:vi.fn(async(offset:number)=>{offsets.push(offset);return {entries:queue.slice(offset,offset+8)};}),
+    commit:vi.fn(async(frame:string)=>{log.push("commit:"+frame);}),
+    acknowledge:vi.fn(async(id:string)=>{log.push("ack:"+id);const at=queue.findIndex(x=>x.id===id);if(at>=0)queue.splice(at,1);}),
+    reportFailure:vi.fn(),
+  };
+  const replay=new NativeInboundReplay(io);
+  replay.start();
+  return {replay,io,queue,offsets,log};
+}
+describe("native sealed inbox replay integration",()=>{
+  it("coalesces concurrent wakes and only removes entries after commit",async()=>{
+    const {replay,queue,log}=fixture([entry(1),entry(2)]);
+    const first=replay.run();
+    expect(replay.run()).toBe(first);
+    await first;
+    expect(queue).toEqual([]);
+    expect(log).toEqual(["commit:sealed-1","ack:"+entry(1).id,"commit:sealed-2","ack:"+entry(2).id]);
+  });
+  it("retains failures and advances beyond an entire failing page",async()=>{
+    const {replay,io,queue,offsets}=fixture(Array.from({length:10},(_,i)=>entry(i+1)));
+    io.commit.mockImplementation(async frame=>{if(Number(frame.slice(7))<=8)throw Error("storage unavailable");});
+    await replay.run();
+    expect(queue).toHaveLength(10);
+    await replay.run();
+    expect(offsets).toEqual([0,8]);
+    expect(queue.map(x=>x.frame)).toEqual(Array.from({length:8},(_,i)=>"sealed-"+(i+1)));
+  });
+  it("keeps committed entries if native removal fails and retries idempotently",async()=>{
+    const {replay,io,queue}=fixture([entry(1)]);
+    io.acknowledge.mockRejectedValueOnce(Error("disk busy"));
+    await replay.run();
+    expect(queue).toHaveLength(1);
+    await replay.run();
+    expect(queue).toHaveLength(0);
+    expect(io.commit).toHaveBeenCalledTimes(2);
+  });
+  it("does not process a page returned after stop or a superseding generation",async()=>{
+    const {replay,io}=fixture([entry(1)]);
+    const gate=deferred();
+    io.pending.mockImplementationOnce(async()=>{await gate.promise;return {entries:[entry(1)]};});
+    const old=replay.run();
+    await Promise.resolve();
+    replay.stop();
+    await replay.run();
+    replay.start();
+    gate.resolve();
+    await old;
+    expect(io.commit).not.toHaveBeenCalled();
+    await replay.run();
+    expect(io.commit).toHaveBeenCalledOnce();
+  });
+  it("drains an active commit before destructive account steps, without starting another",async()=>{
+    const {replay,io,queue}=fixture([entry(1),entry(2)]);
+    const entered=deferred(), finish=deferred();
+    io.commit.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;});
+    const work=replay.run();
+    await entered.promise;
+    const log:string[]=[];
+    const wipe=runAccountWipe({
+      stopTransport:async()=>{replay.stop();await replay.waitForIdle();},
+      deleteDatabases:async()=>{log.push("database");},
+      clearNativeInbound:async()=>{log.push("native");},
+      eraseIdentityKeys:async()=>{log.push("keys");},
+    });
+    await Promise.resolve();
+    expect(log).toEqual([]);
+    finish.resolve();
+    await work;
+    await wipe;
+    expect(io.acknowledge).not.toHaveBeenCalled();
+    expect(io.commit).toHaveBeenCalledOnce();
+    expect(queue).toHaveLength(2);
+    expect(log).toEqual(["database","native","keys"]);
+  });
+  it("aborts a destructive sequence on a stuck native read",async()=>{
+    vi.useFakeTimers();
+    try {
+      const {replay,io}=fixture([entry(1)]);
+      const gate=deferred();
+      io.pending.mockImplementationOnce(async()=>{await gate.promise;return {entries:[entry(1)]};});
+      const work=replay.run();
+      await Promise.resolve();
+      replay.stop();
+      const deletes=vi.fn(async()=>{});
+      const wipe=runAccountWipe({stopTransport:()=>replay.waitForIdle(50),deleteDatabases:deletes,clearNativeInbound:deletes,eraseIdentityKeys:deletes});
+      const failure=expect(wipe).rejects.toThrow(/account deletion paused/);
+      await vi.advanceTimersByTimeAsync(50);
+      await failure;
+      expect(deletes).not.toHaveBeenCalled();
+      gate.resolve();
+      await work;
+      expect(io.commit).not.toHaveBeenCalled();
+    } finally {vi.useRealTimers();}
+  });
+});

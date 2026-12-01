@@ -202,3 +202,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Одноразовые вложения не должны создавать обычный preview URL при отправке, автоматически скачиваться для UI, появляться в Media Hub или передаваться наружу/пересылаться через обычные действия. Проверять durable message/tombstone перед share/forward. Голосовые применяют тот же oneTime/silent режим, неподдерживаемый документ не отправлять как одноразовый.
 
 - Маскировочный трафик: выбирать ограниченное число уже reachable canonical peers (без расшифровки всей книги контактов), проверять активное членство/блок/opt-in/owner до отправки; один cover frame за вызов, без новых probe. Автозагрузка медиа учитывает системный saveData и fail-closed при недоступных настройках. Не считать cover гарантией анонимности.
+
+- Native inbound replay: NativeInboundReplay owns one generation/single-flight, stops late page/ACK callbacks, and account wipe must wait for the active replay before DB deletion (timeout aborts wipe). Keep real integration tests for commit-before-ACK, paging past failures and stop/wipe; no claim of full native user outbox.
