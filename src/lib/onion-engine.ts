@@ -45,7 +45,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
-import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -345,12 +345,26 @@ async function bindNativeListeners(): Promise<void> {
  * NOT provide Vuvuzela/Alpenhorn anonymity, constant-rate mixing, or
  * protection against a global network observer. No backend is required.
  */
+const coverAttemptBudget = new CoverAttemptBudget();
+function coverTransportIdle(): boolean {
+  return !stopping && !accountDeletionPending && coverMayUseTransport(
+    outboxFlights.size, dispatchInFlight.size, blobRequests.size, false);
+}
+async function coverQueueIdle(): Promise<boolean> {
+  if (!coverTransportIdle()) return false;
+  try {
+    // Read only a single indexed primary key, not queued ciphertext or chat history.
+    const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(Date.now()).limit(1).primaryKeys();
+    return coverTransportIdle() && due.length === 0;
+  } catch { return false; }
+}
 export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
-  if (!active() || !isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled())
+  if (!active() || !isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled() ||
+      !coverAttemptBudget.available(performance.now()) || !await coverQueueIdle())
     return false;
   const owner = selfOnion;
   const permitted = () => active() && !!owner && selfOnion === owner &&
-    isTorPaddingEnabled() && isTorServiceReady(torStatus);
+    isTorPaddingEnabled() && isTorServiceReady(torStatus) && coverTransportIdle();
   const candidates = coverPeerCandidates(
     [...reachability.keys()].filter(onionIsConnectedTo), owner,
     crypto.getRandomValues(new Uint32Array(1))[0]);
@@ -375,6 +389,10 @@ export async function onionSendCoverFrame(active: () => boolean = () => true): P
     // and never send more than one dummy frame per invocation.
     if (!permitted()) return false;
     if (!await allowed(peer)) continue;
+    if (!await coverQueueIdle() || !permitted() || !onionIsConnectedTo(peer)) return false;
+    // Reserve immediately before socket admission; even overlapping direct
+    // callers cannot exceed this process-local attempt budget.
+    if (!coverAttemptBudget.reserve(performance.now())) return false;
     return ship(peer, frame, id, "cover");
   }
   return false;

@@ -87,3 +87,32 @@ describe("bounded reachable cover candidates", () => {
     expect(()=>coverPeerCandidates(peers,self,0,17)).toThrow();
   });
 });
+
+import { CoverAttemptBudget, coverMayUseTransport } from "../traffic-padding-policy";
+describe("optional Tor traffic budget", () => {
+  it("honors system saver regardless of connection and app opt-in", () => {
+    for (const connection of ["wifi","cellular","unknown"] as const) {
+      expect(allowsExtraTraffic(true,false,connection,true)).toBe(false);
+      expect(allowsExtraTraffic(true,true,connection,true)).toBe(false);
+    }
+  });
+  it("limits socket attempts even after failed sends or repeated manual triggers", () => {
+    const budget = new CoverAttemptBudget(60_000,30);
+    for(let i=0;i<30;i++) {
+      expect(budget.reserve(i*60_000)).toBe(true);
+      expect(budget.reserve(i*60_000)).toBe(false);
+    }
+    expect(budget.reserve(30*60_000)).toBe(false);
+    expect(budget.reserve(3_600_000)).toBe(true);
+    expect(budget.reserve(3_600_001)).toBe(false);
+    expect(budget.reserve(10)).toBe(false);
+    expect(budget.reserve(NaN)).toBe(false);
+  });
+  it("gives due messages, active dispatch and downloads priority over cover packets", () => {
+    expect(coverMayUseTransport(0,0,0,false)).toBe(true);
+    expect(coverMayUseTransport(1,0,0,false)).toBe(false);
+    expect(coverMayUseTransport(0,1,0,false)).toBe(false);
+    expect(coverMayUseTransport(0,0,1,false)).toBe(false);
+    expect(coverMayUseTransport(0,0,0,true)).toBe(false);
+  });
+});

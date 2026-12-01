@@ -53,12 +53,18 @@ export function allowsAutomaticMediaDownload(preference: unknown, connection: Co
   if (systemSaver) return false;
   return preference !== "true" || connection === "wifi";
 }
+/** Read the system hint independently of the app preference and connection type. */
+export function isSystemDataSaverEnabled(): boolean {
+  try {
+    const connection = (navigator as any).connection ||
+      (navigator as any).mozConnection || (navigator as any).webkitConnection;
+    return connection?.saveData === true;
+  } catch { return false; }
+}
 export function shouldAutoDownload(_kind: "image" | "video" | "file" | "audio"): boolean {
   try {
     if (!isStorageAvailable("localStorage")) return false;
-    const connection = (navigator as any).connection ||
-      (navigator as any).mozConnection || (navigator as any).webkitConnection;
     return allowsAutomaticMediaDownload(localStorage.getItem(STORAGE_KEY),
-      getConnectionKind(), connection?.saveData === true);
+      getConnectionKind(), isSystemDataSaverEnabled());
   } catch { return false; }
 }

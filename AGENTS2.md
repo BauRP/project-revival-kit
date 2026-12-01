@@ -212,3 +212,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Reaction handoff: canonical current local intent and sealed outbox frame transfer ownership in one Dexie transaction; mark outboundPending=false before socket/ACK. Do not re-enqueue completed intent when frame is absent. Chat UI uses scoped subscriptions and disables concurrent local picks; no remote protocol change.
 
 - Media preview lifecycle: sender and receiver ordinary object URLs must be registered/revocable via media-store; revoke also invalidates unresolved ordinary preview flight. Single-use viewer loads validated bytes without ordinary URL, verifies parent before fetch, consumes durably before creating isolated URL. Known formats checked by bounded headers, never claim malware-free.
+
+- Optional Tor dummy frames share a process-local socket attempt budget (60s minimum interval, 30 per rolling hour, includes failures) at onionSendCoverFrame admission. Yield to due durable outbox and tracked dispatch/downloads; storage errors deny cover only. System saveData disables optional padding/cover. No limit applied to real messages; no anonymity guarantee.

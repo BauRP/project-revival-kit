@@ -517,7 +517,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
             <SettingsSwitchRow
               icon={<Wifi size={18} />}
               title="Экспериментальные пакеты через Tor"
-              description="Дополнительные пакеты к разрешённым подключённым контактам и выравнивание размера небольших зашифрованных кадров. При экономии трафика — только Wi-Fi. Не гарантирует анонимности."
+              description={language === "ru" ? "Дополнительные пакеты только к разрешённым подключённым контактам. До 30 попыток в час работы приложения, приоритет у обычных сообщений и загрузок. Системная экономия данных отключает дополнительный трафик. Не гарантирует анонимности." : language === "kk" ? "Қосымша пакеттер тек рұқсат етілген қосылған контактілерге жіберіледі. Сағатына 30 әрекетке дейін. Хабарламалар мен жүктеулер басым. Жүйелік трафик үнемдеу қосымша трафикті өшіреді. Анонимдікке кепілдік бермейді." : "Extra packets only to authorized connected contacts. Up to 30 attempts per app-session hour; messages and downloads have priority. System data saver disables extra traffic. No anonymity guarantee."}
               checked={coverTraffic && isNative()}
               onToggle={handleToggleCoverTraffic}
             />

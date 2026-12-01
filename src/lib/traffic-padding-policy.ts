@@ -1,4 +1,4 @@
-import { getConnectionKind } from "./data-saver";
+import { getConnectionKind, isSystemDataSaverEnabled } from "./data-saver";
 import { isValidOnion } from "./onion-id";
 import { isStorageAvailable } from "./safe-storage";
 
@@ -17,8 +17,9 @@ export function padTorPlaintext(bytes: Uint8Array, enabled: boolean): Uint8Array
 
 export function allowsExtraTraffic(
   optedIn: boolean, saver: boolean, connection: "wifi" | "cellular" | "unknown",
+  systemSaver = false,
 ): boolean {
-  return optedIn && (!saver || connection === "wifi");
+  return optedIn && !systemSaver && (!saver || connection === "wifi");
 }
 
 export function isTorPaddingEnabled(): boolean {
@@ -30,7 +31,7 @@ export function isTorPaddingEnabled(): boolean {
     return allowsExtraTraffic(
       localStorage.getItem("trivo-cover-traffic") === "true",
       saver === "true",
-      getConnectionKind(),
+      getConnectionKind(), isSystemDataSaverEnabled(),
     );
   } catch {
     return false;
@@ -67,4 +68,42 @@ export function coverPeerCandidates(
   const start = random % peers.length;
   return Array.from({length: Math.min(limit, peers.length)},
     (_, index) => peers[(start + index) % peers.length]);
+}
+
+/** A process-local limit for optional dummy socket attempts, independent of
+ * timer restarts and manual triggers. Failed sockets spend their allowance
+ * too: retries must not consume unlimited traffic. No limit on real frames. */
+export class CoverAttemptBudget {
+  private attempts: number[] = [];
+  private lastClock = -1;
+  constructor(
+    private readonly minimumIntervalMs = 60_000,
+    private readonly hourlyLimit = 30,
+  ) {
+    if (!Number.isSafeInteger(minimumIntervalMs) || minimumIntervalMs < 1 ||
+        minimumIntervalMs > 3_600_000 || !Number.isSafeInteger(hourlyLimit) ||
+        hourlyLimit < 1 || hourlyLimit > 60)
+      throw new Error("Invalid cover attempt budget");
+  }
+  available(now: number): boolean {
+    if (!Number.isFinite(now) || now < 0 || now < this.lastClock) return false;
+    this.lastClock = now;
+    this.attempts = this.attempts.filter(at => now - at < 3_600_000);
+    const last = this.attempts[this.attempts.length - 1];
+    return this.attempts.length < this.hourlyLimit &&
+      (last === undefined || now - last >= this.minimumIntervalMs);
+  }
+  reserve(now: number): boolean {
+    if (!this.available(now)) return false;
+    this.attempts.push(now);
+    return true;
+  }
+}
+
+/** Optional cover traffic yields to real traffic without inspecting message
+ * contents. Unknown storage state is handled as busy by the caller. */
+export function coverMayUseTransport(
+  outgoing: number, dispatching: number, downloading: number, hasDue: boolean,
+): boolean {
+  return outgoing === 0 && dispatching === 0 && downloading === 0 && hasDue === false;
 }
