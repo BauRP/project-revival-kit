@@ -31,7 +31,6 @@ import {
 } from "./onion-id";
 import {
   dxdb,
-  getAllContacts,
   getBlobTransferSize,
   getBlobTransferSource,
   hasBlob,
@@ -46,7 +45,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
-import { isTorPaddingEnabled, coverPayloadBytes, updatesPeerPresence } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -377,28 +376,36 @@ async function bindNativeListeners(): Promise<void> {
 export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
   if (!active() || !isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled())
     return false;
-  const peers = (await getAllContacts()).map((c) => c.onion)
-    .filter((peer) => isValidOnion(peer) && onionIsConnectedTo(peer));
-  if (!peers.length) return false;
-  const chooser = crypto.getRandomValues(new Uint32Array(1))[0] % peers.length;
-  const peer = peers[chooser];
-  const allowed = async () => {
+  const owner = selfOnion;
+  const permitted = () => active() && !!owner && selfOnion === owner &&
+    isTorPaddingEnabled() && isTorServiceReady(torStatus);
+  const candidates = coverPeerCandidates(
+    [...reachability.keys()].filter(onionIsConnectedTo), owner,
+    crypto.getRandomValues(new Uint32Array(1))[0]);
+  const allowed = async (peer: string) => {
     try {
-      return active() && await hasActiveProfileContact(peer) &&
-        chatAllowsOutbound(await getChatPreferences(peer)) && active() &&
-        isTorPaddingEnabled() && isTorServiceReady(torStatus) && onionIsConnectedTo(peer);
+      return permitted() && onionIsConnectedTo(peer) &&
+        await hasActiveProfileContact(peer) &&
+        chatAllowsOutbound(await getChatPreferences(peer)) &&
+        permitted() && onionIsConnectedTo(peer);
     } catch {
       return false;
     }
   };
-  if (!await allowed()) return false;
-  const size = coverPayloadBytes(crypto.getRandomValues(new Uint32Array(1))[0]);
-  const bytes = crypto.getRandomValues(new Uint8Array(size));
-  const id = `cover-${crypto.randomUUID()}`;
-  const frame = await seal(peer, { kind: "cover", id, body: { padding: bytesToBase64(bytes) } });
-  // Revocation, blocking or opt-out may have happened during encryption.
-  if (!await allowed() || !active()) return false;
-  return ship(peer, frame, id, "cover");
+  for (const peer of candidates) {
+    if (!permitted()) return false;
+    if (!await allowed(peer)) continue;
+    const size = coverPayloadBytes(crypto.getRandomValues(new Uint32Array(1))[0]);
+    const bytes = crypto.getRandomValues(new Uint8Array(size));
+    const id = `cover-${crypto.randomUUID()}`;
+    const frame = await seal(peer, { kind: "cover", id, body: { padding: bytesToBase64(bytes) } });
+    // Recheck after encryption. Never dial new/unknown/blocked contacts,
+    // and never send more than one dummy frame per invocation.
+    if (!permitted()) return false;
+    if (!await allowed(peer)) continue;
+    return ship(peer, frame, id, "cover");
+  }
+  return false;
 }
 
 

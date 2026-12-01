@@ -83,3 +83,10 @@ describe("one-time attachment isolation outside protected viewer", () => {
     expect(canExposeOrdinaryAttachment({deleteAt:101},100)).toBe(true);
   });
 });
+
+it("does not authorize malformed non-object persisted message rows", () => {
+  for (const row of [undefined, null, [], "message", 42]) {
+    expect(isPrivateOneTimeAttachment(row)).toBe(true);
+    expect(canExposeOrdinaryAttachment(row,100)).toBe(false);
+  }
+});

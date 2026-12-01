@@ -43,7 +43,7 @@ import { uploadMedia, formatFileSize, type MediaAttachment } from "@/lib/media";
 import { ensureMediaUrl, consumeOneTimeMediaForViewing, TRIVO_MAX_UPLOAD_BYTES } from "@/lib/media-store";
 import { acquireOneTimeView, oneTimeViewKind, type OneTimeViewSession } from "@/lib/one-time-view-session";
 import { isPrivateOneTimeAttachment, canExposeOrdinaryAttachment, consumedMediaKey } from "@/lib/one-time-policy";
-import { deletedMessageKey } from "@/lib/message-deletion-policy";
+import { deletedMessageKey, messageMediaFileId } from "@/lib/message-deletion-policy";
 import { subscribeToPresence, getPresenceStatus } from "@/lib/presence";
 import { onionOnConnectionChange, onionIsConnectedTo, ensureLocalIdentity } from "@/lib/onion-engine";
 import { dxdb, getContactLastSeen, setContactLastSeen } from "@/lib/dexie-db";
@@ -531,6 +531,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           const rawText = m.text || "";
           const legacySilent = rawText.startsWith("🔕 ");
           const cleanText = legacySilent ? rawText.slice(2).trimStart() : rawText;
+          const media = m.media as MediaAttachment | undefined;
           return {
             id: m.id,
             text: cleanText,
@@ -540,7 +541,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
               minute: "2-digit",
             }),
             status: (m.status as any) || "sent",
-            media: isPrivateOneTimeAttachment(m) && m.media ? { ...m.media, url: "" } : m.media,
+            media: isPrivateOneTimeAttachment(m) && media ? { ...media, url: "" } : media,
             caption: (m as any).caption,
             deleteAt: (m as any).deleteAt,
             silent: (m as any).silent || legacySilent || undefined,
@@ -1363,10 +1364,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
       for (const id of ids) {
         const row = await dxdb.messages.get(id);
+        const fileId = messageMediaFileId(row);
         if (!row || !canExposeOrdinaryAttachment(row) ||
             !((row.from === userId && row.to === chatId) || (row.from === chatId && row.to === userId)) ||
             await dxdb.lifecycle.get(deletedMessageKey(id)) !== undefined ||
-            (row.media?.fileId && await dxdb.lifecycle.get(consumedMediaKey(row.media.fileId)) !== undefined))
+            (fileId !== null && await dxdb.lifecycle.get(consumedMediaKey(fileId)) !== undefined))
           throw new Error("Private or unavailable message cannot be shared");
       }
     });

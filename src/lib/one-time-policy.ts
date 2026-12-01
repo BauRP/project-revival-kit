@@ -68,13 +68,16 @@ export function sanitizeRestoredOneTimeMessage<T extends object>(
 
 /** Single-use media is never eligible for ordinary previews, external
  * sharing or the chat media index. A consumed flag alone also denies access. */
-export function isPrivateOneTimeAttachment(message: { oneTimeView?: unknown; oneTimeConsumed?: unknown }): boolean {
-  return (message.oneTimeView !== undefined && message.oneTimeView !== false) ||
-    (message.oneTimeConsumed !== undefined && message.oneTimeConsumed !== false);
+export function isPrivateOneTimeAttachment(message: unknown): boolean {
+  // Invalid runtime rows cannot authorize ordinary access.
+  if (!message || typeof message !== "object" || Array.isArray(message)) return true;
+  const row = message as Record<string, unknown>;
+  return (row.oneTimeView !== undefined && row.oneTimeView !== false) ||
+    (row.oneTimeConsumed !== undefined && row.oneTimeConsumed !== false);
 }
-export function canExposeOrdinaryAttachment(message: {
-  oneTimeView?: unknown; oneTimeConsumed?: unknown; deleteAt?: unknown; blocked?: unknown;
-}, now = Date.now()): boolean {
-  return !isPrivateOneTimeAttachment(message) && message.blocked !== true &&
-    isMessageWithinRetention(message, now);
+export function canExposeOrdinaryAttachment(message: unknown, now = Date.now()): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return false;
+  const row = message as Record<string, unknown>;
+  return !isPrivateOneTimeAttachment(row) && row.blocked !== true &&
+    isMessageWithinRetention(row, now);
 }

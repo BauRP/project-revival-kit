@@ -1,6 +1,8 @@
 // Phase 3 §4 — Data Saver: detects connection type and gates auto-download.
 // Uses the Network Information API on Android Chrome / WebView (API 36 OK).
 
+import { isStorageAvailable } from "./safe-storage";
+
 export type ConnectionKind = "wifi" | "cellular" | "unknown";
 
 const STORAGE_KEY = "trivo-data-saver";
@@ -45,7 +47,18 @@ export function getConnectionKind(): ConnectionKind {
  * Returns true when media of the given kind should auto-download.
  * Cellular + DataSaver ON = block all auto-download → "Tap to download" placeholder.
  */
+export function allowsAutomaticMediaDownload(preference: unknown, connection: ConnectionKind, systemSaver: boolean): boolean {
+  // Unknown storage state must not turn privacy/data-saving protection off.
+  if (preference !== null && preference !== "true" && preference !== "false") return false;
+  if (systemSaver) return false;
+  return preference !== "true" || connection === "wifi";
+}
 export function shouldAutoDownload(_kind: "image" | "video" | "file" | "audio"): boolean {
-  if (!isDataSaverEnabled()) return true;
-  return getConnectionKind() === "wifi";
+  try {
+    if (!isStorageAvailable("localStorage")) return false;
+    const connection = (navigator as any).connection ||
+      (navigator as any).mozConnection || (navigator as any).webkitConnection;
+    return allowsAutomaticMediaDownload(localStorage.getItem(STORAGE_KEY),
+      getConnectionKind(), connection?.saveData === true);
+  } catch { return false; }
 }

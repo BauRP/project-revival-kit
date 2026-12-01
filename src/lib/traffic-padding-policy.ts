@@ -1,4 +1,5 @@
 import { getConnectionKind } from "./data-saver";
+import { isValidOnion } from "./onion-id";
 import { isStorageAvailable } from "./safe-storage";
 
 /** Padding is optional, bounded and inside the authenticated ciphertext.
@@ -48,4 +49,22 @@ export function coverPayloadBytes(random: number): number {
 /** Dummy traffic is deliberately not presence evidence in the application. */
 export function updatesPeerPresence(kind: string): boolean {
   return kind !== "cover";
+}
+
+/** Cover sends may only try a bounded subset of already reachable canonical
+ * peers. Select a random starting position without reading/decrypting the
+ * entire contact database. Membership/block are checked at send time. */
+export function coverPeerCandidates(
+  reachable: Iterable<string>, self: string | null, random: number, limit = 8,
+): string[] {
+  if (!Number.isSafeInteger(random) || random < 0 || random > 0xffffffff ||
+      !Number.isSafeInteger(limit) || limit < 1 || limit > 16)
+    throw new Error("Invalid cover candidate selection");
+  if (!self) return [];
+  const peers = [...new Set(reachable)].filter(peer =>
+    peer !== self && /^[a-z2-7]{56}\.onion$/.test(peer) && isValidOnion(peer));
+  if (!peers.length) return [];
+  const start = random % peers.length;
+  return Array.from({length: Math.min(limit, peers.length)},
+    (_, index) => peers[(start + index) % peers.length]);
 }

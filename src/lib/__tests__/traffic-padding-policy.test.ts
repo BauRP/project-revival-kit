@@ -70,3 +70,20 @@ describe("cover traffic isolation", () => {
       expect(updatesPeerPresence(kind)).toBe(true);
   });
 });
+
+import { coverPeerCandidates } from "../traffic-padding-policy";
+describe("bounded reachable cover candidates", () => {
+  const self = onionFromPublicKey(new Uint8Array(32).fill(99));
+  const peers = Array.from({length:12},(_,i)=>onionFromPublicKey(new Uint8Array(32).fill(i+1)));
+  it("excludes self, aliases, invalid addresses and repeated entries", () => {
+    expect(coverPeerCandidates([self,peers[0],peers[0],"https://"+peers[1],peers[1],"bad"],self,0))
+      .toEqual(peers.slice(0,2));
+    expect(coverPeerCandidates(peers,null,0)).toEqual([]);
+  });
+  it("limits candidates and rotates the starting point without duplicate attempts", () => {
+    expect(coverPeerCandidates(peers,self,10)).toEqual([...peers.slice(10),...peers.slice(0,6)]);
+    expect(coverPeerCandidates(peers,self,0,2)).toEqual(peers.slice(0,2));
+    expect(()=>coverPeerCandidates(peers,self,-1)).toThrow();
+    expect(()=>coverPeerCandidates(peers,self,0,17)).toThrow();
+  });
+});
