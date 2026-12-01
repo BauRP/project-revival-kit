@@ -107,7 +107,8 @@ import MuteModal from "./MuteModal";
 import ContactAssignSheet from "./ContactAssignSheet";
 import { blockUser, unblockUser } from "@/lib/report";
 import { clearMessagesForChat } from "@/lib/p2p";
-import { dbGet, dbPut, dbDelete } from "@/lib/storage";
+import { dbDelete } from "@/lib/storage";
+import { favoriteChoice, readFavoriteChoices, toggleChatFavorite } from "@/lib/chat-favorites";
 import {
   translateIncomingMessage,
   translateOutgoingInverse,
@@ -583,7 +584,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       await syncIncomingTranslations(nextMessages);
       const preferences = await getChatPreferences(chatId);
       setDisappearingDuration(preferences.disappearingDuration || "off");
-      setChatFavorite(!!preferences.favorite);
+      setChatFavorite(favoriteChoice(await readFavoriteChoices(), chatId, preferences.favorite));
       setChatBlocked(!!preferences.blocked);
       setChatArchived(!!preferences.archived);
       setChatMuted(!!preferences.mutedUntil && preferences.mutedUntil > Date.now());
@@ -2007,18 +2008,14 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                   <button
                     type="button"
                     onClick={async () => {
-                      const next = !chatFavorite;
-                      setChatFavorite(next);
-                      await updateChatPreferences(chatId, { favorite: next });
-                      const starred = (await dbGet<string[]>("settings", "starred-chats")) || [];
-                      await dbPut(
-                        "settings",
-                        "starred-chats",
-                        next
-                          ? Array.from(new Set([...starred, chatId]))
-                          : starred.filter((s) => s !== chatId),
-                      );
-                      setHeaderMenuOpen(false);
+                      try {
+                        setChatFavorite(await toggleChatFavorite(chatId));
+                        setHeaderMenuOpen(false);
+                      } catch {
+                        toast({ title: language === "ru" ? "Не удалось изменить избранное" :
+                          language === "kk" ? "Таңдаулыларды өзгерту мүмкін болмады" :
+                          "Could not update favorites", variant: "destructive" });
+                      }
                     }}
                     className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm text-foreground hover:bg-white/5"
                   >

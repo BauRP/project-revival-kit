@@ -550,6 +550,8 @@ export async function nukeAllData(): Promise<void> {
   // Never claim success when the database is locked or deletion failed.
   const [{ dxdb, stopLocalMaintenanceForWipe }, { closeScheduledOutbox }] =
     await Promise.all([import("./dexie-db"), import("./outbox")]);
+  const { stopOrganizationForWipe } = await import("./protected-organization");
+  await stopOrganizationForWipe();
   await stopLocalMaintenanceForWipe();
   await closeScheduledOutbox();
   dxdb.close();

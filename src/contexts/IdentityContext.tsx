@@ -99,6 +99,8 @@ export const IdentityProvider = ({ children }: { children: ReactNode }) => {
     if (!identity || !isNative()) return;
     const migrate = () => {
       if (document.hidden) return;
+      void import("@/lib/protected-organization").then(m => m.migrateOrganizationSettings())
+        .catch(() => console.warn("[trivo] organization migration deferred"));
       void startChatPreferenceMigration().catch((error) =>
         console.warn("[trivo] protected chat settings migration paused", error));
     };

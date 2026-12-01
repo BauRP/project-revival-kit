@@ -23,7 +23,8 @@ import {
   clearMessagesForChat,
   type ChatMeta,
 } from "@/lib/p2p";
-import { dbGet, dbPut, dbDelete } from "@/lib/storage";
+import { dbDelete } from "@/lib/storage";
+import { favoriteChoice, readFavoriteChoices, toggleChatFavorite } from "@/lib/chat-favorites";
 import { isTrivoSupport, SUPPORT_BOT_NAME } from "@/lib/mock-peer";
 import {
   getChatPreferences,
@@ -264,7 +265,7 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
       loading = true;
       try {
       const metas = await getAllChatMetas();
-      const starred = (await dbGet<string[]>("settings", "starred-chats")) || [];
+      const starred = await readFavoriteChoices();
       const chatList: Chat[] = await Promise.all(
         metas.map(async (m: ChatMeta) => {
           const preferences = await getChatPreferences(m.friendId);
@@ -280,7 +281,7 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
                 })
               : "",
             unread: m.unread,
-            starred: starred.includes(m.friendId) || !!preferences.favorite,
+            starred: favoriteChoice(starred, m.friendId, preferences.favorite),
             status: "sent" as const,
             muted: isMuted(preferences.mutedUntil),
             blocked: !!preferences.blocked,
@@ -306,10 +307,12 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
 
   const toggleStar = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    setChats((prev) => prev.map((c) => (c.id === id ? { ...c, starred: !c.starred } : c)));
-    const starred = (await dbGet<string[]>("settings", "starred-chats")) || [];
-    const updated = starred.includes(id) ? starred.filter((s) => s !== id) : [...starred, id];
-    await dbPut("settings", "starred-chats", updated);
+    try {
+      const starred = await toggleChatFavorite(id);
+      setChats(prev => prev.map(c => c.id === id ? { ...c, starred } : c));
+    } catch {
+      toast({ title: "Не удалось изменить избранное", variant: "destructive" });
+    }
   };
 
   const archiveChat = async (id: string) => {
@@ -418,18 +421,24 @@ const ChatList = ({ onOpenChat, activeFolderId, isSystemFolder }: ChatListProps)
     // Clear the previous folder's ids immediately so the list never renders
     // a stale membership set while the new folder loads.
     setFolderChatIds(new Set());
-    import("@/lib/folder-assignments").then(({ getChatsInFolder, onAssignmentsChange }) => {
-      const refresh = () =>
-        getChatsInFolder(activeFolderId).then((ids) => {
-          if (!cancelled) setFolderChatIds(new Set(ids));
+    let unsubscribe: (() => void) | undefined;
+    let revision = 0;
+    void import("@/lib/folder-assignments").then(({ getChatsInFolder, onAssignmentsChange }) => {
+      if (cancelled) return;
+      const refresh = () => {
+        const token = ++revision;
+        void getChatsInFolder(activeFolderId).then(ids => {
+          if (!cancelled && token === revision) setFolderChatIds(new Set(ids));
+        }).catch(() => {
+          if (!cancelled && token === revision) setFolderChatIds(new Set());
         });
+      };
+      unsubscribe = onAssignmentsChange(refresh);
       refresh();
-      const unsub = onAssignmentsChange(refresh);
-      return unsub;
+    }).catch(() => {
+      if (!cancelled) setFolderChatIds(new Set());
     });
-    return () => {
-      cancelled = true;
-    };
+    return () => { cancelled = true; unsubscribe?.(); };
   }, [activeFolderId, isSystemFolder]);
 
   const folderFiltered = folderChatIds ? chats.filter((c) => folderChatIds.has(c.id)) : chats;

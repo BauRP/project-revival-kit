@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — шифрование избранного и распределения контактов по папкам
+
+- build-472 completed/success exact SHA 9d9f14d6a918bf842037ad5b11bf3379aa29774e; build-473 (https://github.com/BauRP/project-revival-kit/actions/runs/46684149556) exact SHA 48a192b75c4efd3fae46ac86f034264185fb4be6: in_progress/pending. Confirmed engineering baseline 78,7%, no unearned increase.
+- #2/#6/#20/#12/#19: existing Android folder membership and favorite records now use in-place authenticated local encryption, conflict-safe updates, key-loss inventory, foreground migration, account-wipe drain; remove shared mutable folder cache, centralize favorite selection (explicit false overrides legacy fallback), scoped folder loads and durable UI saves. No portable backup format change; group names remain in localStorage. #18 four targeted regression tests with mocked DB and WebCrypto. New code pending exact SHA CI; confirmed increments 0 until verified; #18 stays 99,5%. Stage 1 80/20; #1/#13 paused. No main/AGENTS.md/wire/schema/dependency changes. Next: encrypt remaining local metadata, real offline STT runtime/model, safe native autonomous dispatch; do not repeat this package. Physical checks separate.
+
+
 ## 2026-12-01 — независимое восстановление исходящих очередей Tor
 
 - build-471 completed/success exact SHA 262bcca25dd3aba156d01add742afd6ece23141c; build-472 (https://github.com/BauRP/project-revival-kit/actions/runs/46681817869) exact SHA 9d9f14d6a918bf842037ad5b11bf3379aa29774e: in_progress/pending. Confirmed engineering baseline 78,7%; earlier packages had no separately recorded verified increments. No invented increase.

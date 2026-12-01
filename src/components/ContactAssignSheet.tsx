@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, FolderPlus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFolders } from "@/hooks/useFolders";
 import { getFoldersForChat, setChatFolders } from "@/lib/folder-assignments";
 import { toast } from "@/hooks/use-toast";
@@ -19,9 +19,22 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
 
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const scope = useRef({ open, chatId });
+  scope.current = { open, chatId };
   useEffect(() => {
+    setLoadedFor(null);
+    setSelected(new Set());
     if (!open || !chatId) return;
-    void getFoldersForChat(chatId).then((ids) => setSelected(new Set(ids)));
+    let active = true;
+    void getFoldersForChat(chatId).then(ids => {
+      if (active) { setSelected(new Set(ids)); setLoadedFor(chatId); }
+    }).catch(() => {
+      if (active) toast({ title: "Не удалось загрузить группы", variant: "destructive" });
+    });
+    return () => { active = false; };
   }, [open, chatId]);
 
   const toggle = (id: string) => {
@@ -34,10 +47,16 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
   };
 
   const handleSave = async () => {
-    if (!chatId) return;
-    await setChatFolders(chatId, Array.from(selected));
-    toast({ title: "Группы обновлены" });
-    onClose();
+    if (!chatId || loadedFor !== chatId || savingRef.current) return;
+    savingRef.current = true; setSaving(true);
+    try {
+      await setChatFolders(chatId, Array.from(selected));
+      if (scope.current.open && scope.current.chatId === chatId) {
+        toast({ title: "Группы обновлены" }); onClose();
+      }
+    } catch {
+      toast({ title: "Не удалось сохранить группы", variant: "destructive" });
+    } finally { savingRef.current = false; setSaving(false); }
   };
 
   const handleCreate = async () => {
@@ -95,6 +114,7 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
                 return (
                   <button
                     key={f.id}
+                    disabled={saving || loadedFor !== chatId}
                     onClick={() => toggle(f.id)}
                     className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition-colors ${
                       checked
@@ -137,6 +157,7 @@ const ContactAssignSheet = ({ open, chatId, chatName, onClose }: Props) => {
             </div>
 
             <button
+              disabled={saving || loadedFor !== chatId}
               onClick={handleSave}
               className="w-full py-2.5 rounded-xl bg-[#00FFFF] text-black font-bold uppercase tracking-wide text-sm"
               style={{ boxShadow: "0 0 16px rgba(0,255,255,0.5)" }}
