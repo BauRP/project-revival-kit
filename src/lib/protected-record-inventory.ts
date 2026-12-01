@@ -13,6 +13,7 @@ import { isProtectedBlobRow } from "./protected-blob-format";
 import { hasProtectedEditRow } from "./protected-edit-text";
 import { hasProtectedMessageBody } from "./protected-message-body";
 import { ORGANIZATION_KEYS, isProtectedOrganizationRecord } from "./organization-record-policy";
+import { hasSealedLegacyReactions } from "./protected-legacy-reactions";
 
 export const LOCAL_PROFILE_LEGACY_ID = "my-profile-v1";
 export const LOCAL_PROFILE_ENCRYPTED_ID = "my-profile-sealed-v1";
@@ -37,7 +38,7 @@ let current: Promise<CryptoKey> | null = null;
 export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
   const [
     profile, chunks, chatSummaries, sealedDexieContacts, sealedRemoteProfiles,
-    sealedMessages, sealedLifecycle, sealedChatPreferences, sealedCompletedBlobs, organization,
+    sealedMessages, sealedLifecycle, sealedChatPreferences, sealedCompletedBlobs, organization, sealedLegacyReactions,
   ] = await Promise.all([
     dbGetStrict<unknown>("settings", LOCAL_PROFILE_ENCRYPTED_ID),
     dxdb.partial_chunks.filter((row) =>
@@ -54,6 +55,7 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
     dbHasKeyPrefixStrict("settings", "chat-preferences-sealed-"),
     dxdb.blobs.filter(isProtectedBlobRow).count(),
     Promise.all(ORGANIZATION_KEYS.map(id => dbGetStrict<unknown>("settings", id))),
+    dbSomeStrict<unknown>("settings", hasSealedLegacyReactions),
   ]);
   // Even a corrupt/unknown envelope at this key means a key may be needed.
   // The profile must never be silently reinitialized if its key is lost.
@@ -61,7 +63,7 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
     !chatSummaries &&
     sealedDexieContacts === 0 && sealedRemoteProfiles === 0 &&
     sealedMessages === 0 && sealedLifecycle === 0 && !sealedChatPreferences && sealedCompletedBlobs === 0 &&
-    !organization.some(isProtectedOrganizationRecord);
+    !organization.some(isProtectedOrganizationRecord) && !sealedLegacyReactions;
 }
 
 /** Reuse the native Keystore unlock inside this running app. */

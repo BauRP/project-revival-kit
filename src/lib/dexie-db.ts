@@ -14,6 +14,7 @@ import { validateBackupStructure } from "./backup-validation";
 import { stripSessionMediaUrl } from "./backup-media-policy";
 import { lifecycleRowsForRestore, lifecycleRowsToPurgeForDeletedMessages, isIrreversiblePrivacyMarker } from "./backup-merge-policy";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
+import { isPortableReactionNamespace, normalizePortableReaction, portableReactionHasLiveParent, portableReactionHistory } from "./portable-reaction-policy";
 import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
@@ -964,6 +965,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
   // old message preview. Inputs come from the same consistent DB snapshot.
   const safe = sanitizePortableExportPrivacy(portableHistory.messages, portableLifecycle, blobs);
   const safeOutbox = filterPrivateBackupOutbox(outbox, portableLifecycle, safe.lifecycle);
+  safe.lifecycle = portableReactionHistory(safe.lifecycle, safe.messages);
   // Recheck real committed Blob lengths and all textual metadata before
   // creating the extra Base64/JSON copies in the backup envelope.
   assertExportSnapshotSafe({
@@ -1058,6 +1060,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
   const importedLifecycle: LifecycleRecord[] = [];
   for (let i = 0; i < dump.lifecycle.length; i += 8) {
     const batch = await Promise.all(dump.lifecycle.slice(i, i + 8).map(async (row) => {
+      if (isPortableReactionNamespace(row)) return normalizePortableReaction(row);
       if (row.chatKey !== "remote-profile") {
         if (typeof row.data.editedText !== "string") return row;
         if (row.data.deletedForEveryone === true ||
@@ -1167,10 +1170,26 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
       // Restored irreversible tombstones take precedence over older local
       // lifecycle rows with the same key. Otherwise a consumed file could
       // reappear after restart despite being purged during this restore.
-      await dxdb.lifecycle.bulkPut(lifecycleRowsForRestore(
+      const candidates = lifecycleRowsForRestore(
         restoredHistory.filter((row) => !obsoleteRestoredRemovals.has(row.key)),
         lifecycleIds,
-      ));
+      );
+      const ordinaryRows = candidates.filter(row => !isPortableReactionNamespace(row));
+      const reactionRows = candidates.filter(isPortableReactionNamespace);
+      await dxdb.lifecycle.bulkPut(ordinaryRows);
+      // Recheck against the actual merged history, not a parent supplied by
+      // the archive. Never import a cross-chat or deleted reaction.
+      for (let offset = 0; offset < reactionRows.length; offset += 128) {
+        const batch = reactionRows.slice(offset, offset + 128);
+        const [parents, markers] = await Promise.all([
+          dxdb.messages.bulkGet(batch.map(row => row.messageId)),
+          dxdb.lifecycle.bulkGet(batch.map(row => deletedMessageKey(row.messageId))),
+        ]);
+        const now = Date.now();
+        const valid = batch.filter((row, index) =>
+          portableReactionHasLiveParent(row, parents[index], markers[index] !== undefined, now));
+        if (valid.length) await dxdb.lifecycle.bulkPut(valid);
+      }
 
       // A deleted-message tombstone restored from an older backup is still
       // authoritative against a message already present on this device.

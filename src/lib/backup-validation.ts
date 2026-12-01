@@ -7,6 +7,8 @@ import { LOCAL_DELETED_CHAT_KEY } from "./message-deletion-policy";
 import { REMOVED_CONTACT_CHAT_KEY, isRemovedContactMarker } from "./contact-removal-policy";
 import { validateSharedProfile } from "./profile-wire";
 import { validBlobFileId } from "./blob-request-policy";
+import { normalizePortableReaction } from "./portable-reaction-policy";
+import type { LifecycleRecord } from "./dexie-db";
 
 const MAX_RECORDS_PER_TABLE = 250_000;
 const MAX_TOTAL_RECORDS = 300_000;
@@ -138,6 +140,7 @@ export function validateBackupStructure(dump: unknown): void {
       throw new Error("Invalid backup lifecycle");
     if (lifecycleKeys.has(x.key)) throw new Error("Duplicate backup lifecycle key");
     lifecycleKeys.add(x.key);
+    if ((x.chatKey as string).startsWith("reaction::")) normalizePortableReaction(x as unknown as LifecycleRecord);
     if (x.chatKey === REMOVED_CONTACT_CHAT_KEY && !isRemovedContactMarker(x))
       throw new Error("Invalid backup friend-removal marker");
     // No unportable Android Keystore ciphertext in password backups.

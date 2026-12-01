@@ -4,6 +4,9 @@ import { deletedMessageKey } from "./message-deletion-policy";
 import { waitForTransportTasks } from "./transport-startup";
 import { legacyReactionKey, legacyReactionRows, parseLegacyReactionSnapshot, LEGACY_REACTION_PREFIX } from "./legacy-reaction-migration-policy";
 import { normalizeLegacyReactions } from "./reaction-policy";
+import { platform } from "./platform";
+import { acquireLocalDataKey } from "./protected-record-inventory";
+import { hasSealedLegacyReactions, protectLegacyReactions, revealLegacyReactions } from "./protected-legacy-reactions";
 
 type ReactionMap = Record<string, Record<string,string>>;
 let closed = false;
@@ -22,7 +25,14 @@ export function migrateLegacyReactions(peer: string): Promise<ReactionMap> {
     const raw = await dbGetStrict<unknown>("settings", key);
     if (raw === undefined) return Object.create(null) as ReactionMap;
     let normalized: ReactionMap;
-    try { normalized = parseLegacyReactionSnapshot(raw); }
+    const encrypted = hasSealedLegacyReactions(raw);
+    const android = platform() === "android";
+    if (encrypted && !android) throw new Error("Protected reactions require Android");
+    try {
+      normalized = encrypted
+        ? await revealLegacyReactions(await acquireLocalDataKey(), peer, raw)
+        : parseLegacyReactionSnapshot(raw);
+    }
     catch {
       // Retain the malformed original. Existing UI may still display its
       // valid subset, but a backup must not silently claim it migrated.
@@ -49,8 +59,10 @@ export function migrateLegacyReactions(peer: string): Promise<ReactionMap> {
     // Compare original after ALL corresponding Dexie writes committed.
     // If an older app changed it, preserve that version and retry later.
     if (!Object.keys(pending).length) await dbDeleteIfUnchangedStrict("settings", key, raw);
-    else if (JSON.stringify(pending) !== JSON.stringify(normalized))
-      await dbPutIfUnchangedStrict("settings", key, raw, pending);
+    else if ((android && !encrypted) || JSON.stringify(pending) !== JSON.stringify(normalized)) {
+      const next = android ? await protectLegacyReactions(await acquireLocalDataKey(), peer, pending) : pending;
+      await dbPutIfUnchangedStrict("settings", key, raw, next);
+    }
     return pending;
   });
   flights.set(peer, task);
@@ -83,7 +95,9 @@ export async function readLegacyReactions(peer: string): Promise<ReactionMap> {
   try { return await migrateLegacyReactions(peer); }
   catch (error) {
     if (closed) throw error;
-    return normalizeLegacyReactions(await dbGetStrict<unknown>("settings", legacyReactionKey(peer)));
+    const raw = await dbGetStrict<unknown>("settings", legacyReactionKey(peer));
+    if (hasSealedLegacyReactions(raw)) throw error;
+    return normalizeLegacyReactions(raw);
   }
 }
 export async function stopLegacyReactionMigrationForWipe(): Promise<void> {
