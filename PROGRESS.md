@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — независимое восстановление исходящих очередей Tor
+
+- build-471 completed/success exact SHA 262bcca25dd3aba156d01add742afd6ece23141c; build-472 (https://github.com/BauRP/project-revival-kit/actions/runs/46681817869) exact SHA 9d9f14d6a918bf842037ad5b11bf3379aa29774e: in_progress/pending. Confirmed engineering baseline 78,7%; earlier packages had no separately recorded verified increments. No invented increase.
+- #5/#15/#12/#6/#4: bounded 3-peer recovery lanes, coalesced reconnect/poll, 16 attempts per peer pass, independent failures, due-time recheck, shutdown drain; native send/probe cannot target replacement service at execution. No native autonomous user queue or global direct socket cap. #18: 3 focused coordinator tests. 4 code/test files + 3 docs, no main/AGENTS.md/wire/schema/dependency change. New code pending exact SHA CI; confirmed per-direction increments 0 until verified; #18 stays 99,5%. Stage 1 80/20; #1/#13 paused. Physical checks separate. Next: remaining full local encryption, actual offline STT model/runtime, safe autonomous native dispatch (requires compatible ownership architecture; AGENTS.md forbids native message queues). Do not repeat this package.
+
+
 ## 2026-12-01 — пользовательское состояние отложенной очереди и единый expiry monitor
 
 - build-471 (https://github.com/BauRP/project-revival-kit/actions/runs/46678061633) exact SHA 262bcca25dd3aba156d01add742afd6ece23141c: completed/success; previous build-470 completed/success. Последняя подтверждённая оценка 78,7%; за build-471 проценты ранее не начислялись, не пересчитывать произвольно.

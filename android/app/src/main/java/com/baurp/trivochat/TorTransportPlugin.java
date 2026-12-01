@@ -249,10 +249,11 @@ public class TorTransportPlugin extends Plugin {
             call.reject("onion and frame are required");
             return;
         }
+        // Do not run a queued call against a replacement service/identity.
+        final TorOnionService svc = TorOnionService.get();
         io.execute(() -> {
-            TorOnionService svc = TorOnionService.get();
             JSObject res = new JSObject();
-            if (svc == null) {
+            if (svc == null || svc != TorOnionService.get()) {
                 res.put("delivered", false);
                 res.put("reason", "transport not started");
                 call.resolve(res);
@@ -283,10 +284,10 @@ public class TorTransportPlugin extends Plugin {
     @PluginMethod
     public void probe(PluginCall call) {
         final String onion = call.getString("onion", "");
+        final TorOnionService svc = TorOnionService.get();
         io.execute(() -> {
-            TorOnionService svc = TorOnionService.get();
             long started = System.currentTimeMillis();
-            boolean reachable = svc != null && onion != null && svc.probe(onion);
+            boolean reachable = svc != null && svc == TorOnionService.get() && onion != null && svc.probe(onion);
             JSObject res = new JSObject();
             res.put("reachable", reachable);
             res.put("rttMs", System.currentTimeMillis() - started);

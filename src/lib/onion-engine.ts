@@ -45,6 +45,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
+import { PeerOutboxDrain } from "./peer-outbox-drain";
 import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
@@ -827,43 +828,53 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   return ok ? "sent" : "failed";
 }
 
-async function drainOutboxFor(peer: string): Promise<void> {
-  // Query the peer index (not the entire DB). Keep only small metadata for
-  // ordering, not whole sealed ciphertext frames in a retained array.
-  const queue: Array<{ id: string; createdAt: number }> = [];
-  await dxdb.outbox.where("peer").equals(peer).each((row) => {
-    queue.push({ id: row.id, createdAt: row.createdAt });
-  });
-  queue.sort((a, b) => a.createdAt - b.createdAt);
+const peerOutboxDrain = new PeerOutboxDrain(3);
+const mayDrainPeerOutbox = () => !accountDeletionPending && !stopping && isTorNativeAvailable();
+
+type QueuedPeerItem = { id: string; createdAt: number };
+
+async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
+  active: () => boolean, dueOnly: boolean): Promise<void> {
+  // Keep order within each peer while allowing unrelated peers to advance.
+  let attempts = 0;
   for (const item of queue) {
+    if (!active() || attempts >= 16) return;
     const current = await dxdb.outbox.get(item.id);
-    if (!current || current.peer !== peer) continue;
-    // A blocked user frame must not starve later deletion/control events.
+    if (!current || current.peer !== peer ||
+        (dueOnly && current.nextAttemptAt > Date.now())) continue;
     if (await shouldPauseBlockedUserDispatch(peer, current.kind)) continue;
+    if (!active()) return;
+    attempts++;
     if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) return;
   }
 }
 
+async function drainOutboxFor(peer: string): Promise<void> {
+  await peerOutboxDrain.run(peer, async () => {
+    const queue: QueuedPeerItem[] = [];
+    await dxdb.outbox.where("peer").equals(peer).each(row => {
+      queue.push({ id: row.id, createdAt: row.createdAt });
+    });
+    queue.sort((a, b) => a.createdAt - b.createdAt);
+    await retryPeerItems(peer, queue, mayDrainPeerOutbox, false);
+  }, mayDrainPeerOutbox);
+}
+
 export async function drainOutbox(active: () => boolean = () => true): Promise<void> {
-  if (!active() || !isTorNativeAvailable()) return;
+  const allowed = () => active() && mayDrainPeerOutbox();
+  if (!allowed()) return;
   const now = Date.now();
-  // Restrict the indexed scan to due events, while preserving original
-  // creation ordering and holding IDs/timestamps instead of sealed frames.
-  const due: Array<{ id: string; peer: string; createdAt: number }> = [];
-  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each((row) => {
-    due.push({ id: row.id, peer: row.peer, createdAt: row.createdAt });
+  const byPeer = new Map<string, QueuedPeerItem[]>();
+  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each(row => {
+    let queue = byPeer.get(row.peer);
+    if (!queue) { queue = []; byPeer.set(row.peer, queue); }
+    queue.push({ id: row.id, createdAt: row.createdAt });
   });
-  due.sort((a, b) => a.createdAt - b.createdAt);
-  const failedPeers = new Set<string>();
-  for (const item of due) {
-    if (!active()) break;
-    if (failedPeers.has(item.peer)) continue;
-    const record = await dxdb.outbox.get(item.id);
-    if (!record || record.peer !== item.peer) continue;
-    if (await shouldPauseBlockedUserDispatch(item.peer, record.kind)) continue;
-    if (!active()) break;
-    if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) failedPeers.add(item.peer);
-  }
+  for (const queue of byPeer.values()) queue.sort((a, b) => a.createdAt - b.createdAt);
+  const peers = [...byPeer.keys()].sort((a, b) =>
+    byPeer.get(a)![0].createdAt - byPeer.get(b)![0].createdAt);
+  await peerOutboxDrain.drain(peers, peer => retryPeerItems(peer, byPeer.get(peer)!, allowed, true),
+    allowed, () => console.warn("[onion] peer retry deferred"));
 }
 
 // ─── Reachability ────────────────────────────────────────────
@@ -1918,6 +1929,7 @@ function stopTransport(): Promise<void> {
     await Promise.all([nativeReplay.waitForIdle(), pollLanes.waitForIdle()]);
     // In-flight sealed dispatch/ACK result writes also need to finish.
     await waitForTransportTasks([
+      ...peerOutboxDrain.activeFlights,
       ...outboxFlights.values(),
       ...[...dispatchInFlight.values()].map(row => row.promise),
     ]);
