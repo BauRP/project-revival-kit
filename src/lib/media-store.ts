@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { dxdb, getBlob, hasBlob, putBlob, discardUnreferencedUpload, type BlobRecord } from "./dexie-db";
+import { forgetTranscriptionsForAudio } from "./stt-cache";
 import { validBlobFileId } from "./blob-request-policy";
 import { onionRequestBlob } from "./onion-engine";
 import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
@@ -141,6 +142,7 @@ export function revokeStoredMediaUrls(fileIds: readonly string[]): void {
     if (url) {
       blobUrlCache.delete(id);
       URL.revokeObjectURL(url);
+      forgetTranscriptionsForAudio(url);
     }
   }
 }

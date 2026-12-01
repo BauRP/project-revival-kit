@@ -8,6 +8,7 @@ import shutil
 import stat
 import tempfile
 import urllib.request
+import urllib.error
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -15,26 +16,54 @@ DEST = ROOT / "android/app/generated-stt-assets/offline-stt"
 MODELS = {
     "en": ("vosk-model-small-en-us-0.15", "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498"),
     "ru": ("vosk-model-small-ru-0.22", "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4"),
+    "kk": ("vosk-model-small-kz-0.15", "b5eb54b400d1b66d1b017cadfa63725cec7359cb7d54528f6326d02689984c49"),
 }
 MAX_DOWNLOAD = 90 * 1024 * 1024
 MAX_EXTRACTED = 200 * 1024 * 1024
+
+def model_layout_valid(output):
+    required = ("am/final.mdl", "conf/model.conf", "conf/mfcc.conf")
+    def nonempty(relative):
+        path = output / relative
+        return path.is_file() and path.stat().st_size > 0
+    return all(nonempty(x) for x in required) and (
+        nonempty("graph/HCLG.fst") or
+        (nonempty("graph/HCLr.fst") and nonempty("graph/Gr.fst"))
+    )
+
+def download(name, archive, digest):
+    # Old publisher releases can move. The fallback is the immutable mirror
+    # commit whose exact bytes were used to pin the expected digest.
+    urls = [
+        "https://alphacephei.com/vosk/models/" + name + ".zip",
+        "https://huggingface.co/localstack/vosk-models/resolve/134b459c770227b318e258e933bca437c107b198/" + name + ".zip",
+    ]
+    for index, url in enumerate(urls):
+        sha = hashlib.sha256()
+        length = 0
+        try:
+            with urllib.request.urlopen(url, timeout=90) as response, archive.open("wb") as target:
+                while chunk := response.read(1024 * 1024):
+                    length += len(chunk)
+                    if length > MAX_DOWNLOAD:
+                        raise ValueError("model download too large")
+                    sha.update(chunk)
+                    target.write(chunk)
+        except (OSError, urllib.error.URLError):
+            if index + 1 == len(urls):
+                raise
+            continue
+        if sha.hexdigest() != digest:
+            raise ValueError("model SHA256 mismatch: " + name)
+        return length
+    raise ValueError("Model download failed")
 
 def prepare(language, name, digest):
     DEST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST) as tmp:
         tmp = pathlib.Path(tmp)
         archive = tmp / "model.zip"
-        sha = hashlib.sha256()
-        length = 0
-        with urllib.request.urlopen("https://alphacephei.com/vosk/models/" + name + ".zip", timeout=90) as response, archive.open("wb") as target:
-            while chunk := response.read(1024 * 1024):
-                length += len(chunk)
-                if length > MAX_DOWNLOAD:
-                    raise ValueError("model download too large")
-                sha.update(chunk)
-                target.write(chunk)
-        if sha.hexdigest() != digest:
-            raise ValueError("model SHA256 mismatch: " + name)
+        length = download(name, archive, digest)
         output = tmp / "model"
         output.mkdir()
         with zipfile.ZipFile(archive) as package:
@@ -54,9 +83,10 @@ def prepare(language, name, digest):
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     with package.open(entry) as source, dest.open("xb") as target:
                         shutil.copyfileobj(source, target, 1024 * 1024)
-        for required in ("am/final.mdl", "conf/model.conf", "graph/words.txt"):
-            if not (output / required).is_file():
-                raise ValueError("model missing " + required)
+        # Compact Vosk models contain symbol tables within the graph and
+        # need not ship graph/words.txt. Require the actual decoding graph.
+        if not model_layout_valid(output):
+            raise ValueError("model missing acoustic, configuration or decoding graph files: " + name)
         (output / "trivo-model-version").write_text(digest, encoding="ascii")
         final = DEST / language
         if final.exists():

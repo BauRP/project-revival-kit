@@ -36,3 +36,5 @@ www
 
 # Generated, checksum-verified speech assets (CI/build-time only)
 /android/app/generated-stt-assets/
+
+/android/app/src/androidTest/assets/stt-test.pcm

@@ -1,4 +1,4 @@
-export type OfflineSpeechLanguage = "ru" | "en";
+export type OfflineSpeechLanguage = "ru" | "en" | "kk";
 export const STT_MAX_SECONDS = 120;
 export const STT_RATE = 16000;
 export const STT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
@@ -29,4 +29,26 @@ export function encodeSpeechPcmChunk(samples: Float32Array): Uint8Array {
     view.setInt16(i*2,Math.round(n<0?n*32768:n*32767),true);
   }
   return bytes;
+}
+
+/** Abort the caller even if a bridge promise never settles. Late results are
+ * discarded and optional sensitive buffers cleared, not published to UI. */
+export function awaitSpeechStep<T>(promise:Promise<T>,signal:AbortSignal,onLate?:(value:T)=>void):Promise<T> {
+  return new Promise<T>((resolve,reject)=>{
+    let stopped=false;
+    const abort=()=>{
+      if(stopped)return;
+      stopped=true;signal.removeEventListener("abort",abort);
+      reject(new DOMException("Speech cancelled","AbortError"));
+    };
+    signal.addEventListener("abort",abort,{once:true});
+    if(signal.aborted)abort();
+    void promise.then(value=>{
+      if(stopped){try{onLate?.(value);}catch{/* discard */}return;}
+      stopped=true;signal.removeEventListener("abort",abort);resolve(value);
+    },error=>{
+      if(stopped)return;
+      stopped=true;signal.removeEventListener("abort",abort);reject(error);
+    });
+  });
 }

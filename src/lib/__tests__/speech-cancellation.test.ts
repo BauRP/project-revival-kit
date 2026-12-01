@@ -1,0 +1,36 @@
+import { describe, expect, it, vi } from "vitest";
+import { awaitSpeechStep } from "../offline-speech-policy";
+import { cacheTranscription,getCachedTranscription,forgetTranscriptionsForAudio,clearCachedTranscriptions,subscribeTranscriptionInvalidation } from "../stt-cache";
+describe("speech cancellation and deleted audio privacy",()=>{
+  it("settles a stalled bridge on abort and discards the late result",async()=>{
+    const controller=new AbortController();
+    let release!:(text:string)=>void;
+    const late=vi.fn();
+    const work=awaitSpeechStep(new Promise<string>(resolve=>{release=resolve;}),controller.signal,late);
+    controller.abort();
+    await expect(work).rejects.toMatchObject({name:"AbortError"});
+    release("private");await Promise.resolve();
+    expect(late).toHaveBeenCalledWith("private");
+  });
+  it("returns normal results and rejects real failures",async()=>{
+    const signal=new AbortController().signal;
+    await expect(awaitSpeechStep(Promise.resolve("ok"),signal)).resolves.toBe("ok");
+    await expect(awaitSpeechStep(Promise.reject(new Error("failed")),signal)).rejects.toThrow("failed");
+  });
+  it("evicts every language for revoked media and clears all on wipe",()=>{
+    const first="blob:https://localhost/first",other="blob:https://localhost/other";
+    const listener=vi.fn(),stop=subscribeTranscriptionInvalidation(listener);
+    try{
+      cacheTranscription("ru:"+first,"secret");cacheTranscription("kk:"+first,"мәтін");
+      cacheTranscription("en:"+other,"other");
+      forgetTranscriptionsForAudio(first);
+      expect(getCachedTranscription("ru:"+first)).toBeNull();
+      expect(getCachedTranscription("kk:"+first)).toBeNull();
+      expect(getCachedTranscription("en:"+other)).toBe("other");
+      expect(listener).toHaveBeenCalledWith(first);
+      clearCachedTranscriptions();
+      expect(getCachedTranscription("en:"+other)).toBeNull();
+      expect(listener).toHaveBeenLastCalledWith(undefined);
+    }finally{stop();clearCachedTranscriptions();}
+  });
+});

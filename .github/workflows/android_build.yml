@@ -154,11 +154,14 @@ jobs:
         run: npx cap sync android
 
       - name: Prepare verified bundled offline speech models
-        run: python3 scripts/prepare-offline-stt.py
+        run: |
+          python3 scripts/prepare-offline-stt.py
+          if ! command -v espeak-ng >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng; fi
+          python3 scripts/prepare-stt-test-fixture.py
 
       - name: Run Android JVM tests and build APK (debug)
         working-directory: android
-        run: ./gradlew clean testDebugUnitTest assembleDebug --no-daemon --stacktrace
+        run: ./gradlew clean testDebugUnitTest assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace
 
       - name: Select Universal APK
         id: apk
@@ -262,8 +265,8 @@ jobs:
           target: google_apis
           arch: x86_64
           emulator-boot-timeout: 600
-          # Runner executes each script line in its own shell. ONE command only.
-          script: bash .github/scripts/verify-apk-install.sh
+          # Reuse the existing emulator, do not start another instance.
+          script: bash .github/scripts/verify-apk-install.sh && bash .github/scripts/verify-offline-speech.sh
 
       - name: Create Release & Upload Universal APK
         env:

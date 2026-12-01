@@ -9,6 +9,19 @@ const MAX_ENTRIES = 200;
 const MAX_TOTAL_TEXT_UNITS = 1_000_000;
 const cache = new Map<string, string>();
 let cachedTextUnits = 0;
+const invalidations=new Set<(url?:string)=>void>();
+export function subscribeTranscriptionInvalidation(listener:(url?:string)=>void):()=>void {
+  invalidations.add(listener);return ()=>{invalidations.delete(listener);};
+}
+function publishInvalidation(url?:string):void {
+  for(const listener of [...invalidations]){try{listener(url);}catch{/* cache invalidation already committed */}}
+}
+export function forgetTranscriptionsForAudio(url:string):void {
+  for(const [key,text] of cache){
+    if(key===url||key.endsWith(":"+url)){cache.delete(key);cachedTextUnits-=text.length;}
+  }
+  publishInvalidation(url);
+}
 
 if (typeof window !== "undefined") {
   try { window.localStorage.removeItem(LEGACY_KEY); }
@@ -17,6 +30,7 @@ if (typeof window !== "undefined") {
 export function clearCachedTranscriptions(): void {
   cache.clear();
   cachedTextUnits = 0;
+  publishInvalidation();
 }
 export function getCachedTranscription(audioUrl: string): string | null {
   return cache.get(audioUrl) ?? null;

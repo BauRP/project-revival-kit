@@ -3,7 +3,8 @@ import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
 import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE,
-  type OfflineSpeechLanguage } from "./offline-speech-policy";
+  awaitSpeechStep, type OfflineSpeechLanguage } from "./offline-speech-policy";
+import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
 
 const bridge=registerPlugin<{
   begin(args:{jobId:string;language:OfflineSpeechLanguage}):Promise<void>;
@@ -13,10 +14,19 @@ const bridge=registerPlugin<{
 }>("OfflineSpeech");
 let active: AbortController | null=null;
 let closed=false;
+let audioWork=0;
+function zeroAudio(buffer:AudioBuffer):void {
+  for(let i=0;i<buffer.numberOfChannels;i++)buffer.getChannelData(i).fill(0);
+}
+function awaitAudio(promise:Promise<AudioBuffer>,signal:AbortSignal):Promise<AudioBuffer> {
+  audioWork++;
+  void promise.then(()=>{audioWork--;},()=>{audioWork--;});
+  return awaitSpeechStep(promise,signal,zeroAudio);
+}
 export function offlineSpeechAvailable():boolean {
   return !closed && platform()==="android" && hasNativePlugin("OfflineSpeech");
 }
-export function cancelOfflineSpeechForWipe():void {closed=true;active?.abort();}
+export function cancelOfflineSpeechForWipe():void {closed=true;active?.abort();clearCachedTranscriptions();}
 function check(signal:AbortSignal) {
   if (signal.aborted || closed) throw new DOMException("Speech cancelled","AbortError");
 }
@@ -29,13 +39,14 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   signal:AbortSignal, onProgress:(ratio:number)=>void=()=>{}):Promise<string> {
   if (!offlineSpeechAvailable() || typeof window==="undefined" || !isLocalSpeechAudio(src,window.location.origin))
     throw new Error("Local offline speech unavailable");
-  if (active) throw new Error("Another speech job is active");
+  if (active || audioWork) throw new Error("Another speech job is active");
   const job=new AbortController();
   active=job;
   const id=crypto.randomUUID();
   const abort=()=>job.abort();
   const nativeCancel=()=>{void bridge.cancel({jobId:id}).catch(()=>{});};
   const hide=()=>{if(document.hidden)job.abort();};
+  const unsubscribe=subscribeTranscriptionInvalidation(url=>{if(url===undefined||url===src)job.abort();});
   signal.addEventListener("abort",abort,{once:true});
   job.signal.addEventListener("abort",nativeCancel,{once:true});
   document.addEventListener("visibilitychange",hide);
@@ -51,27 +62,27 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     check(job.signal);
     // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
     const decoder=new OfflineAudioContext(1,1,STT_RATE);
-    decoded=await decoder.decodeAudioData(encoded);
+    decoded=await awaitAudio(decoder.decodeAudioData(encoded),job.signal);
     validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
     check(job.signal);
     const frames=Math.min(STT_RATE*STT_MAX_SECONDS,Math.ceil(decoded.duration*STT_RATE));
     const offline=new OfflineAudioContext(1,frames,STT_RATE);
     const source=offline.createBufferSource();
     source.buffer=decoded;source.connect(offline.destination);source.start();
-    mono=await offline.startRendering();
-    source.disconnect();source.buffer=null;
+    try { mono=await awaitAudio(offline.startRendering(),job.signal); }
+    finally { source.disconnect();source.buffer=null; }
     check(job.signal);
-    await bridge.begin({jobId:id,language});
+    await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal);
     const samples=mono.getChannelData(0);
     const step=STT_CHUNK_BYTES/2;
     for(let i=0;i<samples.length;i+=step){
       check(job.signal);
       const bytes=encodeSpeechPcmChunk(samples.subarray(i,Math.min(i+step,samples.length)));
-      try {await bridge.append({jobId:id,pcm:base64(bytes)});} finally {bytes.fill(0);}
+      try {await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);} finally {bytes.fill(0);}
       check(job.signal);
       onProgress(Math.min(0.99,(i+step)/samples.length));
     }
-    const result=await bridge.finish({jobId:id});
+    const result=await awaitSpeechStep(bridge.finish({jobId:id}),job.signal);
     check(job.signal);
     if(typeof result?.text!=="string"||result.text.length>100000)throw new Error("Invalid offline transcript");
     onProgress(1);
@@ -81,9 +92,10 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     signal.removeEventListener("abort",abort);
     job.signal.removeEventListener("abort",nativeCancel);
     document.removeEventListener("visibilitychange",hide);
-    await bridge.cancel({jobId:id}).catch(()=>{});
-    if(mono)mono.getChannelData(0).fill(0);
-    if(decoded)for(let i=0;i<decoded.numberOfChannels;i++)decoded.getChannelData(i).fill(0);
+    unsubscribe();
+    void bridge.cancel({jobId:id}).catch(()=>{});
+    if(mono)zeroAudio(mono);
+    if(decoded)zeroAudio(decoded);
     if(active===job)active=null;
   }
 }

@@ -1,5 +1,6 @@
 package com.baurp.trivochat;
 
+import android.content.Context;
 import android.content.res.AssetManager;
 import android.util.Base64;
 import com.getcapacitor.JSObject;
@@ -23,8 +24,13 @@ public final class OfflineSpeechPlugin extends Plugin {
     private static final int MAX_CHUNK = 32768;
     private static final long MAX_MODEL_BYTES = 200L * 1024 * 1024;
     private final AtomicReference<String> active = new AtomicReference<>();
+    private volatile boolean destroyed;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
-        new ArrayBlockingQueue<>(4));
+        new ArrayBlockingQueue<>(4)) {
+        @Override protected void terminated() {
+            try { release(); } finally { super.terminated(); }
+        }
+    };
     // Worker thread owns all recognizer/model objects.
     private String owner;
     private Model model;
@@ -37,7 +43,7 @@ public final class OfflineSpeechPlugin extends Plugin {
         if (id == null || !id.matches("[a-zA-Z0-9-]{1,64}")) throw new IllegalArgumentException("Invalid speech job");
         return id;
     }
-    private boolean live(String id) { return id.equals(active.get()); }
+    private boolean live(String id) { return !destroyed && id.equals(active.get()); }
     private void requireActive(String id) {
         if (!live(id)) throw new IllegalStateException("Speech job cancelled");
     }
@@ -69,22 +75,22 @@ public final class OfflineSpeechPlugin extends Plugin {
         }
         if (file.exists() && !file.delete()) throw new IOException("Model cleanup failed");
     }
-    private void copyAssets(AssetManager assets,String path,File destination,long[] count,String id) throws IOException {
-        requireActive(id);
+    private static void copyAssets(AssetManager assets,String path,File destination,long[] count,Runnable guard) throws IOException {
+        guard.run();
         String[] children=assets.list(path);
         if (children != null && children.length > 0) {
             if (!destination.mkdirs() && !destination.isDirectory()) throw new IOException("Model directory unavailable");
             for (String name:children) {
                 if (name.isEmpty() || name.equals(".") || name.equals("..") || name.contains("/") || name.contains("\\"))
                     throw new IOException("Invalid model asset path");
-                copyAssets(assets,path+"/"+name,new File(destination,name),count,id);
+                copyAssets(assets,path+"/"+name,new File(destination,name),count,guard);
             }
         } else {
             try (InputStream in=assets.open(path); OutputStream out=new FileOutputStream(destination)) {
                 byte[] buffer=new byte[32768];
                 int n;
                 while ((n=in.read(buffer))!=-1) {
-                    requireActive(id);
+                    guard.run();
                     count[0]+=n;
                     if (count[0]>MAX_MODEL_BYTES) throw new IOException("Model too large");
                     out.write(buffer,0,n);
@@ -92,18 +98,50 @@ public final class OfflineSpeechPlugin extends Plugin {
             }
         }
     }
-    private File installModel(String language,String id) throws IOException {
-        // The path version changes with the immutable bundled model set.
-        File root=new File(getContext().getNoBackupFilesDir(),"offline-stt-v1");
+    private static String version(InputStream stream) throws IOException {
+        try (InputStream input = stream; ByteArrayOutputStream result = new ByteArrayOutputStream(64)) {
+            byte[] buffer = new byte[64];
+            int n;
+            while ((n=input.read(buffer))!=-1) {
+                if (result.size()+n>64) throw new IOException("Invalid model version");
+                result.write(buffer,0,n);
+            }
+            String digest=result.toString("US-ASCII");
+            if (!digest.matches("[a-f0-9]{64}")) throw new IOException("Invalid model version");
+            return digest;
+        }
+    }
+    private static boolean filePresent(File root,String name) {
+        File file=new File(root,name);
+        return file.isFile() && file.length()>0;
+    }
+    private static boolean complete(File root) {
+        return filePresent(root,"am/final.mdl") && filePresent(root,"conf/model.conf") &&
+            filePresent(root,"conf/mfcc.conf") && (filePresent(root,"graph/HCLG.fst") ||
+            (filePresent(root,"graph/HCLr.fst") && filePresent(root,"graph/Gr.fst")));
+    }
+    /** Shared by the actual recognizer and the one automated native integration.
+     * A changed APK digest invalidates an earlier extracted model. */
+    static synchronized File installModel(Context context,String language,Runnable guard) throws IOException {
+        if (!"en".equals(language) && !"ru".equals(language) && !"kk".equals(language))
+            throw new IOException("Offline language not installed");
+        guard.run();
+        String asset="offline-stt/"+language;
+        String expected=version(context.getAssets().open(asset+"/trivo-model-version"));
+        File root=new File(context.getNoBackupFilesDir(),"offline-stt-v1");
         if (!root.mkdirs() && !root.isDirectory()) throw new IOException("Model storage unavailable");
         File ready=new File(root,language), stage=new File(root,language+".new");
-        if (new File(ready,"trivo-model-version").isFile() && new File(ready,"am/final.mdl").isFile()) return ready;
+        if (complete(ready)) {
+            try {
+                if (expected.equals(version(new FileInputStream(new File(ready,"trivo-model-version"))))) return ready;
+            } catch (IOException invalid) { /* repair from verified bundled assets */ }
+        }
         removeTree(stage);
         try {
-            copyAssets(getContext().getAssets(),"offline-stt/"+language,stage,new long[]{0},id);
-            if (!new File(stage,"trivo-model-version").isFile() || !new File(stage,"am/final.mdl").isFile())
+            copyAssets(context.getAssets(),asset,stage,new long[]{0},guard);
+            if (!complete(stage) || !expected.equals(version(new FileInputStream(new File(stage,"trivo-model-version")))))
                 throw new IOException("Bundled model incomplete");
-            requireActive(id);
+            guard.run();
             removeTree(ready);
             if (!stage.renameTo(ready)) throw new IOException("Model install failed");
             return ready;
@@ -113,14 +151,14 @@ public final class OfflineSpeechPlugin extends Plugin {
         final String id;
         try { id=job(call); } catch (Exception e) { call.reject("Invalid speech job"); return; }
         String language=call.getString("language");
-        if (!"en".equals(language) && !"ru".equals(language)) { call.reject("Offline language not installed"); return; }
-        if (!active.compareAndSet(null,id)) { call.reject("Speech engine busy"); return; }
+        if (!"en".equals(language) && !"ru".equals(language) && !"kk".equals(language)) { call.reject("Offline language not installed"); return; }
+        if (destroyed || !active.compareAndSet(null,id)) { call.reject("Speech engine busy"); return; }
         try {
             worker.execute(()->{
                 try {
                     requireActive(id);
                     release(); owner=id;
-                    File path=installModel(language,id);
+                    File path=installModel(getContext(),language,()->requireActive(id));
                     LibVosk.vosk_set_log_level(-1);
                     model=new Model(path.getAbsolutePath());
                     requireActive(id);
@@ -181,11 +219,11 @@ public final class OfflineSpeechPlugin extends Plugin {
         call.resolve();
     }
     @Override protected void handleOnDestroy() {
+        destroyed=true;
         active.set(null);
         // Drop queued work only after it has rejected its own PluginCall;
         // never close a recognizer from the UI thread while JNI is using it.
-        try { worker.execute(this::release); } catch (RejectedExecutionException ignored) {}
-        worker.shutdown();
+        worker.shutdown(); // terminated() releases worker-owned native resources even with a full queue
         super.handleOnDestroy();
     }
 }
