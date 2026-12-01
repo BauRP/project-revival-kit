@@ -65,3 +65,21 @@ describe("explicit native backup selection", () => {
       file("TrivoBackup-2026-02-30T00-00-00-000Z-00000000.tvc")],1000)).toEqual([]);
   });
 });
+
+import { safeAutomaticBackupsToPrune } from "../backup-files";
+describe("rotation retains the archive just created", () => {
+  const names = Array.from({length:9}, (_,i) =>
+    "TrivoAutoBackup-2026-11-" + String(i+1).padStart(2,"0") + "T01-20-30-000Z-00000000.tvc");
+  const file = (name:string) => ({name,type:"file",size:100});
+  it("retains a new archive even if clock correction makes it sort oldest", () => {
+    expect(safeAutomaticBackupsToPrune(names.map(file),names[0],1000,7))
+      .toEqual([names[2],names[1]]);
+  });
+  it("ignores directories, empty entries, manual copies and a missing publication", () => {
+    const rows = [file(names[0]),file(names[1]),file(names[2]),
+      {...file(names[3]),type:"directory"},{...file(names[4]),size:0},
+      file("TrivoBackup.tvc"),file(names[2]+".pending")];
+    expect(safeAutomaticBackupsToPrune(rows,names[0],1000,2)).toEqual([names[1]]);
+    expect(safeAutomaticBackupsToPrune(rows,names[8],1000,1)).toEqual([]);
+  });
+});

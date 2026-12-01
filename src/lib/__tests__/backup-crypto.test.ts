@@ -24,3 +24,10 @@ describe("portable offline backup V2", () => {
     await expect(encryptBackupV2("secret", "short")).rejects.toThrow();
   });
 });
+
+import { assertBackupV2PlaintextSize } from "../backup-crypto";
+it("enforces the same ciphertext ceiling before export as during restore", () => {
+  const limit=256*1024*1024/4*3-16;
+  expect(()=>assertBackupV2PlaintextSize(limit)).not.toThrow();
+  for(const size of [limit+1,NaN,-1,Infinity]) expect(()=>assertBackupV2PlaintextSize(size)).toThrow();
+});

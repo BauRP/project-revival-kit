@@ -115,3 +115,18 @@ describe("selected backup source safety", () => {
     expect(calls.readFile).not.toHaveBeenCalled();
   });
 });
+
+it("rejects overlapping restore requests without reading or importing twice", async () => {
+  let release!: (value: string) => void;
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered=resolve; });
+  calls.assertMatching.mockImplementation(() => undefined);
+  calls.decrypt.mockImplementationOnce(() => new Promise<string>(resolve => { release=resolve; entered(); }));
+  const first = importBackup("password","TrivoBackup.tvc");
+  await started;
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Another backup operation");
+  expect(calls.readFile).toHaveBeenCalledOnce();
+  release("{}");
+  await first;
+  expect(calls.importDump).toHaveBeenCalledOnce();
+});

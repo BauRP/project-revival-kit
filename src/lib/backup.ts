@@ -20,6 +20,7 @@ import { createDatedBackupFilename, isSafeBackupFilename, newestBackupFilename, 
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
+import { backupOperationGate } from "./backup-operation-gate";
 import { exportPortableChatPreferences, restorePortableChatPreferences } from "./backup-chat-preferences";
 import { onionFromPublicKey } from "./onion-id";
 import { exportMyProfileForBackup, restoreMyProfileFromBackup } from "./profile";
@@ -81,6 +82,9 @@ export async function exportBackup(
   password: string,
   filename: string = createDatedBackupFilename(),
 ): Promise<BackupExportResult> {
+  return backupOperationGate.run(() => writeEncryptedBackup(password, filename));
+}
+async function writeEncryptedBackup(password: string, filename: string): Promise<BackupExportResult> {
   if (!isSafeBackupFilename(filename)) throw new Error("Invalid backup filename");
   // Include both the message database and the validated signing/exchange keys
   // in the password-encrypted payload. Plaintext keys are never written to disk.
@@ -93,6 +97,9 @@ export async function exportBackup(
   const portable = makePortableBackupPackage(identity, dump, chatPreferences, localProfile);
   const envelope = await encryptBackupV2(JSON.stringify(portable), password);
   const json = JSON.stringify(envelope);
+  // The V2 envelope contains ASCII fields only. Never publish an archive
+  // whose encoded size the existing importer would reject.
+  assertBackupFileSize(json.length);
 
   if (isNative()) {
     // Never expose a partially written archive as the newest valid backup.
@@ -150,6 +157,12 @@ export async function importBackup(
   password: string,
   filename?: string,
   options: { allowEmptyDeviceIdentityTransfer?: boolean; source?: "documents" | "picker" } = {},
+): Promise<{ identityChanged: boolean }> {
+  return backupOperationGate.run(() => readEncryptedBackup(password, filename, options));
+}
+async function readEncryptedBackup(
+  password: string, filename: string | undefined,
+  options: { allowEmptyDeviceIdentityTransfer?: boolean; source?: "documents" | "picker" },
 ): Promise<{ identityChanged: boolean }> {
   let json: string;
 

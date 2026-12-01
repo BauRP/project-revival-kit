@@ -71,3 +71,16 @@ export function listLocalBackupEntries(items: readonly unknown[], maxBytes: numb
   return [...entries.values()].sort((a,b) =>
     (b.createdAt ?? -1) - (a.createdAt ?? -1) || b.filename.localeCompare(a.filename));
 }
+
+/** Count only actual, validated files. Always retain the just-written
+ * archive even when the device clock moved backwards. If publication is
+ * absent from the listing, prune nothing. Unknown files are untouched. */
+export function safeAutomaticBackupsToPrune(
+  items: readonly unknown[], savedFilename: string, maxBytes: number, keep = 7,
+): string[] {
+  if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("Invalid backup retention");
+  const copies = listLocalBackupEntries(items, maxBytes).filter(entry => entry.kind === "auto");
+  if (!copies.some(entry => entry.filename === savedFilename)) return [];
+  return copies.filter(entry => entry.filename !== savedFilename)
+    .slice(keep - 1).map(entry => entry.filename);
+}

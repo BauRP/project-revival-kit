@@ -11,7 +11,9 @@ import { isNative } from "./platform";
 import { getTotalBlobBytes } from "./dexie-db";
 import { exportBackup } from "./backup";
 import { Filesystem, Directory } from "@capacitor/filesystem";
-import { automaticBackupsToPrune, createDatedBackupFilename } from "./backup-files";
+import { safeAutomaticBackupsToPrune, createDatedBackupFilename } from "./backup-files";
+import { backupOperationGate } from "./backup-operation-gate";
+import { MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 
 const KEY = "trivo-auto-backup-v1";
 export const AUTO_BACKUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -100,6 +102,9 @@ export async function pauseAutomaticBackupsForWipe(): Promise<void> {
   wiping = true;
   for (const stop of monitors) stop();
   monitors.clear();
+  // Closes admission synchronously, even if a manual file picker or restore
+  // is already active. Do not erase databases/keys under a running restore.
+  await backupOperationGate.closeAndWait();
   if (running) await running;
   await preferenceMutationTail;
 }
@@ -124,13 +129,13 @@ export function runAutomaticBackupIfDue(): Promise<void> {
       // stale automatic export was still writing a NEW archive afterwards.
       // The user-visible disable completes only after an in-flight export.
       // Cross-WebView settings still use IndexedDB compare-and-swap.
-      const committedState = await changeAutoBackupPreference(async (): Promise<AutoBackupState | null> => {
+      const committedState = await changeAutoBackupPreference(async (): Promise<{ state: AutoBackupState; filename: string } | null> => {
         if (wiping) return null;
         const beforeExport = await dbGetStrict<unknown>("settings", KEY);
         if (!isAutoBackupState(beforeExport) ||
             beforeExport.sealed !== state.sealed ||
             beforeExport.lastSavedAt !== state.lastSavedAt) return null;
-        await exportBackup(plaintext, createDatedBackupFilename(new Date(), "auto"));
+        const saved = await exportBackup(plaintext, createDatedBackupFilename(new Date(), "auto"));
         const committed = { ...state, lastSavedAt: Date.now() };
         try {
           await dbPutIfUnchangedStrict("settings", KEY, state, committed);
@@ -138,22 +143,32 @@ export function runAutomaticBackupIfDue(): Promise<void> {
           if (error instanceof ConcurrentProtectedWriteError) return null;
           throw error;
         }
-        return committed;
+        return { state: committed, filename: saved.filename };
       });
       if (!committedState) return;
       lastFailedAt = 0;
       try {
-        const names = (await Filesystem.readdir({
-          path: "", directory: Directory.Documents,
-        })).files.map((entry) => entry.name);
-        for (const filename of automaticBackupsToPrune(names, 7)) {
+        // Serialize rotation with preference changes and manual restore.
+        // A busy manual operation wins; pruning can wait until next export.
+        await changeAutoBackupPreference(async () => {
           if (wiping) return;
-          const current = await dbGetStrict<unknown>("settings", KEY);
-          if (!isAutoBackupState(current) ||
-              current.sealed !== committedState.sealed ||
-              current.lastSavedAt !== committedState.lastSavedAt) return;
-          await Filesystem.deleteFile({ path: filename, directory: Directory.Documents });
-        }
+          await backupOperationGate.run(async () => {
+            const { files } = await Filesystem.readdir({ path: "", directory: Directory.Documents });
+            const { state: savedState, filename: savedFilename } = committedState;
+            for (const filename of safeAutomaticBackupsToPrune(files, savedFilename, MAX_BACKUP_FILE_BYTES, 7)) {
+              if (wiping) return;
+              const current = await dbGetStrict<unknown>("settings", KEY);
+              if (!isAutoBackupState(current) ||
+                  current.sealed !== savedState.sealed ||
+                  current.lastSavedAt !== savedState.lastSavedAt) return;
+              const stat = await Filesystem.stat({ path: filename, directory: Directory.Documents });
+              if (stat.type !== "file" || !Number.isSafeInteger(stat.size) ||
+                  stat.size <= 0 || stat.size > MAX_BACKUP_FILE_BYTES) continue;
+              if (wiping) return;
+              await Filesystem.deleteFile({ path: filename, directory: Directory.Documents });
+            }
+          });
+        });
       } catch (error) {
         console.warn("[backup] unable to prune older automatic snapshots", error);
       }

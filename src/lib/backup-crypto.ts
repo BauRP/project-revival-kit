@@ -7,6 +7,12 @@
  */
 const MAGIC = "TRIVO-BACKUP-V2";
 const ITERATIONS = 600_000;
+const MAX_ENCODED_CIPHERTEXT = 256 * 1024 * 1024;
+/** AES-GCM adds 16 bytes, Base64 rounds up to a group of four. */
+export function assertBackupV2PlaintextSize(size: number): void {
+  if (!Number.isSafeInteger(size) || size < 0 || size > (MAX_ENCODED_CIPHERTEXT / 4) * 3 - 16)
+    throw new Error("Backup is too large for the supported encrypted archive format");
+}
 const enc = new TextEncoder();
 const dec = new TextDecoder("utf-8", { fatal: true });
 
@@ -45,10 +51,15 @@ async function derive(password: string, salt: Uint8Array, iterations: number): P
   );
 }
 export async function encryptBackupV2(plaintext: string, password: string): Promise<BackupEnvelopeV2> {
+  // Reject obviously oversized input before encoding, then enforce UTF-8
+  // byte size before costly PBKDF2/encryption and Base64 expansion.
+  assertBackupV2PlaintextSize(plaintext.length);
+  const encoded = enc.encode(plaintext);
+  assertBackupV2PlaintextSize(encoded.length);
   const salt = crypto.getRandomValues(new Uint8Array(32));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await derive(password, salt, ITERATIONS);
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, enc.encode(plaintext));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
   return {
     magic: MAGIC, kdf: "PBKDF2-SHA256", iterations: ITERATIONS,
     salt: base64(salt), cipher: "AES-256-GCM", iv: base64(iv),
@@ -68,7 +79,7 @@ export async function decryptBackupV2(envelope: BackupEnvelopeV2, password: stri
   // Avoid allocating massive hostile base64 blobs before the size is checked.
   // Restrict untrusted uploads before decoding or deriving an expensive key.
   // The envelope is JSON/base64, so enforce the encoded size as well.
-  const ciphertext = bytes(envelope.ciphertext, 256 * 1024 * 1024);
+  const ciphertext = bytes(envelope.ciphertext, MAX_ENCODED_CIPHERTEXT);
   if (ciphertext.length < 16) throw new Error("Invalid backup ciphertext");
   const key = await derive(password, salt, envelope.iterations);
   try {
