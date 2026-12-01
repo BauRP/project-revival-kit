@@ -366,3 +366,9 @@ trivo-sync-elite-main/
 
 - Completed-blob AES-GCM seal/verify and open paths wipe owned temporary plaintext buffers on success/failure; copied raw local key and local-record encoded/decoded buffers are wiped after WebCrypto. JS strings, Blob copies and platform internals cannot be guaranteed erased. No encryption format changes.
 - Per-reader single-flight prevents concurrent cache overwrite; close rejects late plaintext/encrypted reads. Recheck close and durable authorization after the Dexie await, wipe output on failure; duplicate-authentication reads discard verified plaintext immediately. Two targeted regressions for concurrency and close. No native queue or full-history encryption claim.
+
+## 63. Сверка разрешения уведомлений и отменяемое чтение речи (2026-12-02)
+
+- Build-483 completed/success, API35 actual native test passed: English synthetic speech contains count word, RU/KK bundled model load and silence inference. APK, integrity and existing automated Android checks passed. No claim of RU/KK recognition accuracy or measured five-minute performance.
+- Incoming notification rechecks canonical contact revocation and consumed-media authority with message in the existing read transaction; missing/changed attachment identity or malformed one-time state suppresses stale previews, including after permission waits. Existing contact-only and mute policy preserved. A notification already submitted to OS cannot be recalled by this check.
+- Bounded audio read cancels a stalled ReadableStream without waiting for producer cancellation; speech fetch and stream waits are abort-raced, discard late owned data, clear compressed buffer when still attached. Four focused regression tests, no dependencies, schema or protocol changes. Native dispatch/full history protection remain unfinished.

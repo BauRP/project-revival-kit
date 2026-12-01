@@ -52,12 +52,15 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   document.addEventListener("visibilitychange",hide);
   if(signal.aborted || document.hidden)job.abort();
   const timeout=setTimeout(()=>job.abort(),STT_TIMEOUT_MS);
+  let encoded:ArrayBuffer|null=null;
   let decoded:AudioBuffer|undefined;
   let mono:AudioBuffer|undefined;
   try {
     check(job.signal);
-    const response=await fetch(src,{signal:job.signal,redirect:"error"});
-    const encoded=await readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES);
+    const response=await awaitSpeechStep(fetch(src,{signal:job.signal,redirect:"error"}),job.signal,
+      late=>{void late.body?.cancel().catch(()=>{});});
+    encoded=await awaitSpeechStep(readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES,job.signal),
+      job.signal,late=>{if(late?.byteLength)new Uint8Array(late).fill(0);});
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);
     // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
@@ -100,6 +103,9 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     document.removeEventListener("visibilitychange",hide);
     unsubscribe();
     void bridge.cancel({jobId:id}).catch(()=>{});
+    // decodeAudioData may detach the input. Clear still-owned compressed
+    // bytes on every earlier exit without touching detached buffers.
+    if(encoded?.byteLength)new Uint8Array(encoded).fill(0);
     if(mono)zeroAudio(mono);
     if(decoded && decoded!==mono)zeroAudio(decoded);
     if(active===job)active=null;

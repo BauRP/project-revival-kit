@@ -30,3 +30,25 @@ describe("private audio waveform memory and network policy", () => {
     expect(await readBoundedWaveformBytes(new Response("ok"),0)).toBeNull();
   });
 });
+
+
+describe("bounded private audio cancellation", () => {
+  it("cancels a stalled stream without waiting for its underlying producer", async () => {
+    const controller = new AbortController();
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      cancel() { cancelled = true; return new Promise<void>(()=>{}); },
+    });
+    const pending = readBoundedWaveformBytes(new Response(stream), 16, controller.signal);
+    controller.abort();
+    expect(await pending).toBeNull();
+    expect(cancelled).toBe(true);
+  });
+  it("does not wait on a stalled cancel when the stream exceeds the budget", async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(Uint8Array.of(1,2,3,4)); },
+      cancel() { return new Promise<void>(()=>{}); },
+    });
+    expect(await readBoundedWaveformBytes(new Response(stream), 3)).toBeNull();
+  });
+});

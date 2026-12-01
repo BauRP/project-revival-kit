@@ -146,3 +146,36 @@ describe("bounded duplicate notification suppression", () => {
     stop();
   });
 });
+
+
+describe("durable notification revocation", () => {
+  it("suppresses an unsanitized consumed attachment even with a damaged marker", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    try {
+      const once = {...message, oneTimeView:true, media:{id:"media",fileId:"private-file",type:"image" as const,url:"",name:"private.png",size:1,mimeType:"image/png"}};
+      calls.message.mockResolvedValue(once);
+      calls.marker.mockImplementation(async (key: string) =>
+        key === "consumed-media::private-file" ? {} : undefined);
+      await receive(once);
+      expect(calls.notify).not.toHaveBeenCalled();
+    } finally { stop(); }
+  });
+  it("rechecks contact revocation and attachment identity after notification admission", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    try {
+      const media = {id:"media",fileId:"first",type:"image" as const,url:"",name:"photo.png",size:1,mimeType:"image/png"};
+      const incoming = {...message,media};
+      calls.message.mockResolvedValue(incoming);
+      calls.notify.mockImplementation(async (_title, _body, _policy, recheck) => {
+        calls.marker.mockImplementation(async (key: string) =>
+          key === JSON.stringify(["removed-contact",peer]) ? {} : undefined);
+        expect(await recheck()).toBeNull();
+        calls.marker.mockResolvedValue(undefined);
+        calls.message.mockResolvedValue({...incoming, media:{...media,fileId:"changed"}});
+        expect(await recheck()).toBeNull();
+      });
+      await receive(incoming);
+      expect(calls.notify).toHaveBeenCalledOnce();
+    } finally { stop(); }
+  });
+});

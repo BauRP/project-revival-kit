@@ -6,7 +6,9 @@ import { onP2PMessage, getChatMeta, type P2PMessage } from "./p2p";
 import { dxdb, type StoredMessage } from "./dexie-db";
 import { getChatPreferences } from "./chat-preferences";
 import { shouldBlockIncoming } from "./contacts-filter";
-import { deletedMessageKey, hasStoredDeletedMessageMarker } from "./message-deletion-policy";
+import { deletedMessageKey, hasStoredDeletedMessageMarker, messageMediaFileId } from "./message-deletion-policy";
+import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
+import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage } from "./notifications";
@@ -32,7 +34,16 @@ export function startIncomingNotificationMonitor(self: string): () => void {
         const current = await dxdb.messages.get(message.id);
         if (!current || hasStoredDeletedMessageMarker(
           await dxdb.lifecycle.get(deletedMessageKey(message.id)),
+        ) || hasStoredContactRevocation(
+          await dxdb.lifecycle.get(removedContactKey(message.from)),
         )) return undefined;
+        const fileId = messageMediaFileId(current);
+        // The consumed-file tombstone is authoritative even if the old
+        // message row has not yet been sanitized after a crash or restore.
+        if (fileId && hasStoredConsumedMediaMarker(
+          await dxdb.lifecycle.get(consumedMediaKey(fileId)),
+        )) return undefined;
+        if (fileId !== messageMediaFileId(message)) return undefined;
         return current;
       });
       const snapshot = await readCurrent();
@@ -43,7 +54,9 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       const prefs = await getChatPreferences(message.from);
       const current = await readCurrent();
       if (!current || !sameMessageBody(snapshot, current) ||
-          current.oneTimeView !== message.oneTimeView || current.oneTimeConsumed === true)
+          current.oneTimeView !== message.oneTimeView ||
+          (current.oneTimeView !== undefined && typeof current.oneTimeView !== "boolean") ||
+          (current.oneTimeConsumed !== undefined && current.oneTimeConsumed !== false))
         return null;
       const stored: StoredMessage = { ...current, text: opened.text };
       // Do not show content captured before deletion, expiry or identity
