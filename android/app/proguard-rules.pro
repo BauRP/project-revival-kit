@@ -96,3 +96,8 @@
 
 # --- AndroidX LocalBroadcastManager --------------------------
 -keep class androidx.localbroadcastmanager.content.LocalBroadcastManager { *; }
+
+# Offline speech JNI/JNA symbols
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-dontwarn com.sun.jna.**

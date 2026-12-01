@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Play, Pause } from "lucide-react";
 import TranscriptionPlate from "./TranscriptionPlate";
 import { canReadWaveformLocally, readBoundedWaveformBytes } from "@/lib/waveform-policy";
+import { isLocalSpeechAudio } from "@/lib/offline-speech-policy";
 
 interface AudioWaveformPlayerProps {
   src: string;
@@ -34,11 +35,11 @@ const AudioWaveformPlayer = ({ src, name, sent }: AudioWaveformPlayerProps) => {
       (_, i) => 0.22 + (i % 5) * 0.11);
     const generatePeaks = async () => {
       try {
-        if (!canReadWaveformLocally(src, window.location.origin)) {
+        if (!canReadWaveformLocally(src, window.location.origin) || !isLocalSpeechAudio(src,window.location.origin)) {
           setPeaks(fallback);
           return;
         }
-        const response = await fetch(src, { signal: controller.signal });
+        const response = await fetch(src, { signal: controller.signal, redirect: "error" });
         const data = await readBoundedWaveformBytes(response);
         if (!data || disposed) {
           if (!disposed) setPeaks(fallback);
@@ -146,7 +147,7 @@ const AudioWaveformPlayer = ({ src, name, sent }: AudioWaveformPlayerProps) => {
       <div className="flex items-center gap-2.5">
         <audio
           ref={audioRef}
-          src={src}
+          src={typeof window !== "undefined" && isLocalSpeechAudio(src,window.location.origin) ? src : undefined}
           preload="metadata"
           onLoadedMetadata={(e) => setDuration((e.target as HTMLAudioElement).duration)}
           onPlay={() => setPlaying(true)}

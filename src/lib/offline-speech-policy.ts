@@ -1,0 +1,32 @@
+export type OfflineSpeechLanguage = "ru" | "en";
+export const STT_MAX_SECONDS = 120;
+export const STT_RATE = 16000;
+export const STT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
+export const STT_MAX_DECODED_SAMPLES = 24_000_000;
+export const STT_CHUNK_BYTES = 32768;
+
+export function isLocalSpeechAudio(src: string, origin: string): boolean {
+  try {
+    const url = new URL(src);
+    return url.protocol === "blob:" && url.origin === new URL(origin).origin;
+  } catch { return false; }
+}
+export function validateSpeechAudioShape(duration: number, rate: number, channels: number, frames: number): void {
+  if (!Number.isFinite(duration) || duration <= 0 || duration > STT_MAX_SECONDS ||
+      !Number.isSafeInteger(rate) || rate < 8000 || rate > 192000 ||
+      !Number.isSafeInteger(channels) || channels < 1 || channels > 8 ||
+      !Number.isSafeInteger(frames) || frames <= 0 || frames * channels > STT_MAX_DECODED_SAMPLES)
+    throw new Error("Unsupported voice duration or decoded audio size");
+}
+export function encodeSpeechPcmChunk(samples: Float32Array): Uint8Array {
+  if (!samples.length || samples.length * 2 > STT_CHUNK_BYTES)
+    throw new Error("Invalid speech PCM chunk length");
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i=0;i<samples.length;i++) {
+    if (!Number.isFinite(samples[i])) throw new Error("Invalid speech sample");
+    const n=Math.max(-1,Math.min(1,samples[i]));
+    view.setInt16(i*2,Math.round(n<0?n*32768:n*32767),true);
+  }
+  return bytes;
+}

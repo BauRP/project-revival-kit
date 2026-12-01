@@ -1,0 +1,89 @@
+import { registerPlugin } from "@capacitor/core";
+import { hasNativePlugin, platform } from "./platform";
+import { readBoundedWaveformBytes } from "./waveform-policy";
+import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
+  STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE,
+  type OfflineSpeechLanguage } from "./offline-speech-policy";
+
+const bridge=registerPlugin<{
+  begin(args:{jobId:string;language:OfflineSpeechLanguage}):Promise<void>;
+  append(args:{jobId:string;pcm:string}):Promise<void>;
+  finish(args:{jobId:string}):Promise<{text:string}>;
+  cancel(args:{jobId:string}):Promise<void>;
+}>("OfflineSpeech");
+let active: AbortController | null=null;
+let closed=false;
+export function offlineSpeechAvailable():boolean {
+  return !closed && platform()==="android" && hasNativePlugin("OfflineSpeech");
+}
+export function cancelOfflineSpeechForWipe():void {closed=true;active?.abort();}
+function check(signal:AbortSignal) {
+  if (signal.aborted || closed) throw new DOMException("Speech cancelled","AbortError");
+}
+function base64(bytes:Uint8Array):string {
+  let text="";
+  for(let offset=0;offset<bytes.length;offset+=8192) text+=String.fromCharCode(...bytes.subarray(offset,offset+8192));
+  return btoa(text);
+}
+export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLanguage,
+  signal:AbortSignal, onProgress:(ratio:number)=>void=()=>{}):Promise<string> {
+  if (!offlineSpeechAvailable() || typeof window==="undefined" || !isLocalSpeechAudio(src,window.location.origin))
+    throw new Error("Local offline speech unavailable");
+  if (active) throw new Error("Another speech job is active");
+  const job=new AbortController();
+  active=job;
+  const id=crypto.randomUUID();
+  const abort=()=>job.abort();
+  const nativeCancel=()=>{void bridge.cancel({jobId:id}).catch(()=>{});};
+  const hide=()=>{if(document.hidden)job.abort();};
+  signal.addEventListener("abort",abort,{once:true});
+  job.signal.addEventListener("abort",nativeCancel,{once:true});
+  document.addEventListener("visibilitychange",hide);
+  if(signal.aborted || document.hidden)job.abort();
+  const timeout=setTimeout(()=>job.abort(),180000);
+  let decoded:AudioBuffer|undefined;
+  let mono:AudioBuffer|undefined;
+  try {
+    check(job.signal);
+    const response=await fetch(src,{signal:job.signal,redirect:"error"});
+    const encoded=await readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES);
+    if(!encoded)throw new Error("Voice recording unavailable or too large");
+    check(job.signal);
+    // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
+    const decoder=new OfflineAudioContext(1,1,STT_RATE);
+    decoded=await decoder.decodeAudioData(encoded);
+    validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
+    check(job.signal);
+    const frames=Math.min(STT_RATE*STT_MAX_SECONDS,Math.ceil(decoded.duration*STT_RATE));
+    const offline=new OfflineAudioContext(1,frames,STT_RATE);
+    const source=offline.createBufferSource();
+    source.buffer=decoded;source.connect(offline.destination);source.start();
+    mono=await offline.startRendering();
+    source.disconnect();source.buffer=null;
+    check(job.signal);
+    await bridge.begin({jobId:id,language});
+    const samples=mono.getChannelData(0);
+    const step=STT_CHUNK_BYTES/2;
+    for(let i=0;i<samples.length;i+=step){
+      check(job.signal);
+      const bytes=encodeSpeechPcmChunk(samples.subarray(i,Math.min(i+step,samples.length)));
+      try {await bridge.append({jobId:id,pcm:base64(bytes)});} finally {bytes.fill(0);}
+      check(job.signal);
+      onProgress(Math.min(0.99,(i+step)/samples.length));
+    }
+    const result=await bridge.finish({jobId:id});
+    check(job.signal);
+    if(typeof result?.text!=="string"||result.text.length>100000)throw new Error("Invalid offline transcript");
+    onProgress(1);
+    return result.text.trim();
+  } finally {
+    clearTimeout(timeout);
+    signal.removeEventListener("abort",abort);
+    job.signal.removeEventListener("abort",nativeCancel);
+    document.removeEventListener("visibilitychange",hide);
+    await bridge.cancel({jobId:id}).catch(()=>{});
+    if(mono)mono.getChannelData(0).fill(0);
+    if(decoded)for(let i=0;i<decoded.numberOfChannels;i++)decoded.getChannelData(i).fill(0);
+    if(active===job)active=null;
+  }
+}

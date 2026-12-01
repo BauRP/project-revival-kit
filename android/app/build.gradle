@@ -6,6 +6,10 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
     ndkVersion rootProject.ext.ndkVersion
 
+    sourceSets {
+        main.assets.srcDir 'generated-stt-assets'
+    }
+
     buildFeatures {
         buildConfig = true
     }
@@ -100,6 +104,10 @@ repositories {
 }
 
 dependencies {
+    // Offline ASR: pinned CPU runtime, no service or microphone permission.
+    implementation 'com.alphacephei:vosk-android:0.3.75'
+    implementation 'net.java.dev.jna:jna:5.18.1@aar'
+
     // ── Tor Hidden Service transport ──
     implementation 'info.guardianproject:tor-android:0.4.5.7'
     implementation 'info.guardianproject:jtorctl:0.4.5.7'

@@ -153,6 +153,9 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Prepare verified bundled offline speech models
+        run: python3 scripts/prepare-offline-stt.py
+
       - name: Run Android JVM tests and build APK (debug)
         working-directory: android
         run: ./gradlew clean testDebugUnitTest assembleDebug --no-daemon --stacktrace

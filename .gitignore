@@ -33,3 +33,6 @@ dist-ssr
 
 www
 .output
+
+# Generated, checksum-verified speech assets (CI/build-time only)
+/android/app/generated-stt-assets/
