@@ -92,3 +92,21 @@ describe("authenticated scheduled routing and time", () => {
     })).rejects.toThrow("verification failed");
   });
 });
+
+describe("authenticated scheduled expiry compatibility", () => {
+  const row={id:"retention",chatId:"TRIVO_MOCK_PEER_999",text:"private",createdAt:100,scheduledAt:200,silent:false};
+  it("keeps legacy V2 binding byte-for-byte and binds optional new deadlines", () => {
+    expect(scheduledTextContext(row)).toBe(JSON.stringify(["trivo-schedule",2,row.id,row.chatId,200,100,false]));
+    expect(scheduledTextContext({...row,deleteAt:300})).not.toBe(scheduledTextContext(row));
+    expect(scheduledTextContext({...row,deleteAt:300,attempts:2})).toBe(scheduledTextContext({...row,deleteAt:300}));
+  });
+  it("cannot remove or extend an authenticated deadline by altering plaintext metadata", async () => {
+    let binding="";
+    const io={sealBoundScheduledText:async ({context}:{context:string})=>{binding=context;return {sealed:"iv.ct"};},openBoundScheduledText:async ({context}:{context:string})=>{if(context!==binding)throw Error("authentication failed");return {plaintext:row.text};}};
+    const withExpiry={...row,deleteAt:300};
+    const text=await sealBoundSchedule(withExpiry,io);
+    await expect(openBoundSchedule({...withExpiry,text},io)).resolves.toBe(row.text);
+    await expect(openBoundSchedule({...withExpiry,text,deleteAt:400},io)).rejects.toThrow();
+    await expect(openBoundSchedule({...row,text},io)).rejects.toThrow();
+  });
+});

@@ -262,3 +262,23 @@ describe("private scheduled message management", () => {
     expect(matchesScheduledSelection(selection,undefined)).toBe(false);
   });
 });
+
+import { scheduledRetentionExpired } from "../scheduled-policy";
+describe("immutable scheduled retention", () => {
+  const row = { id:"retained",chatId:onionFromPublicKey(new Uint8Array(32)),text:"private",silent:false,createdAt:50,scheduledAt:100,deleteAt:200 };
+  it("validates the original deadline and never extends it on retry", () => {
+    validateScheduledItem(row);
+    expect(nextScheduledRetry(row,150).deleteAt).toBe(200);
+    expect(scheduledRetentionExpired(row,199)).toBe(false);
+    expect(scheduledRetentionExpired(row,200)).toBe(true);
+    expect(scheduledRetentionExpired({...row,deleteAt:undefined},500)).toBe(false);
+    for (const deleteAt of [100,99,NaN,Infinity,0]) expect(()=>validateScheduledItem({...row,deleteAt})).toThrow(/retention/);
+  });
+  it("protects deadline in compare-and-swap and queue selection", () => {
+    expect(sameScheduledState(row,{...row,deleteAt:201})).toBe(false);
+    expect(sameScheduledState(row,{...row,deleteAt:undefined})).toBe(false);
+    const entry=scheduledListEntry(row,row.chatId)!;
+    expect(entry.deleteAt).toBe(200);
+    expect(matchesScheduledSelection(entry,{...row,deleteAt:201})).toBe(false);
+  });
+});

@@ -126,7 +126,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                 {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : copy.failed}</p>}
                 {!loading && !listError && !entries.length && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
                 {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">
-                  <span className="min-w-0 break-words">{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
+                  <span className="min-w-0 break-words">{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""}{entry.deleteAt !== undefined ? ` · ${language === "ru" ? "Исчезнет" : language === "kk" ? "Жойылады" : "Expires"} ${new Date(entry.deleteAt).toLocaleString(language)}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
                   <button type="button" className="shrink-0 text-destructive disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
                 </div>)}
                 {(page > 0 || (page + 1) * 30 < total) && <div className="flex justify-between text-xs">

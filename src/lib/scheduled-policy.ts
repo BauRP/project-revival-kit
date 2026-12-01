@@ -7,6 +7,7 @@ import { isLocalSupportPeer } from "./local-only-peer-policy";
  */
 export interface ScheduledRetryState {
   scheduledAt: number;
+  deleteAt?: number;
   nextAttemptAt?: number;
   attempts?: number;
 }
@@ -87,12 +88,14 @@ export const MAX_SEALED_SCHEDULED_TEXT_LENGTH =
   4 * Math.ceil((3 * MAX_SCHEDULED_TEXT_UNITS + 16) / 3);
 
 /** A durable schedule cannot be changed while its sealed Tor frame exists. */
-export function validateScheduledItem(item: { id: string; chatId: string; text: string; scheduledAt: number; silent: boolean }): void {
+export function validateScheduledItem(item: { id: string; chatId: string; text: string; scheduledAt: number; silent: boolean; deleteAt?: number }): void {
   if (typeof item.id !== "string" || !item.id || item.id.length > 128 || /[\u0000-\u001f\u007f]/.test(item.id)) throw new Error("Invalid scheduled message ID");
   if (typeof item.chatId !== "string" || !item.chatId || item.chatId.length > 128) throw new Error("Invalid scheduled destination");
   if (typeof item.text !== "string" || !item.text.trim() || item.text.length > MAX_SCHEDULED_TEXT_UNITS) throw new Error("Invalid scheduled text");
   if (!Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0) throw new Error("Invalid scheduled time");
   if (typeof item.silent !== "boolean") throw new Error("Invalid scheduled notification mode");
+  if (item.deleteAt !== undefined && (!Number.isSafeInteger(item.deleteAt) || item.deleteAt <= item.scheduledAt))
+    throw new Error("Invalid scheduled retention deadline");
 }
 
 /**
@@ -105,7 +108,7 @@ export function validateScheduledItem(item: { id: string; chatId: string; text: 
 export function validateStoredScheduledItem(
   item: {
     id: string; chatId: string; text: string; silent: boolean;
-    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number;
+    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number; deleteAt?: number;
   },
   encrypted: boolean,
 ): void {
@@ -152,6 +155,7 @@ export function sameScheduledState(
 ): boolean {
   return sameScheduledIdentity(expected, current) &&
     current?.silent === expected.silent &&
+    current?.deleteAt === expected.deleteAt &&
     current?.attempts === expected.attempts &&
     current?.nextAttemptAt === expected.nextAttemptAt;
 }
@@ -193,6 +197,7 @@ export interface ScheduledListEntry {
   createdAt: number;
   scheduledAt: number;
   silent: boolean;
+  deleteAt?: number;
 }
 export function scheduledListEntry(value: unknown, chatId: string): ScheduledListEntry | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -202,12 +207,22 @@ export function scheduledListEntry(value: unknown, chatId: string): ScheduledLis
       /[\u0000-\u001f\u007f]/.test(row.id) ||
       !Number.isSafeInteger(row.createdAt) || row.createdAt <= 0 ||
       !Number.isSafeInteger(row.scheduledAt) || row.scheduledAt <= 0 ||
-      typeof row.silent !== "boolean") return null;
+      typeof row.silent !== "boolean" ||
+      (row.deleteAt !== undefined && (!Number.isSafeInteger(row.deleteAt) || row.deleteAt <= row.scheduledAt))) return null;
   return { id: row.id, chatId: row.chatId, createdAt: row.createdAt,
-    scheduledAt: row.scheduledAt, silent: row.silent };
+    scheduledAt: row.scheduledAt, silent: row.silent,
+    ...(row.deleteAt === undefined ? {} : { deleteAt: row.deleteAt }) };
 }
 export function matchesScheduledSelection(expected: ScheduledListEntry, value: unknown): boolean {
   const current = scheduledListEntry(value, expected.chatId);
   return !!current && current.id === expected.id && current.createdAt === expected.createdAt &&
-    current.scheduledAt === expected.scheduledAt && current.silent === expected.silent;
+    current.scheduledAt === expected.scheduledAt && current.silent === expected.silent &&
+    current.deleteAt === expected.deleteAt;
+}
+
+/** A deadline belongs to the original scheduled time, not an eventual retry.
+ * Authenticated expired schedules can be retired without sending their text. */
+export function scheduledRetentionExpired(item: ScheduledRetryState, now = Date.now()): boolean {
+  return item.deleteAt !== undefined && Number.isSafeInteger(item.deleteAt) &&
+    item.deleteAt > item.scheduledAt && Number.isSafeInteger(now) && now >= item.deleteAt;
 }

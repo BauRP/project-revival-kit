@@ -1,4 +1,4 @@
-import { scheduledListEntry, matchesScheduledSelection, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow } from "./scheduled-policy";
+import { scheduledListEntry, matchesScheduledSelection, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -23,6 +23,7 @@ export interface ScheduledItem {
   text: string;
   silent: boolean;
   scheduledAt: number; // epoch ms
+  deleteAt?: number; // immutable expiry chosen when scheduling
   createdAt: number;
   attempts?: number; // retained across retries; never reset the scheduled item
   nextAttemptAt?: number; // separate from immutable scheduledAt
@@ -317,6 +318,7 @@ export async function enqueue(
     text: item.text,
     silent: item.silent,
     scheduledAt: item.scheduledAt,
+    ...(item.deleteAt === undefined ? {} : { deleteAt: item.deleteAt }),
     createdAt: Date.now(),
     attempts: 0,
   };
@@ -328,6 +330,7 @@ export async function enqueue(
   // enqueue rather than quietly saving a plaintext fallback.
   await serialized(async () => {
     const persisted: ScheduledItem = { ...full, text: await protectScheduledItem(full) };
+    if (closed) throw new Error("Scheduled outbox is closed");
     await tx("readwrite", (s) => s.add(persisted));
   });
   scheduleNextWake();
@@ -381,7 +384,7 @@ async function fireDue() {
         // The recipient may have been blocked after this schedule was saved.
         // Keep the durable schedule for future unblocking; do not dispatch it
         // to either a mounted sender or the fallback P2P path.
-        if (!chatAllowsOutbound(await getChatPreferences(current.chatId))) {
+        if (!scheduledRetentionExpired(current) && !chatAllowsOutbound(await getChatPreferences(current.chatId))) {
           // A block is not a network failure. Preserve retry attempts and
           // keep the durable encrypted item available after unblocking.
           await updateScheduledIfCurrent(current, (store, latest) => {
@@ -392,6 +395,14 @@ async function fireDue() {
         const decrypted = await revealScheduledItem(current);
         const dispatch: ScheduledItem = { ...current, text: decrypted };
         validateScheduledItem(dispatch);
+        // Never delete based solely on unauthenticated expiry metadata.
+        // A bound row must first authenticate; corrupt rows remain recoverable.
+        const retireExpired = async (): Promise<boolean> => {
+          if (!scheduledRetentionExpired(dispatch)) return false;
+          if (!closed) await updateScheduledIfCurrent(current, store => { store.delete(current.id); });
+          return true;
+        };
+        if (await retireExpired()) return;
 
         // Decryption and identity initialization can take time. Recheck the
         // durable row and block setting as close to dispatch as possible.
@@ -404,14 +415,14 @@ async function fireDue() {
           if (closed || !latest || !sameScheduledState(current, latest) ||
               scheduledWakeAt(latest) > Date.now()) return false;
           const allowed = chatAllowsOutbound(await getChatPreferences(current.chatId));
-          if (closed) return false;
+          if (closed || await retireExpired()) return false;
           if (!allowed) {
             await updateScheduledIfCurrent(current, (store, row) => {
               store.put(nextBlockedScheduledCheck(row, Date.now()));
             });
             return false;
           }
-          return true;
+          return !await retireExpired();
         };
         if (!await stillAllowed()) return;
         const sender = senders.get(current.chatId);
@@ -436,6 +447,7 @@ async function fireDue() {
             timestamp: dispatch.scheduledAt,
             status: "pending",
             silent: dispatch.silent,
+            deleteAt: dispatch.deleteAt,
           });
         }
         await updateScheduledIfCurrent(current, (store) => {
@@ -443,7 +455,7 @@ async function fireDue() {
         });
       });
     } catch (e) {
-      console.error("[outbox] send failed", item.id, e);
+      console.warn("[outbox] scheduled delivery deferred");
       // Retain the same immutable identity; never resurrect an item cancelled
       // during an async send or replace a newly scheduled item with old data.
       await serialized(async () => {

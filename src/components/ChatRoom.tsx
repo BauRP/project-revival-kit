@@ -813,13 +813,18 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     skipClear?: boolean;
     messageId?: string;
     scheduledTimestamp?: number;
+    scheduledDeleteAt?: number;
   }) => {
     const sourceText = override?.text ?? input;
     const isSilent = override?.silent ?? silent;
-    if (!sourceText.trim() || !userId) return;
+    if (!sourceText.trim() || !userId) {
+      if (override?.messageId) throw new Error("Scheduled sender unavailable");
+      return;
+    }
+    const isScheduled = override?.messageId !== undefined;
 
     // ── Edit mode: write the new text to the local lifecycle store and exit edit mode.
-    if (editingId) {
+    if (editingId && !isScheduled) {
       const newText = input.trim();
       try {
         await fsEditMessage(userId, chatId, editingId, newText);
@@ -839,7 +844,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     // Block 5: prepend the quoted reply preview to the outgoing text. Persists
     // through the P2P transport as plain markdown-style quotation, so both ends
     // see the threaded context without requiring a schema migration.
-    const quoted = replyTo
+    const quoted = !isScheduled && replyTo
       ? replyTo.preview
           .split("\n")
           .map((line) => `> ${line}`)
@@ -848,7 +853,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     let currentInput = quoted + sourceText;
 
     // V6 §3 — Mirror-Inverse Instant Swap (only when toggle is ACTIVE).
-    if (translatorActive) {
+    if (translatorActive && !isScheduled) {
       try {
         const swapped = await translateOutgoingInverse(sourceText);
         if (swapped && swapped.trim()) {
@@ -869,8 +874,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       text: currentInput,
       timestamp: override?.scheduledTimestamp ?? Date.now(),
       status: "pending",
-      deleteAt: getDeleteAt(override?.scheduledTimestamp ?? Date.now(), disappearingDuration),
-      silent: isSilent || undefined,
+      deleteAt: isScheduled ? override?.scheduledDeleteAt : getDeleteAt(Date.now(), disappearingDuration),
+      silent: isScheduled ? isSilent : isSilent || undefined,
     };
 
     // БОСС: Сразу добавляем в список, чтобы не было задержки
@@ -894,9 +899,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     if (!override?.skipClear) {
       setInput("");
     }
-    setReplyTo(null);
-    setShowEmoji(false);
-    setSessionStarted(false);
+    if (!isScheduled) {
+      setReplyTo(null);
+      setShowEmoji(false);
+      setSessionStarted(false);
+    }
 
     const peerId = chatId;
 
@@ -1497,17 +1504,17 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         const sender = await ensureLocalIdentity();
         await sendP2PMessage(chatId, {
           id: item.id, from: sender, to: chatId, text: item.text,
-          timestamp: item.scheduledAt, status: "pending", silent: item.silent,
+          timestamp: item.scheduledAt, status: "pending", silent: item.silent, deleteAt: item.deleteAt,
         });
         setMessages((prev) => prev.some((m) => m.id === item.id) ? prev : [
           ...prev, { id: item.id, text: item.text, sent: true,
             time: new Date(item.scheduledAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            status: "pending", silent: item.silent },
+            status: "pending", silent: item.silent, deleteAt: item.deleteAt },
         ]);
       } else {
         await sendMessageRef.current({
           text: item.text, silent: item.silent, skipClear: true,
-          messageId: item.id, scheduledTimestamp: item.scheduledAt,
+          messageId: item.id, scheduledTimestamp: item.scheduledAt, scheduledDeleteAt: item.deleteAt,
         });
       }
     });
@@ -2448,8 +2455,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         oneTimeView={oneTimeView}
         onToggleOneTimeView={() => setOneTimeView((v) => !v)}
         onSchedule={() => {
-          if (!input.trim()) {
-            toast({ title: "Type a message first" });
+          if (!input.trim() || editingId) {
+            toast({ title: editingId ? "Finish editing before scheduling" : "Type a message first" });
             return;
           }
           setScheduleScope(captureScope);
@@ -2480,14 +2487,16 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         key={captureScope}
         open={showSchedule}
         chatId={chatId}
-        canCreate={!!userId && !!input.trim()}
+        canCreate={!!userId && !!input.trim() && !editingId}
         onClose={() => setScheduleScope(null)}
         onConfirm={async (epochMs) => {
           const text = input;
-          if (!userId || !text.trim()) throw new Error("No message to schedule");
+          if (!userId || !text.trim() || editingId) throw new Error("No message to schedule");
           const wasSilent = silent;
-          await enqueueOutbox({ chatId, text, silent: wasSilent, scheduledAt: epochMs });
-          setInput("");
+          const prefs = await getChatPreferences(chatId);
+          const deleteAt = getDeleteAt(epochMs, prefs.disappearingDuration ?? "off");
+          await enqueueOutbox({ chatId, text, silent: wasSilent, scheduledAt: epochMs, deleteAt });
+          setInput(latest => latest === text ? "" : latest);
           toast({
             title: "Scheduled",
             description: `Will send at ${new Date(epochMs).toLocaleString()}`,

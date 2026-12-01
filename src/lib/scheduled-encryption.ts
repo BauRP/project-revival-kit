@@ -60,7 +60,10 @@ export function scheduledTextContext(item: ScheduledQueueSnapshot): string {
   validateScheduledItem({ ...item, text: "protected" });
   if (!canScheduleRecipient(item.chatId) || !Number.isSafeInteger(item.createdAt) || item.createdAt <= 0)
     throw new Error("Invalid protected schedule context");
-  return JSON.stringify(["trivo-schedule", 2, item.id, item.chatId, item.scheduledAt, item.createdAt, item.silent]);
+  const legacy = ["trivo-schedule", 2, item.id, item.chatId, item.scheduledAt, item.createdAt, item.silent];
+  // Preserve exact V2 AAD for existing schedules; adding/removing/changing an
+  // explicit deadline changes authentication, so older readers fail closed.
+  return JSON.stringify(item.deleteAt === undefined ? legacy : [...legacy, "expiry", item.deleteAt]);
 }
 
 export function isBoundScheduledText(text: string): boolean {

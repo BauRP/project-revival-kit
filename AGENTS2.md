@@ -196,3 +196,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Восстановление: SettingsPage использует listAvailableBackups и явный filename либо source picker в backup.ts; не подменять выбранный файл последней копией, не отключать проверку размера/пароля/identity. При чтении истории учитывать tombstone/retention также для legacy и media-only записей.
 
 - Повтор профиля Tor: перед отправкой profile_update проверять актуальный durable local profile/owner, старый revision переупаковывать только через queue-only compaction, неизвестное/повреждённое состояние удерживать. Повторные notification callbacks ограничены in-memory dedup на время workspace; не считать это нативной гарантией после process death.
+
+- Отложенные исчезающие сообщения: immutable deleteAt вычисляется от scheduledAt по сохранённым настройкам чата при создании, входит в AAD при наличии, не продлевается retry и одинаков для mounted/headless. Удалять истёкшую native запись только после аутентификации и CAS. Старые schedules без deleteAt сохраняют прежнюю семантику.
