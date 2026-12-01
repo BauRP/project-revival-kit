@@ -1154,7 +1154,11 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         ...currentDeleted.filter(isCanonicalDeletedMarkerRow).map((r) => r.messageId),
         ...restoredDeleted.map((r) => r.messageId),
       ]);
-      for (const batch of boundedRecordBatches(dump.messages.map(m => m.id))) {
+      // Lifecycle-only archives may refer to a message already on this device.
+      // Canonical deletion keys are authoritative even with a damaged index.
+      const parentIds = [...new Set([...dump.messages.map(m => m.id),
+        ...importedLifecycle.filter(isPortableReactionNamespace).map(row => row.messageId)])];
+      for (const batch of boundedRecordBatches(parentIds)) {
         const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
         batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deletedIds.add(id); });
       }

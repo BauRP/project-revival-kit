@@ -2,7 +2,7 @@
  * A decrypted portable backup is still untrusted input. Validate it completely
  * before opening the Dexie write transaction. Legacy backups use this check too.
  */
-import { isIrreversiblePrivacyMarker } from "./backup-merge-policy";
+import { isIrreversiblePrivacyMarker, assertPortableLifecycleAuthority } from "./backup-merge-policy";
 import { LOCAL_DELETED_CHAT_KEY } from "./message-deletion-policy";
 import { REMOVED_CONTACT_CHAT_KEY, isRemovedContactMarker } from "./contact-removal-policy";
 import { validateSharedProfile } from "./profile-wire";
@@ -140,6 +140,7 @@ export function validateBackupStructure(dump: unknown): void {
       throw new Error("Invalid backup lifecycle");
     if (lifecycleKeys.has(x.key)) throw new Error("Duplicate backup lifecycle key");
     lifecycleKeys.add(x.key);
+    assertPortableLifecycleAuthority(x as unknown as LifecycleRecord);
     if ((x.chatKey as string).startsWith("reaction::")) normalizePortableReaction(x as unknown as LifecycleRecord);
     if (x.chatKey === REMOVED_CONTACT_CHAT_KEY && !isRemovedContactMarker(x))
       throw new Error("Invalid backup friend-removal marker");

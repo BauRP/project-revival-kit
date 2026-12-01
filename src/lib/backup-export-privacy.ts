@@ -12,7 +12,7 @@ import { hasExpiredMessage } from "./message-retention";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { isProtectedByConsumedTombstone, isCanonicalConsumedMediaRow } from "./one-time-policy";
 import { sanitizeRestoredOneTimeMessage } from "./one-time-policy";
-import { isIrreversiblePrivacyMarker } from "./backup-merge-policy";
+import { assertPortableLifecycleAuthority } from "./backup-merge-policy";
 import { stripSessionMediaUrl } from "./backup-media-policy";
 import { LOCAL_DELETED_CHAT_KEY, unusedBackupMedia, isCanonicalDeletedMarkerRow, deletedMessageKey } from "./message-deletion-policy";
 import { lifecycleRowsToPurgeForDeletedMessages } from "./backup-merge-policy";
@@ -66,9 +66,8 @@ export function sanitizePortableExportPrivacy(
   // recreates deleted files or contains invalid markers on another phone.
   // Abort BEFORE Base64 encoding / overwriting an older valid backup.
   for (const row of lifecycle) {
-    if ((row.chatKey === "consumed-media" || row.chatKey === LOCAL_DELETED_CHAT_KEY) &&
-        !isIrreversiblePrivacyMarker(row))
-      throw new Error("Cannot export with corrupted privacy marker");
+    try { assertPortableLifecycleAuthority(row); }
+    catch { throw new Error("Cannot export with corrupted privacy marker or lifecycle authority"); }
   }
   const retainedLifecycle = withExpiredBackupMarkers(messages, lifecycle, now);
   const revoked = new Set(retainedLifecycle.filter(isCanonicalConsumedMediaRow).map((row) => row.key));

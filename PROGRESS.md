@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — защищённые служебные ключи архива и реальная IndexedDB integration
+
+- build-478 (https://github.com/BauRP/project-revival-kit/actions/runs/46699880351) exact SHA dca3c10f0c18e42943e9b807f3b92548d435a40d: in_progress/pending. Confirmed engineering estimate 79,2% (0; build-478 not confirmed). Other directions unchanged, #18 99,5%. No physical-device tasks.
+- #3/#6/#20/#11/#14: reject disguised reserved lifecycle primary keys on portable export/import, including damaged deletion/consumption authority, and check canonical deletion for reaction-only imported parent IDs. #18: add two policy cases and one actual Chromium IndexedDB scenario for legacy upgrade, concurrent CAS, migration, restore/export, deletion and rollback, using existing runner and Bun without dependencies. New code pending exact SHA CI; no additional confirmed increases. Native Keystore/bridge coverage not closed; desktop browser not a substitute. Stage 1 80/20; #1/#13 paused. Main/AGENTS.md/schema/wire unchanged. Next: actual offline ASR runtime/model and safe autonomous dispatch, remaining encrypted canonical metadata. Do not repeat package.
+
+
 ## 2026-12-01 — защита остаточных реакций и безопасное восстановление истории
 
 - build-477 (https://github.com/BauRP/project-revival-kit/actions/runs/46695264990) exact SHA e446085617243c786f500956b8acd552b8f4e059: completed/success. Confirmed legacy reaction migration. Conservative engineering estimate 79,2% (+0,1 п.п. since 79,1), #11 46,7% (+1,0), #3 86,3% (+0,2), #20 79,2% (+0,2); other values unchanged, #18 99,5%. No measured coverage claim.

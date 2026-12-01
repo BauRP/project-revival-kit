@@ -1,0 +1,82 @@
+// Isolated synthetic data only. Real Chromium IndexedDB and production
+// storage/Dexie code, not mocked transactions or an Android runtime.
+import { dbGetStrict, dbPutStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict } from "../src/lib/storage";
+import { dxdb, importDexieDump, exportDexieDump, type DexieDump, type StoredMessage, type LifecycleRecord } from "../src/lib/dexie-db";
+import { migrateLegacyReactions } from "../src/lib/legacy-reaction-migration";
+import { deletedMessageKey } from "../src/lib/message-deletion-policy";
+
+function check(value: unknown, message: string): asserts value {
+  if (!value) throw new Error(message);
+}
+async function rejects(fn: () => Promise<unknown>, message: string) {
+  let failed = false;
+  try { await fn(); } catch { failed = true; }
+  check(failed, message);
+}
+async function seedV1() {
+  await new Promise<void>((resolve,reject) => {
+    const req = indexedDB.open("trivo-chat",1);
+    req.onupgradeneeded = () => {
+      const db=req.result;
+      db.createObjectStore("identity"); db.createObjectStore("settings");
+      db.createObjectStore("messages",{keyPath:"id"});
+      db.createObjectStore("contacts",{keyPath:"friendId"}).add({friendId:"legacy",name:"saved"});
+    };
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{req.result.close();resolve();};
+  });
+}
+const message = (id:string):StoredMessage => ({id,from:"alice",to:"bob",text:"test",timestamp:1,status:"read"});
+const reaction = (id:string,emoji:string|null="👍"):LifecycleRecord => ({
+  key:JSON.stringify(["reaction","bob",id,"alice"]), chatKey:"reaction::bob",messageId:id,
+  updatedAt:2,data:{reactorId:"alice",emoji,outboundPending:true,outboundEventId:"old-event-"+id},
+});
+const dump = (messages:StoredMessage[],lifecycle:LifecycleRecord[]):DexieDump => ({
+  schemaVersion:3,createdAt:1,contacts:[],messages,lifecycle,outbox:[],blobs:[],
+});
+async function run() {
+  await seedV1();
+  check((await dbGetStrict<{name:string}>("contacts","legacy"))?.name==="saved","v1 contact lost during actual upgrade");
+  await dbPutStrict("settings","cas",{n:0});
+  const results=await Promise.allSettled([
+    dbPutIfUnchangedStrict("settings","cas",{n:0},{n:1}),
+    dbPutIfUnchangedStrict("settings","cas",{n:0},{n:2}),
+  ]);
+  check(results.filter(x=>x.status==="fulfilled").length===1,"CAS admitted two competing writers");
+  await rejects(()=>dbDeleteIfUnchangedStrict("settings","cas",{n:0}),"stale CAS deleted current record");
+  check(!!await dbGetStrict("settings","cas"),"CAS record missing");
+  await dxdb.messages.bulkAdd([message("live"),message("removed"),message("existing")]);
+  await dxdb.lifecycle.add({...reaction("existing",null),data:{reactorId:"alice",emoji:null,outboundPending:false}});
+  await dbPutStrict("settings","reactions-bob",{live:{alice:"👍",other:"🔥"},missing:{bob:"❤️"},removed:{alice:"👍"}});
+  await dxdb.lifecycle.add({key:deletedMessageKey("removed"),chatKey:"deleted-message-local",messageId:"removed",data:{deleted:true},updatedAt:3});
+  await migrateLegacyReactions("bob");
+  check((await dxdb.lifecycle.get(reaction("live").key))?.data.emoji==="👍","live reaction not migrated");
+  check(!await dxdb.lifecycle.get(reaction("removed").key),"deleted reaction resurrected");
+  const pending=await dbGetStrict<Record<string,unknown>>("settings","reactions-bob");
+  check(pending && Object.keys(pending).join(",")==="missing","unresolved legacy parent not preserved");
+  await importDexieDump(dump([message("restored"),message("removed")],[reaction("restored"),reaction("removed"),reaction("existing")]));
+  check(!await dxdb.messages.get("removed"),"restore revived deleted parent");
+  const restored=await dxdb.lifecycle.get(reaction("restored").key);
+  check(restored?.data.emoji==="👍" && restored.data.outboundPending===false &&
+    !("outboundEventId" in restored.data),"restored history retained dispatch authority");
+  check((await dxdb.lifecycle.get(reaction("existing").key))?.data.emoji===null,"old backup overwrote local removal");
+  check(await dxdb.outbox.count()===0,"restore reactivated network queue");
+  const archive=await exportDexieDump();
+  check(archive.lifecycle.some(row=>row.key===reaction("restored").key),"portable export lost restored reaction");
+  check(!archive.messages.some(row=>row.id==="removed"),"portable export included deleted content");
+  await rejects(()=>importDexieDump(dump([message("must-not-commit")],[{
+    key:deletedMessageKey("live"),chatKey:"ordinary",messageId:"live",data:{},updatedAt:4,
+  }])),"disguised marker passed import");
+  check(!await dxdb.messages.get("must-not-commit"),"invalid archive partly committed");
+  await dxdb.lifecycle.put({key:deletedMessageKey("live"),chatKey:"ordinary",messageId:"live",data:{},updatedAt:4});
+  await rejects(()=>exportDexieDump(),"disguised local marker was exported");
+  // Real IndexedDB rollback on a failing multi-table transaction.
+  await rejects(()=>dxdb.transaction("rw",[dxdb.messages,dxdb.lifecycle],async()=>{
+    await dxdb.messages.add(message("rollback"));
+    await dxdb.lifecycle.add(reaction("existing"));
+  }),"duplicate key failed to abort actual transaction");
+  check(!await dxdb.messages.get("rollback"),"transaction rollback left a partial message");
+  dxdb.close();
+}
+void run().then(()=>fetch("/result",{method:"POST",body:JSON.stringify({ok:true})}))
+  .catch(error=>fetch("/result",{method:"POST",body:JSON.stringify({ok:false,error:String(error)})}));

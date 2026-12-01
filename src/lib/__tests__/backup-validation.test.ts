@@ -221,3 +221,11 @@ describe("restored signed profile identity text", () => {
         expect(() => validateBackupStructure({ ...dump(), blobs: [{ ...blob(1, "AQ=="), ...extra }] })).toThrow(/attachment/);
     });
   });
+
+it("rejects reserved lifecycle keys disguised under an ordinary chat index", () => {
+  for (const key of ['["deleted-message","m"]', "consumed-media::file",
+    '["removed-contact","peer"]', '["reaction","peer","m","peer"]', "profile::peer"]) {
+    const row={key,chatKey:"ordinary",messageId:"m",updatedAt:1,data:{}};
+    expect(() => validateBackupStructure({...dump(),lifecycle:[row]})).toThrow();
+  }
+});

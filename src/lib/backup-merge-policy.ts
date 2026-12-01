@@ -6,6 +6,7 @@
  */
 import { consumedMediaKey, isConsumedMediaRecord } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY } from "./message-deletion-policy";
+import { REMOVED_CONTACT_CHAT_KEY, isRemovedContactMarker } from "./contact-removal-policy";
 
 export interface BackupLifecycleRow {
   key: string;
@@ -48,4 +49,27 @@ export function lifecycleRowsToPurgeForDeletedMessages<T extends BackupLifecycle
 ): T[] {
   return rows.filter((row) => deletedIds.has(row.messageId) &&
     row.chatKey !== LOCAL_DELETED_CHAT_KEY && row.chatKey !== "consumed-media");
+}
+
+/** Security-sensitive primary keys retain their namespace even when the
+ * secondary chatKey index is damaged. A portable archive must not disguise
+ * such a key as an ordinary mutable lifecycle record. */
+export function assertPortableLifecycleAuthority(row: BackupLifecycleRow): void {
+  const key = row.key;
+  let tuple: unknown;
+  if (key.startsWith("[")) {
+    try { tuple = JSON.parse(key); } catch { /* ordinary legacy key */ }
+  }
+  const namespace = Array.isArray(tuple) ? tuple[0] : undefined;
+  const consumed = key.startsWith("consumed-media::") || row.chatKey === "consumed-media";
+  const deleted = namespace === "deleted-message" || row.chatKey === LOCAL_DELETED_CHAT_KEY;
+  if ((consumed || deleted) && !isIrreversiblePrivacyMarker(row))
+    throw new Error("Invalid backup privacy marker authority");
+  if ((namespace === "removed-contact" || row.chatKey === REMOVED_CONTACT_CHAT_KEY) &&
+      !isRemovedContactMarker(row))
+    throw new Error("Invalid backup contact revocation authority");
+  if (namespace === "reaction" && !row.chatKey.startsWith("reaction::"))
+    throw new Error("Invalid backup reaction namespace");
+  if (key.startsWith("profile::") && row.chatKey !== "remote-profile")
+    throw new Error("Invalid backup profile namespace");
 }

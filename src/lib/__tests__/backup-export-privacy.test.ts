@@ -139,3 +139,12 @@ describe("disappearing messages in portable archives", () => {
     expect(() => withExpiredBackupMarkers([expired], [], NaN)).toThrow();
   });
 });
+
+it("does not export security keys disguised as ordinary lifecycle rows", () => {
+  for (const key of ['["deleted-message","m"]', "consumed-media::file",
+    '["removed-contact","peer"]', '["reaction","peer","m","peer"]', "profile::peer"]) {
+    const row: LifecycleRecord = {key,chatKey:"ordinary",messageId:"m",updatedAt:2,data:{}};
+    expect(() => sanitizePortableExportPrivacy([baseMessage("m","file")],[row],[]))
+      .toThrow("Cannot export with corrupted privacy marker");
+  }
+});
