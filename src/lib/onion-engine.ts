@@ -50,6 +50,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
+import { TransportStartup, waitForTransportTasks } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
@@ -118,7 +119,11 @@ let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
-let starting: Promise<string> | null = null;
+const startup = new TransportStartup();
+let stopping: Promise<void> | null = null;
+// A destructive account operation cannot be followed by a late auto-start
+// in the same WebView. A failed wipe requires an explicit application restart.
+let accountDeletionPending = false;
 
 const incomingDispatchListeners = new Set<(payload: Record<string, unknown>) => void>();
 const connectionListeners = new Set<(peer: string, connected: boolean) => void>();
@@ -243,21 +248,28 @@ export function onionCurrentStatus(): TorStatus {
 
 /** Start tor with our identity key and begin the poll loop. */
 export async function onionInit(): Promise<string> {
-  if (starting) return starting;
-  starting = (async () => {
+  if (stopping || accountDeletionPending) throw new Error("Tor is stopping");
+  return startup.run(async (active) => {
+    const check = () => {
+      if (!active() || stopping || accountDeletionPending) throw new Error("Tor startup cancelled");
+    };
     const onion = await ensureLocalIdentity();
-    await recoverInbox();
+    check();
+    await recoverInbox(active);
+    check();
     startPolling();
     if (!isTorNativeAvailable()) {
       notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
       throw new Error("TOR_UNAVAILABLE: native Android runtime required");
     }
     await bindNativeListeners();
+    check();
     const startRevision = torStatusRevision;
     const res = await TorTransport.start({
       label: onion,
       secretKey: torServiceKeyFromSigningSecret(signingSecret as string),
     });
+    check();
     const published = res.onion ? normalizeOnion(res.onion) : null;
     // A running Tor daemon is not evidence that our own service has the
     // identity shown to contacts. Refuse to operate under a different onion.
@@ -287,14 +299,10 @@ export async function onionInit(): Promise<string> {
     // have a usable route. Do not delay opening the app on a large backlog.
     void replayNativeInbound().catch((error) =>
       console.warn("[onion] native inbox replay failed", error));
-    void drainOutbox();
+    // Use the tracked maintenance lane, not an independent untracked drain.
+    pollTick();
     return onion;
-  })();
-  try {
-    return await starting;
-  } finally {
-    starting = null;
-  }
+  });
 }
 
 const nativeReplay = new NativeInboundReplay({
@@ -319,7 +327,9 @@ async function bindNativeListeners(): Promise<void> {
       console.warn("[onion] native notification replay failed", error));
   });
   try {
-    await TorTransport.addListener("onionStatus", (status) => notifyStatus(status));
+    await TorTransport.addListener("onionStatus", (status) => {
+      if (pollLanes.running && !stopping && !accountDeletionPending) notifyStatus(status);
+    });
     listenersBound = true;
   } catch (error) {
     await message.remove().catch(() => undefined);
@@ -379,6 +389,7 @@ async function seal(to: string, inner: InnerFrame): Promise<string> {
 
 /** Push sealed bytes to the peer's hidden service. True = remote socket accepted. */
 async function ship(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean> {
+  if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
   try {
     const res = await TorTransport.send({
@@ -396,8 +407,10 @@ async function ship(peer: string, sealed: string, id: string, kind = "dispatch")
 }
 
 async function sendCommittedAck(peer: string, messageId: string): Promise<void> {
+  if (accountDeletionPending || stopping) return;
   const id = `ack-${crypto.randomUUID()}`;
   const frame = await seal(peer, { kind: "ack", id, body: { ids: [messageId] } });
+  if (accountDeletionPending || stopping) return;
   if (isTorNativeAvailable()) {
     try {
       const result = await TorTransport.queueCommittedAck({ peer, frame });
@@ -435,17 +448,21 @@ export async function onionSendTextMessage(
   message: StoredMessage,
   wire: Record<string, unknown>,
 ): Promise<boolean> {
+  if (accountDeletionPending) throw new Error("Account deletion in progress");
   if (!isValidDispatchId(message.id) || !isValidOnion(message.to) ||
       message.to === message.from || message.from !== await ensureLocalIdentity())
     throw new Error("Invalid outgoing message identity");
   const id = message.id, to = message.to;
   const alreadyDelivered = await textCommitQueue.run(id, async () => {
+    if (accountDeletionPending) throw new Error("Account deletion in progress");
     const prepared = await prepareMessageBody(message);
     const snapshot = await dxdb.messages.get(id);
     const opened = snapshot ? await openMessageBody(snapshot) : undefined;
     const frame = await seal(to, { kind: "dispatch", id, body: { payload: { ...wire, id } } });
     const now = Date.now();
+    if (accountDeletionPending) throw new Error("Account deletion in progress");
     return dxdb.transaction("rw", [dxdb.messages, dxdb.outbox, dxdb.lifecycle], async () => {
+      if (accountDeletionPending) throw new Error("Account deletion in progress");
       const current = await dxdb.messages.get(id);
       const queued = await dxdb.outbox.get(id);
       const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
@@ -484,6 +501,7 @@ export async function onionSendDispatch(
 async function queueDispatch(
   peer: string, payload: Record<string, unknown>, queueOnly: boolean,
 ): Promise<boolean> {
+  if (accountDeletionPending) throw new Error("Account deletion in progress");
   const to = normalizeOnion(peer);
   if (!isValidOnion(to)) throw new Error(`Not a valid .onion address: ${peer}`);
   const id = payload.id === undefined ? crypto.randomUUID() : payload.id;
@@ -515,6 +533,7 @@ async function queueDispatch(
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
     const queuedId = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts, dxdb.messages], async () => {
+      if (accountDeletionPending) throw new Error("Account deletion in progress");
       if (kind === "text_message") {
         const original = await dxdb.messages.get(id);
         if (!isMessageWithinRetention(payload) ||
@@ -618,6 +637,7 @@ async function attemptOutbox(id: string): Promise<boolean> {
   return (await attemptOutboxOutcome(id)) === "sent";
 }
 async function attemptOutboxOutcome(id: string): Promise<OutboxAttemptOutcome> {
+  if (accountDeletionPending || stopping) return "skipped";
   const existing = outboxFlights.get(id);
   if (existing) return existing;
   const work = sendOutboxOnce(id);
@@ -820,6 +840,7 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
 // ─── Reachability ────────────────────────────────────────────
 
 export async function onionProbe(peer: string): Promise<boolean> {
+  if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
   try {
     const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}` });
@@ -883,21 +904,25 @@ async function acceptRawFrame(raw: string): Promise<void> {
 }
 
 /** Replay every unprocessed inbound frame (crash / power-loss recovery). */
-export async function recoverInbox(): Promise<number> {
+export async function recoverInbox(active: () => boolean = () => true): Promise<number> {
+  if (!active()) return 0;
   await ensureLocalIdentity();
+  if (!active()) return 0;
   // The encrypted native/JS queues may contain large frames (up to 8 MiB
   // each). Read only ordered primary keys first, then one ciphertext at a
   // time, avoiding an entire second queue copy in WebView heap.
   const ids = await dxdb.inbox_raw.orderBy("receivedAt").primaryKeys();
   for (const id of ids) {
+    if (!active()) break;
     const row = await dxdb.inbox_raw.get(id);
+    if (!active()) break;
     if (!row) continue; // ACK/replay may have removed it concurrently.
     try {
       await inboundFrameFlights.run(row.id, async () => {
         // The live path may have processed and removed this row while it was
         // waiting on the same frame lock. Never process a deleted stale copy.
         const current = await dxdb.inbox_raw.get(row.id);
-        if (current) await processInboxRecord(current.id, current.raw);
+        if (current && active()) await processInboxRecord(current.id, current.raw);
       });
     } catch (error) {
       console.warn("[onion] retaining failed inbox row for retry", error);
@@ -1833,7 +1858,7 @@ function pollTick(): void {
 }
 
 export function startPolling(): void {
-  if (pollTimer) return;
+  if (pollTimer || stopping || accountDeletionPending) return;
   nativeReplay.start();
   pollLanes.start();
   pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
@@ -1850,13 +1875,33 @@ export function stopPolling(): void {
 /** Account deletion must detect a failed stop, not silently continue
  * and erase the identity while native Tor still holds it in memory.
  */
-export async function onionStopForAccountDeletion(): Promise<void> {
+function stopTransport(): Promise<void> {
+  if (stopping) return stopping;
+  startup.cancel();
   stopPolling();
-  if (isTorNativeAvailable()) await TorTransport.stop();
-  // Do not close/delete IndexedDB while an already-started native replay
-  // commit is still writing it. A timeout aborts the destructive sequence.
-  await nativeReplay.waitForIdle();
   notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
+  // Assign the stop flight before any async continuation can start work.
+  const task = Promise.resolve().then(async () => {
+    // Native start must settle before stop: otherwise a delayed start could
+    // publish a service again after Android confirmed the stop.
+    await startup.waitForIdle();
+    if (isTorNativeAvailable()) await TorTransport.stop();
+    await Promise.all([nativeReplay.waitForIdle(), pollLanes.waitForIdle()]);
+    // In-flight sealed dispatch/ACK result writes also need to finish.
+    await waitForTransportTasks([
+      ...outboxFlights.values(),
+      ...[...dispatchInFlight.values()].map(row => row.promise),
+    ]);
+    notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
+  });
+  stopping = task;
+  void task.finally(() => { if (stopping === task) stopping = null; }).catch(() => undefined);
+  return task;
+}
+
+export async function onionStopForAccountDeletion(): Promise<void> {
+  accountDeletionPending = true;
+  await stopTransport();
 }
 
 export async function onionClearNativeInboxForAccountDeletion(): Promise<void> {
@@ -1864,7 +1909,5 @@ export async function onionClearNativeInboxForAccountDeletion(): Promise<void> {
 }
 
 export async function onionShutdownNative(): Promise<void> {
-  stopPolling();
-  if (isTorNativeAvailable()) await TorTransport.stop().catch(() => undefined);
-  notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
+  await stopTransport().catch(() => console.warn("[onion] transport shutdown incomplete"));
 }

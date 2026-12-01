@@ -70,3 +70,19 @@ describe("independent Tor maintenance lanes", () => {
     lanes.stop();
   });
 });
+
+it("waits for an already started outgoing operation before database removal", async () => {
+  const lanes = new PollLanes(vi.fn());
+  let finish!: () => void;
+  lanes.start();
+  lanes.run("outbound", () => new Promise<void>(resolve => { finish = resolve; }));
+  await flush();
+  lanes.stop();
+  let settled = false;
+  const idle = lanes.waitForIdle().then(() => { settled = true; });
+  await flush();
+  expect(settled).toBe(false);
+  finish();
+  await idle;
+  expect(settled).toBe(true);
+});

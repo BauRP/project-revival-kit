@@ -204,3 +204,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Маскировочный трафик: выбирать ограниченное число уже reachable canonical peers (без расшифровки всей книги контактов), проверять активное членство/блок/opt-in/owner до отправки; один cover frame за вызов, без новых probe. Автозагрузка медиа учитывает системный saveData и fail-closed при недоступных настройках. Не считать cover гарантией анонимности.
 
 - Native inbound replay: NativeInboundReplay owns one generation/single-flight, stops late page/ACK callbacks, and account wipe must wait for the active replay before DB deletion (timeout aborts wipe). Keep real integration tests for commit-before-ACK, paging past failures and stop/wipe; no claim of full native user outbox.
+
+- TransportStartup + stopTransport serialize native startup/stop, cancel late startup and wait for tracked maintenance/dispatch before account wipe. No restart in the same WebView after destructive wipe begins; restart required after failed wipe. This does not replace full independent app-task shutdown or native autonomous user dispatch.

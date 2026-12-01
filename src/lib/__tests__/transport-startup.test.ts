@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from "vitest";
+import { TransportStartup, waitForTransportTasks } from "../transport-startup";
+import { runAccountWipe } from "../account-wipe";
+
+const deferred = () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+};
+describe("Tor startup and destructive stop coordination", () => {
+  it("coalesces concurrent startup and permits retry after a settled failure", async () => {
+    const gate = new TransportStartup();
+    const work = vi.fn(async () => "owner");
+    const first = gate.run(work);
+    expect(gate.run(work)).toBe(first);
+    await expect(first).resolves.toBe("owner");
+    expect(work).toHaveBeenCalledOnce();
+    await expect(gate.run(async () => { throw Error("bridge"); })).rejects.toThrow("bridge");
+    await expect(gate.run(work)).resolves.toBe("owner");
+  });
+  it("does not begin deferred startup after cancellation", async () => {
+    const gate = new TransportStartup();
+    const work = vi.fn(async () => "owner");
+    const task = gate.run(work);
+    gate.cancel();
+    await expect(task).rejects.toThrow("cancelled");
+    expect(work).not.toHaveBeenCalled();
+  });
+  it("does not stop the native service or erase databases before a late native start settles", async () => {
+    const gate = new TransportStartup(), entered = deferred(), release = deferred();
+    const events: string[] = [];
+    const start = gate.run(async active => {
+      entered.resolve();
+      await release.promise;
+      events.push("native start settled");
+      expect(active()).toBe(false);
+      return "owner";
+    });
+    const cancelled = expect(start).rejects.toThrow("cancelled");
+    await entered.promise;
+    const wipe = runAccountWipe({
+      stopTransport: async () => { gate.cancel(); await gate.waitForIdle(); events.push("native stop"); },
+      deleteDatabases: async () => { events.push("database"); },
+      clearNativeInbound: async () => { events.push("inbox"); },
+      eraseIdentityKeys: async () => { events.push("keys"); },
+    });
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    release.resolve();
+    await cancelled;
+    await wipe;
+    expect(events).toEqual(["native start settled","native stop","database","inbox","keys"]);
+  });
+  it("aborts account deletion on timeout without erasing any store", async () => {
+    vi.useFakeTimers();
+    try {
+      const gate = new TransportStartup(), release = deferred();
+      const task = gate.run(async () => { await release.promise; return "owner"; });
+      const cancelled = expect(task).rejects.toThrow("cancelled");
+      await Promise.resolve();
+      gate.cancel();
+      const erase = vi.fn(async () => {});
+      const wipe = runAccountWipe({
+        stopTransport: () => gate.waitForIdle(25),
+        deleteDatabases: erase, clearNativeInbound: erase, eraseIdentityKeys: erase,
+      });
+      const failure = expect(wipe).rejects.toThrow("shutdown paused");
+      await vi.advanceTimersByTimeAsync(25);
+      await failure;
+      expect(erase).not.toHaveBeenCalled();
+      release.resolve();
+      await cancelled;
+      await gate.waitForIdle();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+  it("waits for all tracked operations even when one rejects", async () => {
+    const release = deferred();
+    let finished = false;
+    const idle = waitForTransportTasks([Promise.reject(Error("failed")), release.promise])
+      .then(() => { finished = true; });
+    await Promise.resolve();
+    expect(finished).toBe(false);
+    release.resolve();
+    await idle;
+    expect(finished).toBe(true);
+  });
+});
