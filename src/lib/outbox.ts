@@ -1,4 +1,4 @@
-import { scheduledListEntry, matchesScheduledSelection, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -41,6 +41,19 @@ let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let foregroundHandler: (() => void) | null = null;
 // All fire/cancel operations in the same WebView serialize through this mutex.
 let mutationTail: Promise<void> = Promise.resolve();
+const scheduleListeners = new Set<() => void>();
+/** Local invalidation only. Listeners never receive plaintext or ciphertext. */
+export function subscribeScheduledChanges(listener: () => void): () => void {
+  if (closed) return () => {};
+  scheduleListeners.add(listener);
+  return () => { scheduleListeners.delete(listener); };
+}
+function publishScheduledChange(): void {
+  if (closed) return;
+  for (const listener of [...scheduleListeners]) {
+    try { listener(); } catch { /* an observer cannot invalidate a committed write */ }
+  }
+}
 function serialized<T>(work: () => Promise<T>): Promise<T> {
   const result = mutationTail.then(work, work);
   mutationTail = result.then(() => undefined, () => undefined);
@@ -131,7 +144,10 @@ async function tx<T>(
       const req = run(t.objectStore(STORE));
       req.onsuccess = () => { result = req.result; };
       req.onerror = () => t.abort();
-      t.oncomplete = () => resolve(result);
+      t.oncomplete = () => {
+        if (mode === "readwrite") publishScheduledChange();
+        resolve(result);
+      };
       t.onerror = () => reject(t.error || new Error("Scheduled outbox transaction failed"));
       t.onabort = () => reject(t.error || new Error("Scheduled outbox transaction aborted"));
     } catch (error) {
@@ -175,7 +191,10 @@ async function updateScheduledIfCurrent(
       }
     };
     req.onerror = () => { cause = req.error; };
-    tx.oncomplete = () => resolve(changed);
+    tx.oncomplete = () => {
+      if (changed) publishScheduledChange();
+      resolve(changed);
+    };
     tx.onerror = () => reject(cause ?? tx.error ?? new Error("Scheduled update failed"));
     tx.onabort = () => reject(cause ?? tx.error ?? new Error("Scheduled update aborted"));
   });
@@ -505,6 +524,7 @@ export async function closeScheduledOutbox(): Promise<void> {
     foregroundHandler = null;
   }
   senders.clear();
+  scheduleListeners.clear();
   // All in-flight sends and retries finish before the connection is closed.
   await mutationTail;
   const pending = dbPromise;
@@ -586,20 +606,22 @@ if (typeof window !== "undefined") {
 
 /** Read a bounded metadata page in scheduled-time order. No decryption and
  * no private message content is copied into UI state. */
-export async function listChatSchedules(chatId: string, offset = 0): Promise<{ entries: ScheduledListEntry[]; total: number }> {
+export async function listChatSchedules(chatId: string, offset = 0): Promise<{ entries: ScheduledDisplayEntry[]; total: number }> {
   if (!canScheduleRecipient(chatId) || !Number.isSafeInteger(offset) || offset < 0)
     throw new Error("Invalid scheduled message list");
   if (closed) throw new Error("Scheduled outbox is closed");
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const entries: ScheduledListEntry[] = [];
+    const entries: ScheduledDisplayEntry[] = [];
+    const now = Date.now();
+    const native = isNative();
     let total = 0;
     const transaction = db.transaction(STORE, "readonly");
     const request = transaction.objectStore(STORE).index("byScheduledAt").openCursor();
     request.onsuccess = () => {
       const cursor = request.result;
       if (!cursor) return;
-      const entry = scheduledListEntry(cursor.value, chatId);
+      const entry = describeScheduledEntry(cursor.value, chatId, native, now);
       if (entry && cursor.primaryKey === entry.id) {
         if (total >= offset && entries.length < 30) entries.push(entry);
         total++;

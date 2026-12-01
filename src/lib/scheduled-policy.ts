@@ -226,3 +226,25 @@ export function scheduledRetentionExpired(item: ScheduledRetryState, now = Date.
   return item.deleteAt !== undefined && Number.isSafeInteger(item.deleteAt) &&
     item.deleteAt > item.scheduledAt && Number.isSafeInteger(now) && now >= item.deleteAt;
 }
+
+/** A metadata-only user-facing state, not an assertion of network delivery.
+ * Never expose the stored text or ciphertext in the management screen. */
+export type ScheduledDisplayState = "scheduled" | "due" | "waiting" | "retry" | "expired" | "repair";
+export interface ScheduledDisplayEntry extends ScheduledListEntry {
+  state: ScheduledDisplayState;
+  retryAt?: number;
+}
+export function describeScheduledEntry(value: unknown, chatId: string, native: boolean,
+  now = Date.now()): ScheduledDisplayEntry | null {
+  const entry = scheduledListEntry(value, chatId);
+  if (!entry) return null;
+  const row = value as ScheduledQueueSnapshot;
+  if (classifyScheduledRow(row, native) !== "ready" ||
+      !Number.isSafeInteger(now) || now < 0)
+    return { ...entry, state: "repair" };
+  if (scheduledRetentionExpired(row, now)) return { ...entry, state: "expired" };
+  if (row.scheduledAt > now) return { ...entry, state: "scheduled" };
+  const wake = scheduledWakeAt(row, now);
+  if (wake > now) return { ...entry, state: (row.attempts ?? 0) > 0 ? "retry" : "waiting", retryAt: wake };
+  return { ...entry, state: "due" };
+}

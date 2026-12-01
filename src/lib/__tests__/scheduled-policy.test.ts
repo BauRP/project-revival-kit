@@ -282,3 +282,25 @@ describe("immutable scheduled retention", () => {
     expect(matchesScheduledSelection(entry,{...row,deleteAt:201})).toBe(false);
   });
 });
+
+import { describeScheduledEntry } from "../scheduled-policy";
+describe("metadata-only scheduled status", () => {
+  const peer = onionFromPublicKey(new Uint8Array(32));
+  const row = { id:"state",chatId:peer,text:"TRIVO-SCHEDULED-V1:V2.iv.cipher",
+    createdAt:100,scheduledAt:200,silent:false };
+  it("distinguishes future, due, waiting and retry without exposing content", () => {
+    expect(describeScheduledEntry(row,peer,true,150)?.state).toBe("scheduled");
+    expect(describeScheduledEntry(row,peer,true,200)?.state).toBe("due");
+    expect(describeScheduledEntry({...row,nextAttemptAt:300},peer,true,250))
+      .toMatchObject({state:"waiting",retryAt:300});
+    const retry=describeScheduledEntry({...row,nextAttemptAt:300,attempts:2},peer,true,250);
+    expect(retry).toMatchObject({state:"retry",retryAt:300});
+    expect(retry).not.toHaveProperty("text");
+  });
+  it("distinguishes expired, invalid, legacy and unrelated schedules", () => {
+    expect(describeScheduledEntry({...row,deleteAt:300},peer,true,300)?.state).toBe("expired");
+    expect(describeScheduledEntry({...row,text:"legacy"},peer,true,250)?.state).toBe("repair");
+    expect(describeScheduledEntry({...row,attempts:-1},peer,true,250)?.state).toBe("repair");
+    expect(describeScheduledEntry(row,onionFromPublicKey(new Uint8Array(32).fill(1)),true,250)).toBeNull();
+  });
+});

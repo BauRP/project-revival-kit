@@ -15,7 +15,6 @@ import {
   onP2PMessage,
   onConnectionChange,
   connectToPeer,
-  purgeExpiredLocalMessages,
   saveChatMeta,
   getChatMeta,
   mutateChatMeta,
@@ -200,19 +199,6 @@ const Index = () => {
       }
     };
   }, [userId, language]);
-
-  useEffect(() => {
-    const purgeExpired = async () => {
-      await purgeExpiredLocalMessages();
-    };
-
-    purgeExpired().catch(() => {});
-    const interval = window.setInterval(() => {
-      purgeExpired().catch(() => {});
-    }, 60_000);
-
-    return () => window.clearInterval(interval);
-  }, []);
 
   const handleOpenChat = (id: string, name: string, emoji: string) => {
     setOpenChat({ id, name, emoji });

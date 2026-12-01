@@ -24,30 +24,30 @@ export function isMessageWithinRetention(message: unknown, now = Date.now()): bo
 let liveMonitors = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let removeVisibility: (() => void) | null = null;
-let purgeInFlight = false;
+import { LocalMaintenanceGate } from "./local-maintenance-gate";
+const retentionGate = new LocalMaintenanceGate();
 
 async function purge(): Promise<void> {
-  if (purgeInFlight) return;
-  purgeInFlight = true;
   try {
-    const { purgeExpiredLocalMessages } = await import("./p2p");
-    await purgeExpiredLocalMessages();
-  } catch (error) {
-    console.warn("[retention] unable to purge expired messages", error);
-  } finally {
-    purgeInFlight = false;
+    await retentionGate.run("expiry", async () => {
+      const { purgeExpiredLocalMessages } = await import("./p2p");
+      if (!retentionGate.isClosed) await purgeExpiredLocalMessages();
+    });
+  } catch {
+    console.warn("[retention] unable to purge expired messages");
   }
 }
 
 export function startMessageRetentionMonitor(): () => void {
-  if (typeof window === "undefined") return () => {};
+  if (typeof window === "undefined" || retentionGate.isClosed) return () => {};
   liveMonitors++;
   if (!timer) {
-    const wake = () => { void purge(); };
+    const wake = () => { if (!document.hidden) void purge(); };
+    const watchdog = () => { void purge(); };
     document.addEventListener("visibilitychange", wake);
     removeVisibility = () => document.removeEventListener("visibilitychange", wake);
-    timer = setInterval(wake, 60_000);
-    wake(); // replay after process death, even with no chat screen open
+    timer = setInterval(watchdog, 60_000);
+    watchdog(); // replay after process death, even with no chat screen open
   }
   let stopped = false;
   return () => {
@@ -61,4 +61,13 @@ export function startMessageRetentionMonitor(): () => void {
       removeVisibility = null;
     }
   };
+}
+
+/** Only this monitor's tracked purge is awaited; no claim about all DB calls. */
+export async function stopMessageRetentionForWipe(): Promise<void> {
+  if (timer) clearInterval(timer);
+  timer = null;
+  removeVisibility?.();
+  removeVisibility = null;
+  await retentionGate.closeAndWait();
 }

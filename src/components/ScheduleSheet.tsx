@@ -1,8 +1,8 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { listChatSchedules, cancelChatSchedule } from "@/lib/outbox";
-import type { ScheduledListEntry } from "@/lib/scheduled-policy";
+import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges } from "@/lib/outbox";
+import type { ScheduledDisplayEntry, ScheduledDisplayState } from "@/lib/scheduled-policy";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 interface ScheduleSheetProps {
@@ -32,12 +32,44 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   const copy = language === "ru" ? { title:"Отложенные сообщения", empty:"Нет запланированных сообщений", cancel:"Отменить", refresh:"Обновить", pending:"Загрузка…", error:"Не удалось прочитать расписание", gone:"Сообщение уже отправлено или изменено", failed:"Не удалось отменить", prev:"Назад", next:"Далее", silent:"Без звука" } : language === "kk" ? { title:"Жоспарланған хабарламалар", empty:"Жоспарланған хабарламалар жоқ", cancel:"Бас тарту", refresh:"Жаңарту", pending:"Жүктелуде…", error:"Жоспарды оқу мүмкін болмады", gone:"Хабарлама жіберілген немесе өзгертілген", failed:"Бас тарту мүмкін болмады", prev:"Артқа", next:"Келесі", silent:"Дыбыссыз" } : { title:"Scheduled messages", empty:"No scheduled messages", cancel:"Cancel", refresh:"Refresh", pending:"Loading…", error:"Unable to read schedules", gone:"Message already sent or changed", failed:"Unable to cancel", prev:"Previous", next:"Next", silent:"Silent" };
   const [page, setPage] = useState(0);
   const [revision, refresh] = useState(0);
-  const [entries, setEntries] = useState<ScheduledListEntry[]>([]);
+  const [entries, setEntries] = useState<ScheduledDisplayEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
   const cancelBusy = useRef(false);
+  const scope = useRef({ open, chatId });
+  scope.current = { open, chatId };
+  const statusLabels: Record<ScheduledDisplayState, string> = language === "ru"
+    ? { scheduled: "Запланировано", due: "Ожидает отправки", waiting: "Ожидает следующей попытки", retry: "Повторная попытка", expired: "Срок истёк, ожидает очистки", repair: "Требуется восстановление" }
+    : language === "kk"
+    ? { scheduled: "Жоспарланған", due: "Жіберуді күтуде", waiting: "Келесі әрекетті күтуде", retry: "Қайталап жіберу", expired: "Мерзімі өтті, тазартуды күтуде", repair: "Қалпына келтіру қажет" }
+    : { scheduled: "Scheduled", due: "Waiting to send", waiting: "Waiting for next attempt", retry: "Retry", expired: "Expired, awaiting cleanup", repair: "Recovery required" };
+  const localeCopy = language === "ru" ? {
+    presets: ["+5 мин", "+30 мин", "+1 час", "Завтра 9:00"], custom: "Дата и время", set: "Назначить", future: "Выберите время в будущем.", saveFailed: "Не удалось сохранить отложенную отправку.", saving: "Сохраняем зашифрованное сообщение…", close: "Закрыть",
+  } : language === "kk" ? {
+    presets: ["+5 мин", "+30 мин", "+1 сағ", "Ертең 9:00"], custom: "Күн мен уақыт", set: "Орнату", future: "Болашақ уақытты таңдаңыз.", saveFailed: "Жоспарланған хабарламаны сақтау мүмкін болмады.", saving: "Шифрланған хабарлама сақталуда…", close: "Жабу",
+  } : {
+    presets: ["+5 min", "+30 min", "+1 hour", "Tomorrow 9:00"], custom: "Custom date & time", set: "Set", future: "Choose a future time.", saveFailed: "Unable to save scheduled message.", saving: "Saving encrypted message…", close: "Close",
+  };
+  // Refresh once after a burst of durable queue changes. No polling while
+  // this panel is closed and no plaintext message data crosses this path.
+  useEffect(() => {
+    if (!open) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const wake = () => {
+      if (timer !== undefined) return;
+      timer = setTimeout(() => { timer = undefined; refresh(v => v + 1); }, 250);
+    };
+    const stop = subscribeScheduledChanges(wake);
+    const tick = setInterval(wake, 60_000);
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      stop(); clearInterval(tick);
+      document.removeEventListener("visibilitychange", wake);
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [open, chatId]);
   useEffect(() => {
     if (!open) return;
     let live = true;
@@ -49,15 +81,18 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     }).catch(() => { if (live) setListError("read"); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [open, chatId, page, revision]);
-  const cancelEntry = async (entry: ScheduledListEntry) => {
+  const cancelEntry = async (entry: ScheduledDisplayEntry) => {
     if (cancelBusy.current || entry.chatId !== chatId) return;
     cancelBusy.current = true; setCancelling(entry.id); setListError(null);
     try {
       const cancelled = await cancelChatSchedule(entry);
+      if (!scope.current.open || scope.current.chatId !== entry.chatId) return;
       if (!cancelled) setListError("gone");
       setEntries(old => old.filter(row => row.id !== entry.id));
       refresh(v => v + 1);
-    } catch { setListError("cancel"); }
+    } catch {
+      if (scope.current.open && scope.current.chatId === entry.chatId) setListError("cancel");
+    }
     finally { cancelBusy.current = false; setCancelling(null); }
   };
   const [custom, setCustom] = useState("");
@@ -67,7 +102,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   const fire = async (ts: number) => {
     if (saving || !canCreate) return;
     if (!Number.isSafeInteger(ts) || ts <= Date.now() + 1000) {
-      setSaveError("Выберите время в будущем.");
+      setSaveError(localeCopy.future);
       return;
     }
     setSaving(true);
@@ -79,7 +114,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
       setCustom("");
       onClose();
     } catch (error) {
-      setSaveError(error instanceof Error ? error.message : "Не удалось сохранить отложенную отправку");
+      setSaveError(localeCopy.saveFailed);
     } finally {
       setSaving(false);
     }
@@ -105,7 +140,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
             className="fixed left-0 right-0 z-50 px-4"
             style={{ bottom: "calc(var(--bottom-nav-offset, 60px) + 76px)" }}
             role="dialog"
-            aria-label="Schedule message"
+            aria-label={copy.title}
           >
             <div className="mx-auto w-full max-w-2xl glass-panel neon-border rounded-2xl p-4 space-y-3 max-h-[60vh] overflow-y-auto">
               <div className="flex items-center justify-between">
@@ -113,7 +148,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                   <Clock size={18} className="text-primary" />
                   <span className="text-sm font-semibold">{copy.title}</span>
                 </div>
-                <button onClick={onClose} disabled={saving} className="p-1 text-muted-foreground disabled:opacity-40" aria-label="Close">
+                <button onClick={onClose} disabled={saving} className="p-1 text-muted-foreground disabled:opacity-40" aria-label={localeCopy.close}>
                   <X size={18} />
                 </button>
               </div>
@@ -126,7 +161,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                 {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : copy.failed}</p>}
                 {!loading && !listError && !entries.length && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
                 {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">
-                  <span className="min-w-0 break-words">{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""}{entry.deleteAt !== undefined ? ` · ${language === "ru" ? "Исчезнет" : language === "kk" ? "Жойылады" : "Expires"} ${new Date(entry.deleteAt).toLocaleString(language)}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
+                  <span className="min-w-0 break-words"><span className="block font-medium">{statusLabels[entry.state]}{entry.retryAt !== undefined ? ` · ${new Date(entry.retryAt).toLocaleString(language)}` : ""}</span>{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""}{entry.deleteAt !== undefined ? ` · ${language === "ru" ? "Исчезнет" : language === "kk" ? "Жойылады" : "Expires"} ${new Date(entry.deleteAt).toLocaleString(language)}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
                   <button type="button" className="shrink-0 text-destructive disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
                 </div>)}
                 {(page > 0 || (page + 1) * 30 < total) && <div className="flex justify-between text-xs">
@@ -136,21 +171,21 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
               </div>
               {canCreate && <>
               <div className="grid grid-cols-2 gap-2">
-                {presets.map((p) => (
+                {presets.map((p, i) => (
                   <button
                     key={p.label}
                     onClick={() => { void fire(p.ms === -1 ? tomorrowAt9() : Date.now() + p.ms); }}
                     disabled={saving}
                     className="px-3 py-2.5 rounded-xl bg-secondary/60 hover:bg-secondary text-sm text-foreground text-left transition-colors"
                   >
-                    {p.label}
+                    {localeCopy.presets[i]}
                   </button>
                 ))}
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-[11px] uppercase tracking-wide text-muted-foreground">
-                  Custom date &amp; time
+                  {localeCopy.custom}
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -168,13 +203,13 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                     disabled={!custom || saving}
                     className="px-3 py-2 rounded-xl bg-primary text-primary-foreground text-sm disabled:opacity-40"
                   >
-                    Set
+                    {localeCopy.set}
                   </button>
                 </div>
               </div>
               </>}
               {saveError && <p role="alert" className="text-xs text-destructive break-words">{saveError}</p>}
-              {saving && <p role="status" className="text-xs text-muted-foreground">Сохраняем зашифрованное сообщение…</p>}
+              {saving && <p role="status" className="text-xs text-muted-foreground">{localeCopy.saving}</p>}
             </div>
           </motion.div>
         </>

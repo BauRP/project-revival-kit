@@ -3,6 +3,13 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — пользовательское состояние отложенной очереди и единый expiry monitor
+
+- build-471 (https://github.com/BauRP/project-revival-kit/actions/runs/46678061633) exact SHA 262bcca25dd3aba156d01add742afd6ece23141c: completed/success; previous build-470 completed/success. Последняя подтверждённая оценка 78,7%; за build-471 проценты ранее не начислялись, не пересчитывать произвольно.
+- #4/#19: localized metadata-only schedule states, retry timestamp, updates after committed queue mutations, bounded refresh while sheet open, stale cross-chat cancellation results ignored. No text/ciphertext, delivery guarantee or native autonomous dispatch. #2/#6/#12/#20: removed duplicate workspace expiry scan, single tracked monitor with bounded shutdown before wipe; tombstones unchanged. #18 two targeted policy tests. 7 code/test files + 3 docs. No main/AGENTS.md/wire/schema/dependency changes.
+- Новый пакет pending exact SHA CI; per-direction confirmed increments 0 until verified; #18 stays 99,5%. Stage 1 80/20; #1/#13 paused. No local clone/toolchain; physical phone checks separate. Next: mandatory full local history encryption, actual offline STT model/runtime and safe autonomous native user dispatch; do not repeat this package.
+
+
 ## 2026-12-01 — остановка локальных миграций перед wipe и очистка уведомлений
 
 - [build-470](https://github.com/BauRP/project-revival-kit/actions/runs/46662423776) completed/success exact SHA 212996084a20925bd3a6306bc6c3b8ee79822cc9; build-469 also completed/success. Подтверждённая инженерная оценка 78,7%, включая ранее предварительно начисленную работу. Не начислять повторно.
