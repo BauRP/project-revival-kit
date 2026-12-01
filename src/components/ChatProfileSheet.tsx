@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { X, FileText as FileIcon, Link as LinkIcon, Mic } from "lucide-react";
 import DefaultAvatar from "./DefaultAvatar";
 import { formatFileSize } from "@/lib/media";
+import { canExposeOrdinaryAttachment } from "@/lib/one-time-policy";
 
 type TabKey = "photo" | "video" | "file" | "link" | "voice";
 
@@ -26,6 +27,10 @@ interface MessageShape {
   body?: string;
   media?: MediaShape | null;
   roundVideo?: boolean;
+  oneTimeView?: boolean;
+  oneTimeConsumed?: boolean;
+  deleteAt?: number;
+  blocked?: boolean;
   ts?: number;
 }
 
@@ -49,8 +54,9 @@ const ChatProfileSheet = ({ open, onClose, peerName, messages }: Props) => {
     const links: { msgId: string; url: string; ts?: number }[] = [];
 
     for (const m of messages) {
+      if (!canExposeOrdinaryAttachment(m)) continue;
       const media = m.media;
-      if (media?.url) {
+      if (media?.url?.startsWith("blob:")) {
         const mime = media.mimeType || "";
         if (media.type === "image" || mime.startsWith("image/")) photos.push(m);
         else if (m.roundVideo || media.type === "video" || mime.startsWith("video/"))

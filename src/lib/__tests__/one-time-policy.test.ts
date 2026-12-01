@@ -65,3 +65,21 @@ describe("consumed-media recovery after a malformed persisted marker", () => {
     })).toBe(false);
   });
 });
+
+import { isPrivateOneTimeAttachment, canExposeOrdinaryAttachment } from "../one-time-policy";
+describe("one-time attachment isolation outside protected viewer", () => {
+  it("excludes active, consumed and malformed one-time flags from ordinary access", () => {
+    for (const row of [{oneTimeView:true},{oneTimeConsumed:true},{oneTimeView:"true"},{oneTimeConsumed:null}]) {
+      expect(isPrivateOneTimeAttachment(row)).toBe(true);
+      expect(canExposeOrdinaryAttachment(row,100)).toBe(false);
+    }
+    expect(canExposeOrdinaryAttachment({},100)).toBe(true);
+    expect(canExposeOrdinaryAttachment({oneTimeView:false,oneTimeConsumed:false},100)).toBe(true);
+  });
+  it("excludes blocked or expired media independently of single-use flags", () => {
+    expect(canExposeOrdinaryAttachment({blocked:true},100)).toBe(false);
+    expect(canExposeOrdinaryAttachment({deleteAt:100},100)).toBe(false);
+    expect(canExposeOrdinaryAttachment({deleteAt:NaN},100)).toBe(false);
+    expect(canExposeOrdinaryAttachment({deleteAt:101},100)).toBe(true);
+  });
+});

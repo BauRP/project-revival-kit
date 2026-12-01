@@ -4,6 +4,7 @@ interface ChatSelectionBarProps {
   count: number;
   allowCopy: boolean;
   allowMediaActions: boolean;
+  allowExternalShare?: boolean;
   allowEdit?: boolean;
   allowPin?: boolean;
   isPinned?: boolean;
@@ -28,6 +29,7 @@ const ChatSelectionBar = ({
   count,
   allowCopy,
   allowMediaActions,
+  allowExternalShare = true,
   allowEdit,
   allowPin,
   isPinned,
@@ -84,7 +86,7 @@ const ChatSelectionBar = ({
       {/* Share: native external share sheet — only icon between Pin and Trash.
           The internal Forward arrow was removed per product spec; forwarding
           to another chat now happens through the Share sheet's target picker. */}
-      {count > 0 && (
+      {count > 0 && allowExternalShare && (
         <button onClick={onShare} className={iconButton} aria-label="Share externally">
           <Share2 size={18} />
         </button>

@@ -48,6 +48,7 @@ export interface P2PMessage {
   deleteAt?: number;
   silent?: boolean;
   oneTimeView?: boolean;
+  oneTimeConsumed?: boolean;
   roundVideo?: boolean;
   scheduledAt?: number;
 }

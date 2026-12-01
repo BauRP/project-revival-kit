@@ -198,3 +198,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Повтор профиля Tor: перед отправкой profile_update проверять актуальный durable local profile/owner, старый revision переупаковывать только через queue-only compaction, неизвестное/повреждённое состояние удерживать. Повторные notification callbacks ограничены in-memory dedup на время workspace; не считать это нативной гарантией после process death.
 
 - Отложенные исчезающие сообщения: immutable deleteAt вычисляется от scheduledAt по сохранённым настройкам чата при создании, входит в AAD при наличии, не продлевается retry и одинаков для mounted/headless. Удалять истёкшую native запись только после аутентификации и CAS. Старые schedules без deleteAt сохраняют прежнюю семантику.
+
+- Одноразовые вложения не должны создавать обычный preview URL при отправке, автоматически скачиваться для UI, появляться в Media Hub или передаваться наружу/пересылаться через обычные действия. Проверять durable message/tombstone перед share/forward. Голосовые применяют тот же oneTime/silent режим, неподдерживаемый документ не отправлять как одноразовый.

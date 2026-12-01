@@ -42,6 +42,8 @@ import ReportMenu from "./ReportMenu";
 import { uploadMedia, formatFileSize, type MediaAttachment } from "@/lib/media";
 import { ensureMediaUrl, consumeOneTimeMediaForViewing, TRIVO_MAX_UPLOAD_BYTES } from "@/lib/media-store";
 import { acquireOneTimeView, oneTimeViewKind, type OneTimeViewSession } from "@/lib/one-time-view-session";
+import { isPrivateOneTimeAttachment, canExposeOrdinaryAttachment, consumedMediaKey } from "@/lib/one-time-policy";
+import { deletedMessageKey } from "@/lib/message-deletion-policy";
 import { subscribeToPresence, getPresenceStatus } from "@/lib/presence";
 import { onionOnConnectionChange, onionIsConnectedTo, ensureLocalIdentity } from "@/lib/onion-engine";
 import { dxdb, getContactLastSeen, setContactLastSeen } from "@/lib/dexie-db";
@@ -242,6 +244,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const [forwardingMedia, setForwardingMedia] = useState<MediaAttachment | null>(null);
+  const [forwardSourceId, setForwardSourceId] = useState<string | null>(null);
   const [forwardSheetOpen, setForwardSheetOpen] = useState(false);
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false);
   const [disappearingDuration, setDisappearingDuration] = useState<
@@ -537,7 +540,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
               minute: "2-digit",
             }),
             status: (m.status as any) || "sent",
-            media: (m as any).media,
+            media: isPrivateOneTimeAttachment(m) && m.media ? { ...m.media, url: "" } : m.media,
             caption: (m as any).caption,
             deleteAt: (m as any).deleteAt,
             silent: (m as any).silent || legacySilent || undefined,
@@ -623,7 +626,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
 
           let blocked = false;
           let blockedMessage: { title: string; footer: string } | undefined;
-          const media = (msg as any).media as MediaAttachment | undefined;
+          const rawMedia = msg.media as MediaAttachment | undefined;
+          const media = isPrivateOneTimeAttachment(msg) && rawMedia ? { ...rawMedia, url: "" } : rawMedia;
 
           if (media && msg.from !== userId) {
             const scanResult = simulateSecurityScan(media.name, false);
@@ -636,13 +640,13 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             }
             // Lazy-resolve the Trivo file: fetch with x-api-key, replace the
             // remote placeholder URL with a local blob URL, then re-render.
-            if (!blocked && media.fileId && shouldAutoDownload(media.type === "image" ? "image" : media.type === "audio" ? "audio" : "file")) {
+            if (!blocked && !isPrivateOneTimeAttachment(msg) && media.fileId && shouldAutoDownload(media.type === "image" ? "image" : media.type === "audio" ? "audio" : "file")) {
               ensureMediaUrl(media, msg.from)
                 .then((resolved) => {
                   if (!resolved) return;
                   setMessages((prev) =>
                     prev.map((m) =>
-                      m.id === msg.id ? { ...m, media: { ...resolved } as MediaAttachment } : m,
+                      m.id === msg.id && canExposeOrdinaryAttachment(m) ? { ...m, media: { ...resolved } as MediaAttachment } : m,
                     ),
                   );
                 })
@@ -667,7 +671,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
               caption: (msg as any).caption,
               deleteAt: (msg as any).deleteAt,
               silent: (msg as any).silent || undefined,
-              oneTimeView: (msg as any).oneTimeView || undefined,
+              oneTimeView: msg.oneTimeView || undefined,
+              oneTimeConsumed: msg.oneTimeConsumed || undefined,
               roundVideo: (msg as any).roundVideo || undefined,
             },
           ];
@@ -1054,9 +1059,10 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   // Local media store → sendP2PMessage (sealed Tor outbox).
   const handleVoiceRecorded = async (file: File) => {
     if (!userId) return;
+    const isOneTime = oneTimeView;
     beginUpload(file.name, file.size);
     try {
-      const media = await uploadMedia(file, buildUploadOpts(file.size));
+      const media = await uploadMedia(file, { ...buildUploadOpts(file.size), privateOneTime: isOneTime });
       if (uploadCancelledRef.current) return;
       const msgId = generateUUIDv4();
       const msg: P2PMessage & { media: MediaAttachment } = {
@@ -1068,6 +1074,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         status: "sent",
         media,
         deleteAt: getDeleteAt(Date.now(), disappearingDuration),
+        oneTimeView: isOneTime || undefined,
+        silent: silent || undefined,
       };
       const peerId = chatId;
       const sent = await sendP2PMessage(peerId, msg as any);
@@ -1084,8 +1092,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           status: "sent",
           media,
           deleteAt: msg.deleteAt,
+          oneTimeView: isOneTime || undefined,
+          silent: silent || undefined,
         },
       ]);
+      if (isOneTime) setOneTimeView(false);
     } catch (err) {
       if (!uploadCancelledRef.current) {
         console.error("[ChatRoom] voice upload failed", err);
@@ -1099,6 +1110,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     let file = e.target.files?.[0];
     if (!file || !userId) return;
     e.target.value = "";
+    const isOneTime = oneTimeView;
+    if (isOneTime && !/^(image|video|audio)\//i.test(file.type)) {
+      toast({ title: "Одноразовый просмотр доступен для фото, видео и аудио", variant: "destructive" });
+      return;
+    }
 
     // 1 GB ceiling — matches the Trivo server's max upload size.
     if (file.size > TRIVO_MAX_UPLOAD_BYTES) {
@@ -1127,10 +1143,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         return;
       }
 
-      const media = await uploadMedia(file, buildUploadOpts(file.size));
+      const media = await uploadMedia(file, { ...buildUploadOpts(file.size), privateOneTime: isOneTime });
       if (uploadCancelledRef.current) return;
       const msgId = generateUUIDv4();
-      const isOneTime = oneTimeView;
       const msg: P2PMessage & { media: MediaAttachment } = {
         id: msgId,
         from: userId,
@@ -1177,12 +1192,12 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   // Round video — captured locally, then uploaded through the same media pipe.
   const handleRoundVideoRecorded = async (file: File, _durationMs: number) => {
     if (!userId) return;
+    const isOneTime = oneTimeView;
     beginUpload(file.name, file.size);
     try {
-      const media = await uploadMedia(file, buildUploadOpts(file.size));
+      const media = await uploadMedia(file, { ...buildUploadOpts(file.size), privateOneTime: isOneTime });
       if (uploadCancelledRef.current) return;
       const msgId = generateUUIDv4();
-      const isOneTime = oneTimeView;
       const msg: P2PMessage & { media: MediaAttachment } = {
         id: msgId,
         from: userId,
@@ -1338,9 +1353,24 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     selectedMessages.length > 0 &&
     selectedMessages.every((message) => {
       const eff = getEffectiveText(message);
-      return !!eff.text && !eff.isTombstone && !message.media;
+      return !!eff.text && !eff.isTombstone && !message.media && canExposeOrdinaryAttachment(message);
     });
-  const allowMediaActions = selectedMessages.length === 1 && !!selectedMessages[0]?.media;
+  const allowExternalShare = selectedMessages.length > 0 && selectedMessages.every(message =>
+    canExposeOrdinaryAttachment(message) && !getEffectiveText(message).isTombstone);
+  const allowMediaActions = allowExternalShare && selectedMessages.length === 1 && !!selectedMessages[0]?.media;
+  const assertShareable = async (ids: readonly string[]) => {
+    if (!userId || !ids.length) throw new Error("Message unavailable");
+    await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+      for (const id of ids) {
+        const row = await dxdb.messages.get(id);
+        if (!row || !canExposeOrdinaryAttachment(row) ||
+            !((row.from === userId && row.to === chatId) || (row.from === chatId && row.to === userId)) ||
+            await dxdb.lifecycle.get(deletedMessageKey(id)) !== undefined ||
+            (row.media?.fileId && await dxdb.lifecycle.get(consumedMediaKey(row.media.fileId)) !== undefined))
+          throw new Error("Private or unavailable message cannot be shared");
+      }
+    });
+  };
   const singleSel = selectedMessages.length === 1 ? selectedMessages[0] : null;
   const singleSelLifecycle = singleSel ? lifecycle[singleSel.id] : undefined;
   const singleSelIsTombstone = singleSel ? getEffectiveText(singleSel).isTombstone : false;
@@ -1546,7 +1576,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     }
 
     // One-time view: masked placeholder until tapped, then purged on close.
-    if (msg.oneTimeView) {
+    if (isPrivateOneTimeAttachment(msg)) {
       return (
         <OneTimeMediaBubble
           consumed={msg.oneTimeConsumed}
@@ -1648,6 +1678,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           count={selectedIds.length}
           allowCopy={allowCopy}
           allowMediaActions={allowMediaActions}
+          allowExternalShare={allowExternalShare}
           allowEdit={allowEdit}
           allowPin={allowPin}
           isPinned={isPinnedSel}
@@ -1658,6 +1689,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             setDeleteSheetOpen(false);
           }}
           onCopy={async () => {
+            if (!allowCopy) return;
+            try { await assertShareable(selectedMessages.map(message => message.id)); } catch { return; }
             await navigator.clipboard.writeText(
               selectedMessages.map((message) => getEffectiveText(message).text).join("\n"),
             );
@@ -1666,7 +1699,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           }}
           onForward={() => {
             const first = selectedMessages[0];
-            const media = first?.media || null;
+            if (!first || !allowExternalShare) return;
+            setForwardSourceId(first.id);
+            const media = first.media || null;
             const text = !media ? getEffectiveText(first || ({} as Message)).text || "" : "";
             setForwardingMedia(media);
             setForwardingText(text);
@@ -1674,9 +1709,10 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           }}
           onShare={async () => {
             const first = selectedMessages[0];
-            if (!first) return;
+            if (!first || !allowExternalShare) return;
             const media = first.media;
             try {
+              await assertShareable(selectedMessages.map(message => message.id));
               if (media) {
                 await Share.share({
                   title: media.name,
@@ -2555,12 +2591,15 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         onClose={() => {
           setForwardSheetOpen(false);
           setForwardingMedia(null);
+          setForwardSourceId(null);
           setForwardingText("");
         }}
         onSubmit={async (targetChatId, caption) => {
           if (!userId) return;
           if (!forwardingMedia && !forwardingText.trim()) return;
+          if (!forwardSourceId) return;
           const targetPreferences = await getChatPreferences(targetChatId);
+          await assertShareable([forwardSourceId]);
           const msgId = generateUUIDv4();
           const payload: P2PMessage = {
             id: msgId,
@@ -2586,6 +2625,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
           });
           setForwardSheetOpen(false);
           setForwardingMedia(null);
+          setForwardSourceId(null);
           setForwardingText("");
           setSelectedIds([]);
           toast({ title: t("forwarded") });

@@ -22,6 +22,8 @@ export interface UploadOptions {
   /** Returns the abort handle from the underlying XHR so callers (UI cancel
    *  buttons) can stop an in-flight upload. */
   onHandle?: (abort: () => void) => void;
+  /** Single-use uploads do not need a normal preview URL. */
+  privateOneTime?: boolean;
 }
 
 export async function uploadMedia(file: File, opts: UploadOptions = {}): Promise<MediaAttachment> {
@@ -33,7 +35,7 @@ export async function uploadMedia(file: File, opts: UploadOptions = {}): Promise
   const handle = uploadFileToTrivo(file, file.name, opts.onProgress);
   opts.onHandle?.(handle.abort);
   const { fileId, prepared, name, size, mimeType } = await handle.promise;
-  const localUrl = URL.createObjectURL(prepared);
+  const localUrl = opts.privateOneTime ? "" : URL.createObjectURL(prepared);
 
   return {
     id: fileId,

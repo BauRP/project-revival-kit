@@ -1,3 +1,5 @@
+import { isMessageWithinRetention } from "./message-retention";
+
 /** Local one-time attachment identity and replay prevention keys. */
 export function consumedMediaKey(fileId: string): string {
   if (!fileId || fileId.length > 256) throw new Error("Invalid one-time media ID");
@@ -62,4 +64,17 @@ export function sanitizeRestoredOneTimeMessage<T extends object>(
   if (!media || typeof media !== "object" || !("fileId" in media) ||
       typeof media.fileId !== "string" || !isProtectedByConsumedTombstone(media.fileId, revoked)) return message;
   return { ...message, media: undefined, oneTimeConsumed: true };
+}
+
+/** Single-use media is never eligible for ordinary previews, external
+ * sharing or the chat media index. A consumed flag alone also denies access. */
+export function isPrivateOneTimeAttachment(message: { oneTimeView?: unknown; oneTimeConsumed?: unknown }): boolean {
+  return (message.oneTimeView !== undefined && message.oneTimeView !== false) ||
+    (message.oneTimeConsumed !== undefined && message.oneTimeConsumed !== false);
+}
+export function canExposeOrdinaryAttachment(message: {
+  oneTimeView?: unknown; oneTimeConsumed?: unknown; deleteAt?: unknown; blocked?: unknown;
+}, now = Date.now()): boolean {
+  return !isPrivateOneTimeAttachment(message) && message.blocked !== true &&
+    isMessageWithinRetention(message, now);
 }
