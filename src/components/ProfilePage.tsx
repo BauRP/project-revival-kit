@@ -8,12 +8,15 @@ import {
   loadMyProfile,
   saveMyProfile,
   republishMyProfile,
+  onMyProfileChange,
+  type UserProfile,
   type ProfileStatus,
 } from "@/lib/profile";
+import { prepareProfileAvatar } from "@/lib/profile-avatar";
 
 const ProfilePage = () => {
   const { userId } = useIdentity();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
 
   const [avatar, setAvatar] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -30,100 +33,124 @@ const ProfilePage = () => {
   const [ready, setReady] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const scopeRef = useRef<symbol | null>(null);
+  const actionRef = useRef<symbol | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const failureText = language === "ru" ? "Не удалось сохранить профиль. Прежние данные сохранены." :
+    language === "kk" ? "Профиль сақталмады. Бұрынғы деректер сақталды." : "Could not save profile. Previous data was retained.";
+  const photoFailureText = language === "ru" ? "Не удалось подготовить или сохранить фото. Выберите JPG, PNG, WebP или BMP до 20 МБ." :
+    language === "kk" ? "Фотосуретті дайындау немесе сақтау мүмкін болмады. 20 МБ дейінгі JPG, PNG, WebP немесе BMP таңдаңыз." : "Could not prepare or save photo. Choose JPG, PNG, WebP or BMP up to 20 MB.";
+  const applySavedProfile = (profile: UserProfile) => {
+    setAvatar(profile.avatar);
+    setName(profile.name);
+    setStatus(profile.status);
+    setCustomStatus(profile.customStatus);
+  };
 
-  // Rehydrate from persistent storage on every mount (tab switches remount this
-  // component, so the saved custom status must always come back).
+  // Scope asynchronous reads and writes to this mounted identity. Never
+  // show an optimistic avatar/name/status when encrypted storage rejected it.
   useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    (async () => {
-      const profile = await loadMyProfile(userId);
-      if (cancelled) return;
-      setAvatar(profile.avatar);
-      setName(profile.name);
+    const scope = Symbol("profile");
+    scopeRef.current = scope;
+    actionRef.current = null;
+    setReady(false);
+    setSaving(false);
+    setFeedback("");
+    setAvatar(null);
+    setName("");
+    setStatus("online");
+    setCustomStatus("");
+    setDraftName("");
+    setDraftStatus("");
+    setIsEditingName(false);
+    setIsEditingCustomStatus(false);
+    if (!userId) return () => { if (scopeRef.current === scope) scopeRef.current = null; };
+    const unsubscribe = onMyProfileChange(profile => {
+      if (scopeRef.current === scope && profile.userId === userId) applySavedProfile(profile);
+    });
+    void loadMyProfile(userId).then(profile => {
+      if (scopeRef.current !== scope) return;
+      applySavedProfile(profile);
       setDraftName(profile.name);
-      setStatus(profile.status);
-      setCustomStatus(profile.customStatus);
       setDraftStatus(profile.customStatus);
       setReady(true);
-      // Re-announce so contacts that came online meanwhile get the latest copy.
-      void republishMyProfile(userId);
-    })();
+      void republishMyProfile(userId).catch(() => console.warn("[profile] publication deferred"));
+    }).catch(() => {
+      if (scopeRef.current === scope) setFeedback(failureText);
+    });
     return () => {
-      cancelled = true;
+      if (scopeRef.current === scope) scopeRef.current = null;
+      unsubscribe();
     };
   }, [userId]);
 
-  const persist = async (
-    patch: Partial<{
-      name: string;
-      avatar: string | null;
-      status: ProfileStatus;
-      customStatus: string;
-    }>,
+  const runEdit = async (
+    prepare: (active: () => boolean) => Promise<Partial<Omit<UserProfile, "userId" | "updatedAt">>>,
+    afterSave?: (saved: UserProfile) => void,
+    errorText = failureText,
   ) => {
-    if (!userId || !ready) return;
-    await saveMyProfile(userId, patch);
+    const scope = scopeRef.current;
+    if (!scope || !userId || !ready || actionRef.current) return;
+    const action = Symbol("profile-edit");
+    actionRef.current = action;
+    const active = () => scopeRef.current === scope && actionRef.current === action;
+    setSaving(true);
+    setFeedback("");
+    try {
+      const patch = await prepare(active);
+      if (!active()) return;
+      const saved = await saveMyProfile(userId, patch);
+      if (!active()) return;
+      applySavedProfile(saved);
+      afterSave?.(saved);
+    } catch {
+      if (active()) setFeedback(errorText);
+    } finally {
+      if (active()) { actionRef.current = null; setSaving(false); }
+    }
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const dataUrl = ev.target?.result as string;
-      setAvatar(dataUrl);
-      void persist({ avatar: dataUrl });
-    };
-    reader.readAsDataURL(file);
     e.target.value = "";
+    if (!file) return;
+    void runEdit(async active => ({ avatar: await prepareProfileAvatar(file, active) }), undefined, photoFailureText);
   };
 
-  const removeAvatar = () => {
-    setAvatar(null);
-    void persist({ avatar: null });
-  };
-
+  const removeAvatar = () => { void runEdit(async () => ({ avatar: null })); };
   const startEditName = () => {
+    if (!ready || actionRef.current) return;
     setDraftName(name);
     setIsEditingName(true);
   };
-
   const confirmName = () => {
     const value = draftName.trim();
-    setName(value);
-    setIsEditingName(false);
-    void persist({ name: value });
+    void runEdit(async () => ({ name: value }), saved => {
+      setDraftName(saved.name);
+      setIsEditingName(false);
+    });
   };
-
   const cancelName = () => {
+    if (actionRef.current) return;
     setDraftName(name);
     setIsEditingName(false);
   };
-
   const selectStatus = (next: ProfileStatus) => {
-    setStatus(next);
-    if (next !== "custom") {
-      setIsEditingCustomStatus(false);
-      void persist({ status: next });
-    } else {
-      // Tapping "Custom status" always (re)opens the editor pre-filled with
-      // the currently saved value so it can be edited or cleared.
-      setDraftStatus(customStatus);
-      setIsEditingCustomStatus(true);
-      void persist({ status: next, customStatus });
-    }
+    void runEdit(async () => next === "custom" ? { status: next, customStatus } : { status: next }, saved => {
+      setIsEditingCustomStatus(saved.status === "custom");
+      if (saved.status === "custom") setDraftStatus(saved.customStatus);
+    });
   };
-
   const confirmCustomStatus = () => {
     const value = draftStatus.trim();
-    setCustomStatus(value);
-    setIsEditingCustomStatus(false);
-    void persist({ status: "custom", customStatus: value });
+    void runEdit(async () => ({ status: "custom", customStatus: value }), saved => {
+      setDraftStatus(saved.customStatus);
+      setIsEditingCustomStatus(false);
+    });
   };
-
   const cancelCustomStatus = () => {
-    // Discard unsaved edits and close the editor.
+    if (actionRef.current) return;
     setDraftStatus(customStatus);
     setIsEditingCustomStatus(false);
   };
@@ -146,6 +173,7 @@ const ProfilePage = () => {
         <div className="header-bar-56 flex items-center justify-between">
           <h1 className="text-2xl font-bold gradient-text">{t("profile")}</h1>
           <button
+            disabled={saving}
             onClick={() => setShowSettings(true)}
             className="p-2 rounded-xl hover:bg-secondary/50 text-muted-foreground transition-colors"
             aria-label={t("settings")}
@@ -161,6 +189,7 @@ const ProfilePage = () => {
           <div className="relative group">
             <DefaultAvatar src={avatar} size={112} />
             <button
+              disabled={!ready || saving}
               onClick={() => fileInputRef.current?.click()}
               className="absolute inset-0 rounded-full bg-background/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity"
               aria-label={t("profile")}
@@ -169,6 +198,7 @@ const ProfilePage = () => {
             </button>
             {avatar && (
               <button
+                disabled={!ready || saving}
                 onClick={removeAvatar}
                 className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
               >
@@ -179,10 +209,14 @@ const ProfilePage = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/bmp"
+            disabled={!ready || saving}
             onChange={handleFileChange}
             className="hidden"
           />
+
+          {feedback && <p role="alert" className="mt-3 text-xs text-destructive text-center">{feedback}</p>}
+          {saving && <p role="status" className="mt-3 text-xs text-muted-foreground">{language === "ru" ? "Сохранение…" : language === "kk" ? "Сақталуда…" : "Saving…"}</p>}
 
           {/* Name row: the label itself is NOT tappable. A persistent pencil
               sits beside it and never gets pushed off-screen thanks to the
@@ -195,6 +229,7 @@ const ProfilePage = () => {
               <div className="relative inline-flex items-center justify-center">
                 <input
                   autoFocus
+                  disabled={saving}
                   value={draftName}
                   onChange={(e) => setDraftName(e.target.value.slice(0, 12))}
                   onKeyDown={(e) => {
@@ -215,6 +250,7 @@ const ProfilePage = () => {
                 <div className="absolute left-full ml-2 flex items-center gap-1.5">
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={confirmName}
                     aria-label={t("confirmStatus")}
                     className="w-8 h-8 shrink-0 rounded-xl flex items-center justify-center bg-primary/15 text-primary neon-border"
@@ -223,6 +259,7 @@ const ProfilePage = () => {
                   </button>
                   <button
                     type="button"
+                    disabled={saving}
                     onClick={cancelName}
                     aria-label={t("cancel")}
                     className="w-8 h-8 shrink-0 rounded-xl flex items-center justify-center bg-secondary/60 text-muted-foreground"
@@ -241,6 +278,7 @@ const ProfilePage = () => {
                 </span>
                 <button
                   type="button"
+                  disabled={!ready || saving}
                   onClick={startEditName}
                   aria-label={t("yourName")}
                   className="absolute left-full ml-1.5 w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-secondary/50 transition-colors"
@@ -272,6 +310,7 @@ const ProfilePage = () => {
           {statusOptions.map((s) => (
             <button
               key={s.id}
+              disabled={!ready || saving}
               onClick={() => selectStatus(s.id)}
               className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${
                 status === s.id ? "glass-panel neon-border" : "glass-panel-sm hover:neon-border"
@@ -293,6 +332,7 @@ const ProfilePage = () => {
           {status === "custom" && isEditingCustomStatus && (
             <div className="flex items-center gap-2 mt-2">
               <input
+                disabled={saving}
                 value={draftStatus}
                 onChange={(e) => setDraftStatus(e.target.value)}
                 onKeyDown={(e) => {
@@ -311,7 +351,8 @@ const ProfilePage = () => {
               />
               <button
                 type="button"
-                onClick={confirmCustomStatus}
+                disabled={saving}
+                    onClick={confirmCustomStatus}
                 aria-label={t("confirmStatus")}
                 className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center bg-primary/15 text-primary neon-border  transition-opacity"
               >
@@ -319,7 +360,8 @@ const ProfilePage = () => {
               </button>
               <button
                 type="button"
-                onClick={cancelCustomStatus}
+                disabled={saving}
+                    onClick={cancelCustomStatus}
                 aria-label={t("cancel")}
                 className="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center bg-secondary/60 text-muted-foreground  transition-opacity"
               >

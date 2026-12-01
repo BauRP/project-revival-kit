@@ -342,9 +342,15 @@ async function publishProfileToPeer(peer: string, profile: UserProfile): Promise
     if (await ensureLocalIdentity() !== current.userId ||
         !await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
-    await onionSendDispatch(peer, {
-      type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
-    });
+    if (!profileReconnectGate.begin(peer, current.updatedAt, Date.now())) return;
+    try {
+      await onionSendDispatch(peer, {
+        type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
+      });
+    } catch (error) {
+      profileReconnectGate.failed(peer, current.updatedAt);
+      throw error;
+    }
   });
 }
 
@@ -358,14 +364,8 @@ onionOnConnectionChange((peer, connected) => {
     const self = await ensureLocalIdentity();
     if (self === peer) return;
     const profile = await loadMyProfile(self);
-    if (profile.updatedAt <= 0 ||
-        !profileReconnectGate.begin(peer, profile.updatedAt, Date.now())) return;
-    try {
-      await publishProfileToPeer(peer, profile);
-    } catch (error) {
-      profileReconnectGate.failed(peer, profile.updatedAt);
-      throw error;
-    }
+    if (profile.updatedAt <= 0) return;
+    await publishProfileToPeer(peer, profile);
   })().catch((error) => console.warn("[profile] reconnect synchronization deferred", error));
 });
 

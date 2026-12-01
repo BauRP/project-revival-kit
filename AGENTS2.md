@@ -216,3 +216,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Optional Tor dummy frames share a process-local socket attempt budget (60s minimum interval, 30 per rolling hour, includes failures) at onionSendCoverFrame admission. Yield to due durable outbox and tracked dispatch/downloads; storage errors deny cover only. System saveData disables optional padding/cover. No limit applied to real messages; no anonymity guarantee.
 
 - BackupOperationGate: serialize manual/automatic export, restore and rotation by rejecting competing operations in the same WebView. Close admission and wait for active operations before account wipe; timeout aborts deletion. Never publish V2 ciphertext larger than importer limit. Rotation counts valid complete automatic files only and always preserves just-written archive, even after clock correction.
+
+- Profile photo selection uses bounded local raster decode/re-encode, never shares original photo bytes/EXIF, and must fit existing 65536-character wire limit. Profile UI reflects committed local state, one edit at a time, scoped to the mounted identity. All profile publication paths share the per-peer revision cooldown.
