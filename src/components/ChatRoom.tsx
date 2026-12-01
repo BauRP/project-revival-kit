@@ -115,12 +115,11 @@ import {
 import { useBackNavigation } from "@/hooks/useBackNavigation";
 
 import { RichText } from "./SpoilerText";
-import ReactionsBar, { type ReactionEmoji } from "./ReactionsBar";
+import ReactionsBar, { REACTION_EMOJIS, type ReactionEmoji } from "./ReactionsBar";
 import {
   aggregate as aggregateReactions,
   getReactions,
   toggleReaction,
-  broadcastReaction,
   subscribeReactions,
   type ReactionMap,
 } from "@/lib/reactions";
@@ -262,6 +261,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   // Phase 2 §5 — quick reactions (double-tap on bubble).
   const [reactions, setReactions] = useState<ReactionMap>({});
   const [reactionTarget, setReactionTarget] = useState<string | null>(null);
+  const [reactionBusyScope, setReactionBusyScope] = useState<string | null>(null);
+  const reactionAction = useRef<{ scope: string; token: symbol } | null>(null);
+  const reactionScopeRef = useRef<string | null>(null);
   // Phase 2 §2 — selective copy sheet.
   const [copyTarget, setCopyTarget] = useState<string | null>(null);
   // Phase 2 §3 — live URL extracted from the input draft for OG preview.
@@ -422,6 +424,10 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
 
   // Phase 2 §5 — load reactions for the open chat.
   useEffect(() => {
+    reactionScopeRef.current = captureScope;
+    setReactions({});
+    setReactionTarget(null);
+    setReactionBusyScope(null);
     if (!chatId) return;
     let active = true;
     let revision = 0;
@@ -433,8 +439,13 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     void getReactions(chatId).then((map) => {
       if (active && revision === initial) setReactions(map);
     }).catch((error) => console.warn("[reactions] hydration failed", error));
-    return () => { active = false; unsubscribe(); };
-  }, [chatId]);
+    return () => {
+      active = false;
+      reactionScopeRef.current = null;
+      if (reactionAction.current?.scope === captureScope) reactionAction.current = null;
+      unsubscribe();
+    };
+  }, [chatId, captureScope]);
 
   // Phase 2 §3 — when the user types a new URL, clear any prior dismissal so
   // the preview re-renders.
@@ -457,13 +468,29 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
 
   const onPickReaction = useCallback(
     async (msgId: string, emoji: ReactionEmoji) => {
-      if (!userId) return;
-      const next = await toggleReaction(chatId, msgId, userId, emoji);
-      setReactions(next);
-      broadcastReaction(chatId, msgId, next[msgId]?.[userId] || null);
+      if (!userId || chatBlocked || reactionScopeRef.current !== captureScope ||
+          reactionAction.current?.scope === captureScope) return;
+      const token = Symbol("reaction");
+      reactionAction.current = { scope: captureScope, token };
+      setReactionBusyScope(captureScope);
       setReactionTarget(null);
+      try {
+        // The durable subscription publishes the latest map, not an older
+        // async result from a chat that the user has already left.
+        await toggleReaction(chatId, msgId, userId, emoji);
+      } catch {
+        if (reactionScopeRef.current === captureScope)
+          toast({ title: language === "ru" ? "Не удалось обновить реакцию" :
+            language === "kk" ? "Реакцияны жаңарту мүмкін болмады" : "Unable to update reaction",
+            variant: "destructive" });
+      } finally {
+        if (reactionAction.current?.token === token) {
+          reactionAction.current = null;
+          if (reactionScopeRef.current === captureScope) setReactionBusyScope(null);
+        }
+      }
     },
-    [chatId, userId],
+    [chatId, userId, captureScope, chatBlocked, language],
   );
 
   const [lastSeen, setLastSeen] = useState<number | null>(null);
@@ -2158,7 +2185,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             const isSelected = selectedIds.includes(msg.id);
             const isPinnedHere = pinnedMessageId === msg.id;
             const msgUrl = !eff.isTombstone ? extractFirstUrl(eff.text) : null;
-            const reactionAgg = aggregateReactions(reactions[msg.id]);
+            const reactionAgg = eff.isTombstone || reactionScopeRef.current !== captureScope ? [] : aggregateReactions(reactions[msg.id]);
+            const ownReaction = userId ? reactions[msg.id]?.[userId] : undefined;
+            const reactionBusy = reactionBusyScope === captureScope;
             return (
               <motion.div
                 key={msg.id}
@@ -2171,7 +2200,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
               >
                 <div className="relative max-w-[75%]">
                   <ReactionsBar
-                    visible={reactionTarget === msg.id}
+                    visible={reactionTarget === msg.id && !eff.isTombstone && !chatBlocked && !reactionBusy}
+                    selected={ownReaction}
                     onPick={(emoji) => onPickReaction(msg.id, emoji)}
                     onDismiss={() => setReactionTarget(null)}
                     align={msg.sent ? "end" : "start"}
@@ -2262,7 +2292,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                         );
                         return;
                       }
-                      handleBubbleTap(msg.id);
+                      if (!eff.isTombstone && !chatBlocked && !reactionBusy) handleBubbleTap(msg.id);
                     }}
                     style={{
                       userSelect: "none",
@@ -2332,19 +2362,24 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                     {reactionAgg.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {reactionAgg.map((r) => (
-                          <motion.span
+                          <motion.button
                             key={r.emoji}
+                            type="button"
+                            disabled={reactionBusy || chatBlocked || !userId || !REACTION_EMOJIS.includes(r.emoji as ReactionEmoji)}
+                            aria-pressed={ownReaction === r.emoji}
+                            aria-label={r.emoji + " " + r.count}
+                            onClick={event => { event.stopPropagation(); void onPickReaction(msg.id, r.emoji as ReactionEmoji); }}
                             initial={{ scale: 0.6, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
                             transition={{ type: "spring", stiffness: 320, damping: 16 }}
-                            className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] bg-black border border-[#00FFFF]/45"
+                            className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] bg-black border ${ownReaction === r.emoji ? "border-[#00FFFF] ring-1 ring-[#00FFFF]" : "border-[#00FFFF]/45"} disabled:cursor-default`}
                             style={{ boxShadow: "0 0 6px rgba(0,255,255,0.35)" }}
                           >
                             <span>{r.emoji}</span>
                             {r.count > 1 && (
                               <span className="text-[#00FFFF] font-semibold">{r.count}</span>
                             )}
-                          </motion.span>
+                          </motion.button>
                         ))}
                       </div>
                     )}

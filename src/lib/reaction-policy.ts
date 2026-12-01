@@ -91,3 +91,22 @@ export function visibleReactionActors(
   }
   return visible;
 }
+
+/** Transfer ownership from a local reaction intent to its encrypted outbox
+ * row in the same write transaction. A completed handoff with no frame must
+ * not regenerate an ACKed (or deliberately retired) event. */
+export function planReactionHandoff(
+  row: Parameters<typeof isCurrentQueuedReaction>[0] | undefined,
+  peer: string, self: string, messageId: string, eventId: string,
+  emoji: unknown, updatedAt: unknown,
+  queued: { id: string; peer: string; kind: string } | undefined,
+): "insert" | "reuse" | "complete" {
+  if (!row || row.messageId !== messageId || row.updatedAt !== updatedAt ||
+      row.data?.emoji !== emoji || !isCurrentQueuedReaction(row, peer, self, eventId) ||
+      (row.data.outboundPending !== true && row.data.outboundPending !== false))
+    throw new Error("Reaction intent no longer current");
+  if (queued && (queued.id !== eventId || queued.peer !== peer || queued.kind !== "message_reaction"))
+    throw new Error("Reaction dispatch ID collision");
+  if (queued) return "reuse";
+  return row.data.outboundPending ? "insert" : "complete";
+}

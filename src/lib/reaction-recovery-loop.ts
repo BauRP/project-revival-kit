@@ -8,14 +8,17 @@ export function createReactionRecoveryLoop(
   let ready = false;
   let running = false;
   let pending = false;
+  let generation = 0;
   const allowed = () => active && ready;
   const tick = () => {
     if (!allowed()) return;
     if (running) { pending = true; return; }
     running = true;
+    const revision = generation;
+    const current = () => allowed() && revision === generation;
     void Promise.resolve().then(() => {
-      if (allowed()) return recover(allowed);
-    }).catch(onError).finally(() => {
+      if (current()) return recover(current);
+    }).catch(error => { if (current()) onError(error); }).finally(() => {
       running = false;
       if (pending) {
         pending = false;
@@ -28,9 +31,10 @@ export function createReactionRecoveryLoop(
     setReady(next: boolean) {
       if (!active || next === ready) return;
       ready = next;
+      generation++;
       if (ready) tick();
       else pending = false;
     },
-    stop() { active = false; ready = false; pending = false; },
+    stop() { active = false; ready = false; pending = false; generation++; },
   };
 }

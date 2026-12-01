@@ -6,6 +6,7 @@ export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
 
 interface ReactionsBarProps {
   visible: boolean;
+  selected?: string;
   onPick: (emoji: ReactionEmoji) => void;
   onDismiss: () => void;
   /** Anchor the bar to the bubble side so it doesn't overflow the viewport. */
@@ -17,7 +18,7 @@ interface ReactionsBarProps {
  * Picking an emoji triggers a slight scale animation handled by framer-motion
  * on the parent (the bubble's reaction badge).
  */
-const ReactionsBar = ({ visible, onPick, onDismiss, align = "start" }: ReactionsBarProps) => {
+const ReactionsBar = ({ visible, selected, onPick, onDismiss, align = "start" }: ReactionsBarProps) => {
   return (
     <AnimatePresence>
       {visible && (
@@ -52,7 +53,8 @@ const ReactionsBar = ({ visible, onPick, onDismiss, align = "start" }: Reactions
                   e.stopPropagation();
                   onPick(emoji);
                 }}
-                className="text-xl leading-none px-1 py-0.5 select-none"
+                className={`text-xl leading-none px-1 py-0.5 select-none rounded-full ${selected === emoji ? "bg-[#00FFFF]/20 ring-1 ring-[#00FFFF]" : ""}`}
+                aria-pressed={selected === emoji}
                 aria-label={`React with ${emoji}`}
               >
                 {emoji}

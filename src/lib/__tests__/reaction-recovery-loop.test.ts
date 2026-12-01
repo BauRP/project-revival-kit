@@ -51,3 +51,26 @@ describe("workspace reaction recovery", () => {
     loop.stop();
   });
 });
+
+it("does not reauthorize a pre-disconnect recovery after Tor reconnects", async () => {
+  let release!: () => void;
+  const guards: Array<() => boolean> = [];
+  const recover = vi.fn((active: () => boolean) => {
+    guards.push(active);
+    return new Promise<void>(resolve => { release = resolve; });
+  });
+  const loop = createReactionRecoveryLoop(recover, vi.fn());
+  loop.setReady(true);
+  await flush();
+  loop.setReady(false);
+  loop.setReady(true);
+  expect(guards[0]()).toBe(false);
+  release();
+  await flush();
+  expect(guards).toHaveLength(2);
+  expect(guards[0]()).toBe(false);
+  expect(guards[1]()).toBe(true);
+  loop.stop();
+  release();
+  await flush();
+});

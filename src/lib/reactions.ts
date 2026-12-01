@@ -7,6 +7,7 @@ import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-po
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { normalizeLegacyReactions, isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
+import { isValidDispatchId } from "./dispatch-commit";
 
 /** Reactions are durable Dexie records, with tombstones for removals. */
 export type ReactionMap = Record<string, Record<string, string>>;
@@ -108,6 +109,9 @@ export async function toggleReaction(
     };
     await dxdb.lifecycle.put(record);
   });
+  // Start the durable handoff even when subsequent UI hydration fails.
+  if (isValidOnion(chatId)) void persistReactionToOutbox(chatId, messageId, reactorId)
+    .catch(() => console.warn("[reactions] encrypted handoff deferred"));
   // Notify active local chat subscribers after the durable toggle, too.
   // Previously only signed incoming reactions triggered subscriptions.
   const revision = Symbol("local-reaction-update");
@@ -165,7 +169,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   // this contact. Keep the pending marker so a later unblock can retry.
   if (!chatAllowsOutbound(await getChatPreferences(peer))) return false;
   const key = reactionRecordKey(peer, messageId, self);
-  const stored = await dxdb.lifecycle.get(key);
+  let stored = await dxdb.lifecycle.get(key);
   if (!stored || stored.data.outboundPending !== true || !active()) return false;
   const [message, erased] = await Promise.all([
     dxdb.messages.get(messageId),
@@ -173,25 +177,37 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   ]);
   if (hasReactionDeletionMarker(erased) ||
       !canReactToVisibleMessage(message, peer, self, erased?.data)) return false;
+  // Older pending rows may lack a dispatch ID. Allocate it once durably,
+  // never generate a new ID on every retry. Do not repair corrupt IDs.
+  if (stored.data.outboundEventId === undefined) {
+    const candidate = crypto.randomUUID();
+    stored = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
+      if (!active()) return undefined;
+      const current = await dxdb.lifecycle.get(key);
+      const parent = await dxdb.messages.get(messageId);
+      const marker = await dxdb.lifecycle.get(deletedMessageKey(messageId));
+      if (!current || current.data.reactorId !== self || current.data.outboundPending !== true ||
+          hasReactionDeletionMarker(marker) || !canReactToVisibleMessage(parent, peer, self, marker?.data))
+        return undefined;
+      if (current.data.outboundEventId !== undefined) return current;
+      const repaired = { ...current, data: { ...current.data, outboundEventId: candidate } };
+      await dxdb.lifecycle.put(repaired);
+      return repaired;
+    });
+    if (!stored) return false;
+  }
   const emoji = stored.data.emoji;
-  if (emoji !== null && (typeof emoji !== "string" || emoji.length > 24)) return false;
-  const eventId = typeof stored.data.outboundEventId === "string"
-    ? stored.data.outboundEventId : crypto.randomUUID();
-  if (!active()) return false;
+  if (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) return false;
+  const eventId = stored.data.outboundEventId;
+  if (!isValidDispatchId(eventId) || !active()) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
   await onionSendDispatch(peer, {
     type: "message_reaction", id: eventId,
     messageId, emoji, updatedAt: stored.updatedAt,
   });
-  await dxdb.transaction("rw", dxdb.lifecycle, async () => {
-    const current = await dxdb.lifecycle.get(key);
-    if (!current || !isSameReactionDispatch(current.data, eventId)) return;
-    await dxdb.lifecycle.put({
-      ...current,
-      data: { ...current.data, outboundPending: false },
-    });
-  });
+  // queueDispatch commits the ownership marker together with the frame.
+  // No second transaction after a potentially slow socket/ACK is needed.
   return true;
 }
 

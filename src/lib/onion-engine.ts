@@ -71,7 +71,7 @@ import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
-import { shouldApplyRemoteReaction, isCurrentReactionEnqueue, isCurrentQueuedReaction } from "./reaction-policy";
+import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
@@ -517,7 +517,7 @@ async function queueDispatch(
   }
   const work = (async () => {
     const previous = await dxdb.outbox.get(id);
-    if (previous) {
+    if (previous && kind !== "message_reaction") {
       if (previous.peer !== to || previous.kind !== kind)
         throw new Error("Dispatch ID already belongs to a different destination or event");
       return queueOnly ? false : attemptOutbox(id);
@@ -562,12 +562,23 @@ async function queueDispatch(
         if (!selfOnion || hasStoredDeletedMessageMarker(erased) ||
             !canReactToVisibleMessage(parent, to, selfOnion, erased?.data))
           throw new Error("Cannot queue reaction for unavailable message");
-        const matches = await dxdb.lifecycle.where("messageId").equals(mid)
-          .filter((row) => isCurrentReactionEnqueue(
-            row, to, mid, id, payload.emoji, payload.updatedAt,
-          )).count();
-        if (!matches)
-          throw new Error("Queued reaction was replaced before encryption completed");
+        const key = JSON.stringify(["reaction", to, mid, selfOnion]);
+        const intent = await dxdb.lifecycle.get(key);
+        const queued = await dxdb.outbox.get(id);
+        const action = planReactionHandoff(intent, to, selfOnion, mid, id,
+          payload.emoji, payload.updatedAt, queued);
+        if (action === "complete") return null;
+        if (action === "insert") {
+          await dxdb.outbox.add({
+            id, peer: to, kind: "message_reaction", frame: sealed, status: "pending",
+            attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now,
+          });
+        }
+        // Both writes commit together; a failed put aborts the frame insert.
+        // Socket dispatch and ACK processing happen only after this commit.
+        if (intent!.data.outboundPending === true)
+          await dxdb.lifecycle.put({ ...intent!, data: { ...intent!.data, outboundPending: false } });
+        return id;
       }
       if (kind === "message_lifecycle") {
         // Prevent stale pending edits and pins from leaking into the durable
@@ -616,7 +627,7 @@ async function queueDispatch(
       });
       return id;
     });
-    return queueOnly ? false : attemptOutbox(queuedId);
+    return queueOnly || queuedId === null ? false : attemptOutbox(queuedId);
   })();
   dispatchInFlight.set(id, { peer: to, kind, promise: work });
   try {
@@ -1161,7 +1172,7 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
           !canReactToVisibleMessage(
             original, String(payload.from), String(payload.to), erased?.data,
           ) ||
-          (emoji !== null && (typeof emoji !== "string" || emoji.length > 24)) ||
+          (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) ||
           mid.length > 128) {
         rejected = true;
         await dxdb.inbox_raw.delete(rawId);

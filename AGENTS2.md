@@ -208,3 +208,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - TransportStartup + stopTransport serialize native startup/stop, cancel late startup and wait for tracked maintenance/dispatch before account wipe. No restart in the same WebView after destructive wipe begins; restart required after failed wipe. This does not replace full independent app-task shutdown or native autonomous user dispatch.
 
 - Chat summaries are a cache: getChatMeta/getAllChatMetas and new summary writers validate source row, route, tombstone, retention and consumed/one-time state. Clear stale cached text by exact snapshot CAS; missing source ID may not disclose legacy preview. Never remove message history as a side effect of preview cleanup.
+
+- Reaction handoff: canonical current local intent and sealed outbox frame transfer ownership in one Dexie transaction; mark outboundPending=false before socket/ACK. Do not re-enqueue completed intent when frame is absent. Chat UI uses scoped subscriptions and disables concurrent local picks; no remote protocol change.
