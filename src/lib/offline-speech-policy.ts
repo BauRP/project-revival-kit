@@ -1,5 +1,6 @@
 export type OfflineSpeechLanguage = "ru" | "en" | "kk";
-export const STT_MAX_SECONDS = 120;
+export const STT_MAX_SECONDS = 300;
+export const STT_TIMEOUT_MS = 600_000;
 export const STT_RATE = 16000;
 export const STT_MAX_COMPRESSED_BYTES = 16 * 1024 * 1024;
 export const STT_MAX_DECODED_SAMPLES = 24_000_000;

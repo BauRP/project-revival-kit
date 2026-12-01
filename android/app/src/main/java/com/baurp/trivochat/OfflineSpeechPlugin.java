@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** One cancellable, in-memory PCM session; no microphone, network or audio files. */
 @CapacitorPlugin(name = "OfflineSpeech")
 public final class OfflineSpeechPlugin extends Plugin {
-    private static final int MAX_BYTES = 16000 * 2 * 120;
+    private static final int MAX_BYTES = 16000 * 2 * 300;
     private static final int MAX_CHUNK = 32768;
     private static final long MAX_MODEL_BYTES = 200L * 1024 * 1024;
     private final AtomicReference<String> active = new AtomicReference<>();

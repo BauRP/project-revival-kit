@@ -3,7 +3,7 @@ import { Languages } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getCachedTranscription, cacheTranscription, subscribeTranscriptionInvalidation } from "@/lib/stt-cache";
 import { offlineSpeechAvailable, transcribeLocalSpeech } from "@/lib/offline-speech";
-import type { OfflineSpeechLanguage } from "@/lib/offline-speech-policy";
+import { STT_MAX_SECONDS, type OfflineSpeechLanguage } from "@/lib/offline-speech-policy";
 
 interface Props { audioUrl: string }
 export default function TranscriptionPlate({audioUrl}:Props) {
@@ -17,7 +17,7 @@ export default function TranscriptionPlate({audioUrl}:Props) {
   const [progress,setProgress]=useState(0);
   const job=useRef<AbortController|null>(null);
   const scope=useRef(audioUrl);scope.current=audioUrl;
-  const copy=language==="kk"?{title:"Офлайн мәтінге айналдыру",start:"Мәтінге айналдыру",cancel:"Тоқтату",none:"Сөз анықталмады.",error:"Аудионы өңдеу мүмкін болмады. 2 минутқа дейінгі жүктелген хабарламаны таңдаңыз.",unavailable:"Офлайн модель Android қолданбасында қолжетімді.",loading:"Өңдеу"}:language==="en"?{title:"Offline transcription",start:"Transcribe",cancel:"Cancel",none:"No speech detected.",error:"Unable to process audio. Select a downloaded voice message up to 2 minutes.",unavailable:"Offline speech requires the Android app.",loading:"Processing"}:{title:"Офлайн-расшифровка",start:"Распознать речь",cancel:"Отменить",none:"Речь не обнаружена.",error:"Не удалось обработать аудио. Выберите загруженное сообщение до 2 минут.",unavailable:"Офлайн-распознавание доступно в приложении Android.",loading:"Обработка"};
+  const copy=language==="kk"?{title:"Офлайн мәтінге айналдыру",start:"Мәтінге айналдыру",cancel:"Тоқтату",none:"Сөз анықталмады.",error:`Аудионы өңдеу мүмкін болмады. ${STT_MAX_SECONDS/60} минутқа дейінгі жүктелген хабарламаны таңдаңыз.`,unavailable:"Офлайн модель Android қолданбасында қолжетімді.",loading:"Өңдеу"}:language==="en"?{title:"Offline transcription",start:"Transcribe",cancel:"Cancel",none:"No speech detected.",error:`Unable to process audio. Select a downloaded voice message up to ${STT_MAX_SECONDS/60} minutes.`,unavailable:"Offline speech requires the Android app.",loading:"Processing"}:{title:"Офлайн-расшифровка",start:"Распознать речь",cancel:"Отменить",none:"Речь не обнаружена.",error:`Не удалось обработать аудио. Выберите загруженное сообщение до ${STT_MAX_SECONDS/60} минут.`,unavailable:"Офлайн-распознавание доступно в приложении Android.",loading:"Обработка"};
   const cancel=()=>{job.current?.abort();job.current=null;setBusy(false);};
   useEffect(()=>{
     setText("");setError(false);setDone(false);setBusy(false);setProgress(0);setOpen(false);

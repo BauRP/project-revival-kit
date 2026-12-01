@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { encodeSpeechPcmChunk,isLocalSpeechAudio,validateSpeechAudioShape } from "../offline-speech-policy";
+import { encodeSpeechPcmChunk,isLocalSpeechAudio,validateSpeechAudioShape,STT_MAX_SECONDS,STT_RATE,STT_TIMEOUT_MS } from "../offline-speech-policy";
 describe("offline speech input privacy and bounds",()=>{
   it("allows only same-origin object URLs, never HTTP or external blobs",()=>{
     const origin="https://localhost";
@@ -16,7 +16,10 @@ describe("offline speech input privacy and bounds",()=>{
   });
   it("rejects excessively long audio and unsafe decoded shapes",()=>{
     expect(()=>validateSpeechAudioShape(120,16000,1,1920000)).not.toThrow();
-    for(const args of [[121,16000,1,1936000],[1,NaN,1,16000],[1,16000,9,16000],[120,192000,2,23040000]])
+    expect(()=>validateSpeechAudioShape(STT_MAX_SECONDS,STT_RATE,1,STT_MAX_SECONDS*STT_RATE)).not.toThrow();
+    expect(()=>validateSpeechAudioShape(STT_MAX_SECONDS,STT_RATE,2,STT_MAX_SECONDS*STT_RATE)).not.toThrow();
+    expect(STT_TIMEOUT_MS).toBeGreaterThan(STT_MAX_SECONDS*1000);
+    for(const args of [[301,16000,1,4816000],[1,NaN,1,16000],[1,16000,9,16000],[120,192000,2,23040000],[300,16000,8,4800000]])
       expect(()=>validateSpeechAudioShape(args[0],args[1],args[2],args[3])).toThrow();
   });
 });

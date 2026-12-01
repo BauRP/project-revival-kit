@@ -2,7 +2,7 @@ import { registerPlugin } from "@capacitor/core";
 import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
 import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
-  STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE,
+  STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
   awaitSpeechStep, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
 
@@ -51,7 +51,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   job.signal.addEventListener("abort",nativeCancel,{once:true});
   document.addEventListener("visibilitychange",hide);
   if(signal.aborted || document.hidden)job.abort();
-  const timeout=setTimeout(()=>job.abort(),180000);
+  const timeout=setTimeout(()=>job.abort(),STT_TIMEOUT_MS);
   let decoded:AudioBuffer|undefined;
   let mono:AudioBuffer|undefined;
   try {
@@ -65,12 +65,18 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     decoded=await awaitAudio(decoder.decodeAudioData(encoded),job.signal);
     validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
     check(job.signal);
-    const frames=Math.min(STT_RATE*STT_MAX_SECONDS,Math.ceil(decoded.duration*STT_RATE));
-    const offline=new OfflineAudioContext(1,frames,STT_RATE);
-    const source=offline.createBufferSource();
-    source.buffer=decoded;source.connect(offline.destination);source.start();
-    try { mono=await awaitAudio(offline.startRendering(),job.signal); }
-    finally { source.disconnect();source.buffer=null; }
+    if(decoded.numberOfChannels===1 && decoded.sampleRate===STT_RATE) {
+      // Most voice recordings are already mono. Reuse decoded PCM instead of
+      // allocating a second full recording, particularly for long messages.
+      mono=decoded;
+    } else {
+      const frames=Math.min(STT_RATE*STT_MAX_SECONDS,Math.ceil(decoded.duration*STT_RATE));
+      const offline=new OfflineAudioContext(1,frames,STT_RATE);
+      const source=offline.createBufferSource();
+      source.buffer=decoded;source.connect(offline.destination);source.start();
+      try { mono=await awaitAudio(offline.startRendering(),job.signal); }
+      finally { source.disconnect();source.buffer=null; }
+    }
     check(job.signal);
     await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal);
     const samples=mono.getChannelData(0);
@@ -95,7 +101,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     unsubscribe();
     void bridge.cancel({jobId:id}).catch(()=>{});
     if(mono)zeroAudio(mono);
-    if(decoded)zeroAudio(decoded);
+    if(decoded && decoded!==mono)zeroAudio(decoded);
     if(active===job)active=null;
   }
 }
