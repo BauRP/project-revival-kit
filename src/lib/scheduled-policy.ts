@@ -184,3 +184,30 @@ export function classifyScheduledRow(value: unknown, native: boolean):
   if (native) return row.text.startsWith("TRIVO-SCHEDULED-V1:V2.") ? "ready" : "migration";
   return sealed ? "invalid" : "ready";
 }
+
+/** Metadata-only queue management; never expose the private text/ciphertext
+ * to a list UI. Cancellation must target exactly the selected schedule. */
+export interface ScheduledListEntry {
+  id: string;
+  chatId: string;
+  createdAt: number;
+  scheduledAt: number;
+  silent: boolean;
+}
+export function scheduledListEntry(value: unknown, chatId: string): ScheduledListEntry | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as ScheduledQueueSnapshot;
+  if (row.chatId !== chatId || !canScheduleRecipient(chatId) ||
+      typeof row.id !== "string" || !row.id || row.id.length > 128 ||
+      /[\u0000-\u001f\u007f]/.test(row.id) ||
+      !Number.isSafeInteger(row.createdAt) || row.createdAt <= 0 ||
+      !Number.isSafeInteger(row.scheduledAt) || row.scheduledAt <= 0 ||
+      typeof row.silent !== "boolean") return null;
+  return { id: row.id, chatId: row.chatId, createdAt: row.createdAt,
+    scheduledAt: row.scheduledAt, silent: row.silent };
+}
+export function matchesScheduledSelection(expected: ScheduledListEntry, value: unknown): boolean {
+  const current = scheduledListEntry(value, expected.chatId);
+  return !!current && current.id === expected.id && current.createdAt === expected.createdAt &&
+    current.scheduledAt === expected.scheduledAt && current.silent === expected.silent;
+}

@@ -253,3 +253,21 @@ describe("extended executable and active document checks", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("offline archive and office container headers", () => {
+  const zip = [0x50,0x4b,3,4,...new Array(26).fill(0)];
+  it("accepts ZIP-family files and rejects unrelated signatures", () => {
+    expect(check("file.docx","application/vnd.openxmlformats-officedocument.wordprocessingml.document",zip).safe).toBe(true);
+    expect(check("file.xlsx","application/octet-stream",zip).safe).toBe(true);
+    expect(check("empty.zip","application/zip",[0x50,0x4b,5,6,...new Array(18).fill(0)]).safe).toBe(true);
+    expect(check("file.odt","application/octet-stream",[1,2,3]).safe).toBe(false);
+    expect(check("file.zip","application/zip",zip.slice(0,4)).safe).toBe(false);
+  });
+  it("checks RAR, 7z and gzip without decompressing untrusted input", () => {
+    expect(check("file.rar","application/vnd.rar",[0x52,0x61,0x72,0x21,0x1a,7,1,0]).safe).toBe(true);
+    expect(check("file.7z","application/x-7z-compressed",[0x37,0x7a,0xbc,0xaf,0x27,0x1c,...new Array(26).fill(0)]).safe).toBe(true);
+    expect(check("file.tar.gz","application/gzip",[0x1f,0x8b,8,0,...new Array(6).fill(0)]).safe).toBe(true);
+    expect(check("file.gz","application/gzip",[0x1f,0x8b,8,0xe0,...new Array(6).fill(0)]).safe).toBe(false);
+    expect(check("file.rar","application/zip",zip).safe).toBe(false);
+  });
+});

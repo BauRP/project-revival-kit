@@ -1,9 +1,14 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { listChatSchedules, cancelChatSchedule } from "@/lib/outbox";
+import type { ScheduledListEntry } from "@/lib/scheduled-policy";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface ScheduleSheetProps {
   open: boolean;
+  chatId: string;
+  canCreate: boolean;
   onClose: () => void;
   onConfirm: (epochMs: number) => Promise<void> | void;
 }
@@ -22,13 +27,45 @@ const tomorrowAt9 = () => {
   return d.getTime();
 };
 
-const ScheduleSheet = ({ open, onClose, onConfirm }: ScheduleSheetProps) => {
+const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: ScheduleSheetProps) => {
+  const { language } = useLanguage();
+  const copy = language === "ru" ? { title:"Отложенные сообщения", empty:"Нет запланированных сообщений", cancel:"Отменить", refresh:"Обновить", pending:"Загрузка…", error:"Не удалось прочитать расписание", gone:"Сообщение уже отправлено или изменено", failed:"Не удалось отменить", prev:"Назад", next:"Далее", silent:"Без звука" } : language === "kk" ? { title:"Жоспарланған хабарламалар", empty:"Жоспарланған хабарламалар жоқ", cancel:"Бас тарту", refresh:"Жаңарту", pending:"Жүктелуде…", error:"Жоспарды оқу мүмкін болмады", gone:"Хабарлама жіберілген немесе өзгертілген", failed:"Бас тарту мүмкін болмады", prev:"Артқа", next:"Келесі", silent:"Дыбыссыз" } : { title:"Scheduled messages", empty:"No scheduled messages", cancel:"Cancel", refresh:"Refresh", pending:"Loading…", error:"Unable to read schedules", gone:"Message already sent or changed", failed:"Unable to cancel", prev:"Previous", next:"Next", silent:"Silent" };
+  const [page, setPage] = useState(0);
+  const [revision, refresh] = useState(0);
+  const [entries, setEntries] = useState<ScheduledListEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<string | null>(null);
+  const cancelBusy = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    setLoading(true); setListError(null); setEntries([]);
+    void listChatSchedules(chatId, page * 30).then(result => {
+      if (!live) return;
+      setEntries(result.entries); setTotal(result.total);
+      if (page > 0 && page * 30 >= result.total) setPage(Math.max(0, Math.ceil(result.total / 30) - 1));
+    }).catch(() => { if (live) setListError("read"); }).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [open, chatId, page, revision]);
+  const cancelEntry = async (entry: ScheduledListEntry) => {
+    if (cancelBusy.current || entry.chatId !== chatId) return;
+    cancelBusy.current = true; setCancelling(entry.id); setListError(null);
+    try {
+      const cancelled = await cancelChatSchedule(entry);
+      if (!cancelled) setListError("gone");
+      setEntries(old => old.filter(row => row.id !== entry.id));
+      refresh(v => v + 1);
+    } catch { setListError("cancel"); }
+    finally { cancelBusy.current = false; setCancelling(null); }
+  };
   const [custom, setCustom] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const fire = async (ts: number) => {
-    if (saving) return;
+    if (saving || !canCreate) return;
     if (!Number.isSafeInteger(ts) || ts <= Date.now() + 1000) {
       setSaveError("Выберите время в будущем.");
       return;
@@ -70,17 +107,34 @@ const ScheduleSheet = ({ open, onClose, onConfirm }: ScheduleSheetProps) => {
             role="dialog"
             aria-label="Schedule message"
           >
-            <div className="mx-auto w-full max-w-2xl glass-panel neon-border rounded-2xl p-4 space-y-3">
+            <div className="mx-auto w-full max-w-2xl glass-panel neon-border rounded-2xl p-4 space-y-3 max-h-[60vh] overflow-y-auto">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-foreground">
                   <Clock size={18} className="text-primary" />
-                  <span className="text-sm font-semibold">Schedule message</span>
+                  <span className="text-sm font-semibold">{copy.title}</span>
                 </div>
                 <button onClick={onClose} disabled={saving} className="p-1 text-muted-foreground disabled:opacity-40" aria-label="Close">
                   <X size={18} />
                 </button>
               </div>
 
+              <div className="space-y-2">
+                <div className="flex justify-between items-center text-xs text-muted-foreground">
+                  <span>{loading ? copy.pending : `${total}`}</span>
+                  <button type="button" disabled={loading || !!cancelling} onClick={() => refresh(v => v + 1)}>{copy.refresh}</button>
+                </div>
+                {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : copy.failed}</p>}
+                {!loading && !listError && !entries.length && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
+                {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">
+                  <span className="min-w-0 break-words">{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
+                  <button type="button" className="shrink-0 text-destructive disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
+                </div>)}
+                {(page > 0 || (page + 1) * 30 < total) && <div className="flex justify-between text-xs">
+                  <button type="button" disabled={page === 0 || loading || !!cancelling} onClick={() => setPage(v => v - 1)}>{copy.prev}</button>
+                  <button type="button" disabled={(page + 1) * 30 >= total || loading || !!cancelling} onClick={() => setPage(v => v + 1)}>{copy.next}</button>
+                </div>}
+              </div>
+              {canCreate && <>
               <div className="grid grid-cols-2 gap-2">
                 {presets.map((p) => (
                   <button
@@ -118,6 +172,7 @@ const ScheduleSheet = ({ open, onClose, onConfirm }: ScheduleSheetProps) => {
                   </button>
                 </div>
               </div>
+              </>}
               {saveError && <p role="alert" className="text-xs text-destructive break-words">{saveError}</p>}
               {saving && <p role="status" className="text-xs text-muted-foreground">Сохраняем зашифрованное сообщение…</p>}
             </div>

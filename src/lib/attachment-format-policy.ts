@@ -2,8 +2,17 @@
  * Generic binary attachments remain supported. Explicit known formats must
  * have matching headers, including when a provider leaves MIME unspecified.
  */
-type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg";
+type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg" | "zip" | "rar" | "7z" | "gzip";
 const MIME: Record<string, Family> = {
+  "application/zip": "zip", "application/x-zip-compressed": "zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "zip",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "zip",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "zip",
+  "application/vnd.oasis.opendocument.text": "zip",
+  "application/vnd.oasis.opendocument.spreadsheet": "zip",
+  "application/vnd.oasis.opendocument.presentation": "zip",
+  "application/vnd.rar": "rar", "application/x-rar-compressed": "rar",
+  "application/x-7z-compressed": "7z", "application/gzip": "gzip", "application/x-gzip": "gzip",
   "application/pdf": "pdf", "audio/wav": "wave", "audio/x-wav": "wave",
   "audio/wave": "wave", "audio/vnd.wave": "wave",
   "audio/flac": "flac", "audio/x-flac": "flac",
@@ -16,6 +25,8 @@ const MIME: Record<string, Family> = {
   "audio/mpeg": "mpeg", "audio/mp3": "mpeg",
 };
 const EXTENSION: Record<string, Family> = {
+  zip: "zip", docx: "zip", xlsx: "zip", pptx: "zip", odt: "zip", ods: "zip", odp: "zip",
+  rar: "rar", "7z": "7z", gz: "gzip", tgz: "gzip",
   pdf: "pdf", wav: "wave", wave: "wave", flac: "flac",
   ogg: "ogg", oga: "ogg", ogv: "ogg", opus: "ogg",
   mp4: "mp4", m4a: "mp4", m4v: "mp4", mov: "mp4", "3gp": "mp4",
@@ -27,7 +38,18 @@ function lookup(map: Record<string, Family>, value: string): Family | undefined 
 function matchesFamily(family: Family, header: Uint8Array): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
+  const starts = (...bytes: number[]) => bytes.every((byte, i) => header[i] === byte);
   switch (family) {
+    case "zip":
+      return (starts(0x50,0x4b,0x03,0x04) && header.length >= 30) ||
+        (starts(0x50,0x4b,0x05,0x06) && header.length >= 22);
+    case "rar":
+      return starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x00) ||
+        starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00);
+    case "7z":
+      return starts(0x37,0x7a,0xbc,0xaf,0x27,0x1c) && header.length >= 32;
+    case "gzip":
+      return starts(0x1f,0x8b,0x08) && header.length >= 10 && (header[3] & 0xe0) === 0;
     case "pdf":
       // PDF readers can accept a header within the first 1024 bytes.
       return /%PDF-[12]\.\d/.test(ascii(0, 1024));

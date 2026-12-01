@@ -243,3 +243,22 @@ describe("independent protected schedule eligibility", () => {
     expect(due.map(row=>row.id)).toEqual(["due"]);
   });
 });
+
+import { scheduledListEntry, matchesScheduledSelection } from "../scheduled-policy";
+describe("private scheduled message management", () => {
+  const peer = onionFromPublicKey(new Uint8Array(32));
+  const row = {id:"s1",chatId:peer,text:"private ciphertext",createdAt:100,scheduledAt:200,silent:false,attempts:0};
+  it("returns only metadata belonging to the requested chat", () => {
+    expect(scheduledListEntry(row,peer)).toEqual({id:"s1",chatId:peer,createdAt:100,scheduledAt:200,silent:false});
+    expect(scheduledListEntry(row,onionFromPublicKey(new Uint8Array(32).fill(1)))).toBeNull();
+    expect(scheduledListEntry({...row,scheduledAt:NaN},peer)).toBeNull();
+  });
+  it("does not cancel a different or replaced schedule", () => {
+    const selection = scheduledListEntry(row,peer)!;
+    expect(matchesScheduledSelection(selection,{...row,attempts:2})).toBe(true);
+    expect(matchesScheduledSelection(selection,{...row,createdAt:101})).toBe(false);
+    expect(matchesScheduledSelection(selection,{...row,scheduledAt:201})).toBe(false);
+    expect(matchesScheduledSelection(selection,{...row,id:"other"})).toBe(false);
+    expect(matchesScheduledSelection(selection,undefined)).toBe(false);
+  });
+});

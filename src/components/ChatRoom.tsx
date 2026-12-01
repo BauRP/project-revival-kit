@@ -216,12 +216,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [silent, setSilent] = useState(false);
   const [oneTimeView, setOneTimeView] = useState(false);
   const [roundVideoChat, setRoundVideoChat] = useState<string | null>(null);
-  const captureScope = JSON.stringify([userId, chatId]);
   const [viewerMessage, setViewerMessage] = useState<Message | null>(null);
   const viewerUrlRef = useRef<string | null>(null);
   const openingOneTimeRef = useRef(false);
   const oneTimeSessionRef = useRef<OneTimeViewSession | null>(null);
-  const [showSchedule, setShowSchedule] = useState(false);
+  const [scheduleScope, setScheduleScope] = useState<string | null>(null);
   const [callType, setCallType] = useState<"audio" | "video" | null>(null);
   const [sessionStarted, setSessionStarted] = useState(false);
   const [showReport, setShowReport] = useState(false);
@@ -296,10 +295,13 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const { t, language } = useLanguage();
   const { theme } = useTheme();
   const { userId } = useIdentity();
+  const captureScope = JSON.stringify([userId, chatId]);
 
   // Back-navigation: pop overlays in priority order before exiting the chat.
   // Most-specific / most-recent overlay first.
+  const showSchedule = scheduleScope === captureScope;
   const anyOverlayOpen =
+    showSchedule ||
     showEmoji ||
     showAttach ||
     showReport ||
@@ -312,6 +314,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     replyTo !== null;
 
   const handleBack = useCallback(() => {
+    if (showSchedule) { setScheduleScope(null); return true; }
     if (showEmoji) {
       setShowEmoji(false);
       return true;
@@ -357,6 +360,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     }
     return false;
   }, [
+    showSchedule,
     showEmoji,
     showAttach,
     showReport,
@@ -1880,6 +1884,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                     <Search size={16} className="text-muted-foreground" />
                     <span className="flex-1 text-left">{t("search")}</span>
                   </button>
+                  <button type="button" onClick={() => { setHeaderMenuOpen(false); setScheduleScope(captureScope); }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2.5 text-sm text-foreground hover:bg-white/5">
+                    <Clock size={16} className="text-muted-foreground" />
+                    <span className="flex-1 text-left">{language === "ru" ? "Отложенные сообщения" : language === "kk" ? "Жоспарланған хабарламалар" : "Scheduled messages"}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={async () => {
@@ -2443,7 +2452,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             toast({ title: "Type a message first" });
             return;
           }
-          setShowSchedule(true);
+          setScheduleScope(captureScope);
         }}
         overlaySlot={
           <>
@@ -2468,10 +2477,14 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       />
 
       <ScheduleSheet
+        key={captureScope}
         open={showSchedule}
-        onClose={() => setShowSchedule(false)}
+        chatId={chatId}
+        canCreate={!!userId && !!input.trim()}
+        onClose={() => setScheduleScope(null)}
         onConfirm={async (epochMs) => {
           const text = input;
+          if (!userId || !text.trim()) throw new Error("No message to schedule");
           const wasSilent = silent;
           await enqueueOutbox({ chatId, text, silent: wasSilent, scheduledAt: epochMs });
           setInput("");

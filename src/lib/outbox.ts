@@ -1,4 +1,4 @@
-import { nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow } from "./scheduled-policy";
+import { scheduledListEntry, matchesScheduledSelection, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -570,4 +570,47 @@ if (typeof window !== "undefined") {
       console.error("[outbox] unable to resume due messages", error));
   };
   document.addEventListener("visibilitychange", foregroundHandler);
+}
+
+/** Read a bounded metadata page in scheduled-time order. No decryption and
+ * no private message content is copied into UI state. */
+export async function listChatSchedules(chatId: string, offset = 0): Promise<{ entries: ScheduledListEntry[]; total: number }> {
+  if (!canScheduleRecipient(chatId) || !Number.isSafeInteger(offset) || offset < 0)
+    throw new Error("Invalid scheduled message list");
+  if (closed) throw new Error("Scheduled outbox is closed");
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const entries: ScheduledListEntry[] = [];
+    let total = 0;
+    const transaction = db.transaction(STORE, "readonly");
+    const request = transaction.objectStore(STORE).index("byScheduledAt").openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const entry = scheduledListEntry(cursor.value, chatId);
+      if (entry && cursor.primaryKey === entry.id) {
+        if (total >= offset && entries.length < 30) entries.push(entry);
+        total++;
+      }
+      cursor.continue();
+    };
+    transaction.oncomplete = () => closed ? reject(new Error("Scheduled outbox is closed")) : resolve({ entries, total });
+    transaction.onerror = () => reject(transaction.error ?? new Error("Cannot read scheduled messages"));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Scheduled list aborted"));
+  });
+}
+
+/** Cancellation serializes with local dispatch and compares the selection
+ * against the current row. A send that already committed cannot be recalled. */
+export async function cancelChatSchedule(selection: ScheduledListEntry): Promise<boolean> {
+  if (closed) throw new Error("Scheduled outbox is closed");
+  const cancelled = await serialized(async () => {
+    if (closed) throw new Error("Scheduled outbox is closed");
+    const row = await tx<ScheduledItem | undefined>("readonly",
+      store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
+    if (closed || !row || !matchesScheduledSelection(selection, row)) return false;
+    return updateScheduledIfCurrent(row, store => { store.delete(selection.id); });
+  });
+  scheduleNextWake();
+  return cancelled;
 }

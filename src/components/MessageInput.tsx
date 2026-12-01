@@ -55,6 +55,16 @@ const MessageInput = ({
 }: MessageInputProps) => {
   const hasText = value.trim().length > 0;
   const { t } = useLanguage();
+  const scheduleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduledGesture = useRef(false);
+  const clearScheduleTimer = () => {
+    if (scheduleTimer.current !== null) clearTimeout(scheduleTimer.current);
+    scheduleTimer.current = null;
+  };
+  useEffect(() => () => {
+    if (scheduleTimer.current !== null) clearTimeout(scheduleTimer.current);
+    scheduleTimer.current = null;
+  }, [hasText]);
 
   // Block 4 — Tap-to-toggle recorder. The mic button starts a recording on
   // first tap; while recording, the SAME button morphs into a Send (stop +
@@ -247,26 +257,37 @@ const MessageInput = ({
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.88, y: -4 }}
                 transition={actionTransition}
-                onClick={onSubmit}
+                onClick={(e) => {
+                  if (scheduledGesture.current && e.detail !== 0) {
+                    scheduledGesture.current = false;
+                    e.preventDefault();
+                    return;
+                  }
+                  scheduledGesture.current = false;
+                  onSubmit();
+                }}
                 onContextMenu={(e) => {
                   if (!onSchedule) return;
                   e.preventDefault();
-                  onSchedule();
+                  clearScheduleTimer();
+                  if (!scheduledGesture.current) {
+                    scheduledGesture.current = true;
+                    onSchedule();
+                  }
                 }}
                 onPointerDown={(e) => {
-                  if (!onSchedule) return;
-                  const target = e.currentTarget;
-                  const t = window.setTimeout(() => onSchedule(), 500);
-                  const clear = () => {
-                    window.clearTimeout(t);
-                    target.removeEventListener("pointerup", clear);
-                    target.removeEventListener("pointerleave", clear);
-                    target.removeEventListener("pointercancel", clear);
-                  };
-                  target.addEventListener("pointerup", clear);
-                  target.addEventListener("pointerleave", clear);
-                  target.addEventListener("pointercancel", clear);
+                  clearScheduleTimer();
+                  scheduledGesture.current = false;
+                  if (!onSchedule || !e.isPrimary || e.button !== 0) return;
+                  scheduleTimer.current = setTimeout(() => {
+                    scheduleTimer.current = null;
+                    scheduledGesture.current = true;
+                    onSchedule();
+                  }, 500);
                 }}
+                onPointerUp={clearScheduleTimer}
+                onPointerLeave={clearScheduleTimer}
+                onPointerCancel={clearScheduleTimer}
                 className="absolute inset-0 flex items-center justify-center rounded-xl bg-primary text-primary-foreground"
                 style={silent ? { boxShadow: "0 0 12px rgb(0 255 255 / 0.55)" } : undefined}
                 aria-label={
