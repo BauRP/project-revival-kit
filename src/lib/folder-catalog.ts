@@ -7,11 +7,14 @@ export function subscribeFolderCatalog(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
-async function change(update: (current: ChatFolder[]) => ChatFolder[]): Promise<void> {
-  await updateFolderCatalog(current => parseFolderCatalog(update(current)));
+export function publishFolderCatalogChange(): void {
   for (const listener of [...listeners]) {
     try { listener(); } catch { /* observers cannot undo a committed edit */ }
   }
+}
+async function change(update: (current: ChatFolder[]) => ChatFolder[]): Promise<void> {
+  await updateFolderCatalog(current => parseFolderCatalog(update(current)));
+  publishFolderCatalogChange();
 }
 function nameForFolder(value: string): string {
   const name = value.trim().toUpperCase();

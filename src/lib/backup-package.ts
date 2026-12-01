@@ -4,6 +4,7 @@ import type { UserProfile } from "./profile";
 import { onionFromPublicKey } from "./onion-id";
 import { validatePortableLocalProfile } from "./backup-profile-policy";
 import { validateBackupStructure } from "./backup-validation";
+import { validatePortableOrganization, type PortableOrganization } from "./backup-organization-policy";
 import { validatePortableChatPreferences, type PortableChatPreference } from "./backup-chat-preferences";
 
 /**
@@ -17,18 +18,22 @@ export interface PortableBackupPackage {
   /** Optional for archives created before Android chat settings encryption. */
   chatPreferences?: PortableChatPreference[];
   localProfile?: UserProfile;
+  organization?: PortableOrganization;
 }
 export function makePortableBackupPackage(
   identity: IdentityKeys, database: DexieDump,
   chatPreferences?: PortableChatPreference[],
   localProfile?: UserProfile,
+  organization?: PortableOrganization,
 ): PortableBackupPackage {
   validateBackupStructure(database);
   const portable = chatPreferences === undefined
     ? undefined : validatePortableChatPreferences(chatPreferences);
   const profile = localProfile === undefined ? undefined :
     validatePortableLocalProfile(localProfile, onionFromPublicKey(identity.signing.publicKey));
+  const organized = validatePortableOrganization(organization);
   return { format: "TRIVO-PORTABLE-PACKAGE-V1", identity, database,
+    ...(organized === undefined ? {} : { organization: organized }),
     ...(portable === undefined ? {} : { chatPreferences: portable }),
     ...(profile === undefined ? {} : { localProfile: profile }) };
 }
@@ -36,7 +41,7 @@ export function makePortableBackupPackage(
 export function readPortableBackupPayload(
   value: unknown,
 ): { dump: DexieDump; identity: IdentityKeys | null; chatPreferences: PortableChatPreference[];
-  localProfile?: UserProfile } {
+  localProfile?: UserProfile; organization?: PortableOrganization } {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid backup content");
   const candidate = value as Partial<PortableBackupPackage> & Partial<DexieDump>;
@@ -47,8 +52,9 @@ export function readPortableBackupPayload(
     const profile = candidate.localProfile === undefined ? undefined :
       validatePortableLocalProfile(candidate.localProfile,
         onionFromPublicKey(candidate.identity.signing.publicKey));
+    const organization = validatePortableOrganization(candidate.organization);
     return { dump: candidate.database as DexieDump, identity: candidate.identity,
-      chatPreferences, ...(profile === undefined ? {} : { localProfile: profile }) };
+      ...(organization === undefined ? {} : { organization }), chatPreferences, ...(profile === undefined ? {} : { localProfile: profile }) };
   }
   // Old encrypted V2 / legacy V1 backups contain only the Dexie dump. Keep
   // backwards compatibility without pretending that identity was recovered.

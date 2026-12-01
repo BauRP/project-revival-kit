@@ -15,6 +15,9 @@ export async function getChatsInFolder(folderId: string): Promise<string[]> {
 }
 export async function setChatFolders(chatId: string, folderIds: string[]): Promise<void> {
   await updateFolderAssignments(current => changeFolderMemberships(current, chatId, folderIds));
+  publishFolderAssignmentsChange();
+}
+export function publishFolderAssignmentsChange(): void {
   for (const listener of [...listeners]) {
     try { listener(); } catch { /* committed state remains authoritative */ }
   }

@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — резервные копии каталога папок и избранного
+
+- build-475 (https://github.com/BauRP/project-revival-kit/actions/runs/46690911294) exact SHA f0e2fafa555559b690d666e72776afa1b686359e: completed/success. build-474 failed 1/751, corrected in build-475; confirmed engineering baseline 78,7%. Do not invent progress or treat an incomplete CI as verified.
+- #3/#2/#6/#20/#19: optional portable organization field in existing password-encrypted backup, authenticated local reads, strict validation and size limits, deleted-folder filtering, conservative merge and fresh-identity guard. Existing archives compatible. Restore after history/expiry, independent commits (not global atomicity), existing groups/memberships/favorites preserved; deleted folder IDs may return when explicitly restoring an older archive. #18 six new tests (four policy/package and two import integration with mocked I/O). New package pending CI; no confirmed increments for new code yet. Stage 1 80/20; #1/#13 paused. Main/AGENTS.md/schema/dependency unchanged. Next: remaining local history encryption, offline speech model/runtime, autonomous native dispatch. Physical checks separate.
+
+
 ## 2026-12-01 — шифрование каталога папок, исправление build-474
 
 - build-473 completed/success SHA 48a192b75c4efd3fae46ac86f034264185fb4be6. build-474 (https://github.com/BauRP/project-revival-kit/actions/runs/46686076371) failed, SHA 4edfaba9d6ce2d96fc01453292e8e15fb58cd224: 750/751 tests, concurrent favorite update MissingAPIError (real IndexedDB reached during concurrent dynamic mock imports); use statically imported shared key, retain failing test. Do not treat the previous package as verified. Confirmed readiness 78,7%.

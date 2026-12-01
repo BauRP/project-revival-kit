@@ -94,7 +94,9 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
   // into the same existing password-encrypted package as the history.
   const chatPreferences = await exportPortableChatPreferences();
   const localProfile = await exportMyProfileForBackup(onionFromPublicKey(identity.signing.publicKey));
-  const portable = makePortableBackupPackage(identity, dump, chatPreferences, localProfile);
+  const { exportPortableOrganization } = await import("./backup-organization");
+  const organization = await exportPortableOrganization();
+  const portable = makePortableBackupPackage(identity, dump, chatPreferences, localProfile, organization);
   const envelope = await encryptBackupV2(JSON.stringify(portable), password);
   const json = JSON.stringify(envelope);
   // The V2 envelope contains ASCII fields only. Never publish an archive
@@ -200,7 +202,12 @@ async function readEncryptedBackup(
   const parsed = envelope.magic === "TRIVO-BACKUP-V2"
     ? JSON.parse(await decryptBackupV2(envelope as BackupEnvelopeV2, password)) as unknown
     : decryptDump(envelope as EncryptedEnvelope, password);
-  const { dump, identity: backedUpIdentity, chatPreferences, localProfile } = readPortableBackupPayload(parsed);
+  const { dump, identity: backedUpIdentity, chatPreferences, localProfile, organization } = readPortableBackupPayload(parsed);
+  const restoreOrganization = async () => {
+    if (organization === undefined) return;
+    const { restorePortableOrganization } = await import("./backup-organization");
+    await restorePortableOrganization(organization);
+  };
   if (backedUpIdentity) {
     const validated = validateIdentityKeys(backedUpIdentity);
     const current = validateIdentityKeys(await getOrCreateIdentity());
@@ -219,6 +226,7 @@ async function readEncryptedBackup(
       // failed cleanup must never roll the identity back over recovered data.
       await purgeExpiredLocalMessages();
       if (localProfile) await restoreMyProfileFromBackup(localProfile);
+      await restoreOrganization();
       return { identityChanged: true };
     }
   }
@@ -228,6 +236,7 @@ async function readEncryptedBackup(
   // visible again, even briefly after restore.
   await purgeExpiredLocalMessages();
   if (localProfile) await restoreMyProfileFromBackup(localProfile);
+  await restoreOrganization();
   return { identityChanged: false };
 }
 

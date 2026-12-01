@@ -4,7 +4,7 @@ const calls = vi.hoisted(() => ({
   readFile: vi.fn(), stat: vi.fn(), decrypt: vi.fn(), currentIdentity: vi.fn(),
   validateIdentity: vi.fn((x: unknown) => x),
   readPayload: vi.fn(), assertMatching: vi.fn(),
-  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(),
+  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(),
 }));
 
 vi.mock("@capacitor/filesystem", () => ({
@@ -25,6 +25,7 @@ vi.mock("../identity-transfer", () => ({
   restoreIdentityOnFreshDevice: calls.transfer,
 }));
 vi.mock("../p2p", () => ({ purgeExpiredLocalMessages: calls.purgeExpired }));
+vi.mock("../backup-organization", () => ({ restorePortableOrganization: calls.restoreOrganization }));
 vi.mock("../backup-package", () => ({
   readPortableBackupPayload: calls.readPayload,
   assertMatchingBackupIdentity: calls.assertMatching,
@@ -48,6 +49,7 @@ beforeEach(() => {
   calls.importDump.mockResolvedValue(undefined);
   calls.transfer.mockResolvedValue(undefined);
   calls.purgeExpired.mockResolvedValue(undefined);
+  calls.restoreOrganization.mockResolvedValue(undefined);
 });
 
 describe("encrypted backup identity restore and disappearing-message privacy", () => {
@@ -129,4 +131,18 @@ it("rejects overlapping restore requests without reading or importing twice", as
   release("{}");
   await first;
   expect(calls.importDump).toHaveBeenCalledOnce();
+});
+
+it("restores organization only after the database and expiry cleanup commit", async () => {
+  const organization = { folders: [], assignments: {}, favorites: {} };
+  calls.readPayload.mockReturnValue({ dump: database, identity: { id: "recovered" }, organization });
+  calls.assertMatching.mockImplementation(() => undefined);
+  await importBackup("password", "TrivoBackup.tvc");
+  expect(calls.restoreOrganization).toHaveBeenCalledExactlyOnceWith(organization);
+  expect(calls.purgeExpired.mock.invocationCallOrder[0]).toBeLessThan(calls.restoreOrganization.mock.invocationCallOrder[0]);
+});
+it("does not restore organization when identity authorization fails", async () => {
+  calls.readPayload.mockReturnValue({ dump: database, identity: { id: "recovered" }, organization: {} });
+  await expect(importBackup("password", "TrivoBackup.tvc")).rejects.toThrow("Different identity");
+  expect(calls.restoreOrganization).not.toHaveBeenCalled();
 });
