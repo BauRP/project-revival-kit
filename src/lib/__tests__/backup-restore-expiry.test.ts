@@ -39,7 +39,7 @@ const database = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  calls.stat.mockResolvedValue({ size: 2048 });
+  calls.stat.mockResolvedValue({ type: "file", size: 2048 });
   calls.readFile.mockResolvedValue({ data: JSON.stringify({ magic: "TRIVO-BACKUP-V2" }) });
   calls.decrypt.mockResolvedValue("{}");
   calls.currentIdentity.mockResolvedValue({ id: "current" });
@@ -96,5 +96,22 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     })).rejects.toThrow("Cannot clean expired messages");
     expect(calls.transfer).toHaveBeenCalledOnce();
     expect(calls.importDump).not.toHaveBeenCalled();
+  });
+});
+
+describe("selected backup source safety", () => {
+  it("rejects directories and empty files before reading or restoring", async () => {
+    for (const stat of [{type:"directory",size:2048},{type:"file",size:0}]) {
+      calls.stat.mockResolvedValueOnce(stat);
+      await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow(/unavailable or empty/);
+    }
+    expect(calls.readFile).not.toHaveBeenCalled();
+    expect(calls.importDump).not.toHaveBeenCalled();
+    expect(calls.transfer).not.toHaveBeenCalled();
+  });
+  it("does not silently substitute the newest backup if the chosen file disappears", async () => {
+    calls.stat.mockRejectedValueOnce(new Error("Selected file missing"));
+    await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Selected file missing");
+    expect(calls.readFile).not.toHaveBeenCalled();
   });
 });

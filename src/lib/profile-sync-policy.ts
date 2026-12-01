@@ -37,3 +37,15 @@ export class ProfileReconnectGate {
     if (this.entries.get(peer)?.revision === revision) this.entries.delete(peer);
   }
 }
+
+/** An opaque profile frame may only be shipped for the current authenticated
+ * local revision. Missing/corrupt/future state must not authorize disclosure. */
+export function profileRetryDecision(queuedRevision: unknown, currentRevision: unknown):
+  "send" | "replace" | "hold" {
+  if (typeof currentRevision !== "number" || !Number.isSafeInteger(currentRevision) || currentRevision <= 0)
+    return "hold";
+  if (queuedRevision === undefined) return "replace";
+  if (typeof queuedRevision !== "number" || !Number.isSafeInteger(queuedRevision) || queuedRevision <= 0 ||
+      queuedRevision > currentRevision) return "hold";
+  return queuedRevision === currentRevision ? "send" : "replace";
+}

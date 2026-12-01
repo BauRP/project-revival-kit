@@ -36,3 +36,18 @@ describe("bounded profile reconnect publication", () => {
     expect(gate.begin("a",0,500)).toBe(false);
   });
 });
+
+import { profileRetryDecision } from "../profile-sync-policy";
+describe("current durable profile retry", () => {
+  it("replaces outdated and legacy frames rather than shipping old private fields", () => {
+    expect(profileRetryDecision(undefined,12)).toBe("replace");
+    expect(profileRetryDecision(11,12)).toBe("replace");
+    expect(profileRetryDecision(12,12)).toBe("send");
+  });
+  it("holds when authenticated current state is absent, invalid or older than queued state", () => {
+    for (const revision of [undefined,null,0,NaN,-1,"12"])
+      expect(profileRetryDecision(12,revision)).toBe("hold");
+    expect(profileRetryDecision(13,12)).toBe("hold");
+    expect(profileRetryDecision(NaN,12)).toBe("hold");
+  });
+});

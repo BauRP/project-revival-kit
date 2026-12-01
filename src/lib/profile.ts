@@ -337,8 +337,11 @@ async function publishProfileToPeer(peer: string, profile: UserProfile): Promise
     if (!await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
     // A slow earlier broadcast cannot publish a superseded local snapshot.
-    const current = getMyProfileSync();
-    if (!current || current.userId !== profile.userId || current.updatedAt !== profile.updatedAt) return;
+    const current = await exportMyProfileForBackup(profile.userId);
+    if (!current || current.updatedAt < profile.updatedAt || current.updatedAt <= 0) return;
+    if (await ensureLocalIdentity() !== current.userId ||
+        !await hasActiveProfileContact(peer) ||
+        !chatAllowsOutbound(await getChatPreferences(peer))) return;
     await onionSendDispatch(peer, {
       type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
     });

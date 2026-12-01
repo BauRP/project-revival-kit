@@ -17,10 +17,15 @@ type Policy = Omit<NotificationPolicyInput, "enabled">;
 
 export function startIncomingNotificationMonitor(self: string): () => void {
   let active = true;
+  const attempted = new Set<string>();
+  const inFlight = new Set<string>();
   const unsubscribe = onP2PMessage(async (message: P2PMessage) => {
     if (!active || message.to !== self || message.from === self ||
         !isValidOnion(message.from) || message.silent === true ||
-        !isMessageWithinRetention(message) || shouldBlockIncoming(message.from)) return;
+        !isMessageWithinRetention(message) || shouldBlockIncoming(message.from) ||
+        typeof message.id !== "string" || !message.id || message.id.length > 128 ||
+        attempted.has(message.id) || inFlight.has(message.id)) return;
+    inFlight.add(message.id);
     const recheck = async (): Promise<Policy | null> => {
       if (!active || shouldBlockIncoming(message.from)) return null;
       const readCurrent = () => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
@@ -61,15 +66,27 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       const body = message.oneTimeView === true
         ? "Одноразовое вложение"
         : message.text || (message.media ? "Новое вложение" : "Новое сообщение");
+      // At most one notification attempt per committed message within this
+      // bounded workspace session. Native replay and concurrent callbacks
+      // must not create multiple alerts for the same message ID.
+      attempted.add(message.id);
+      if (attempted.size > 2048) {
+        const oldest = attempted.values().next().value;
+        if (oldest !== undefined) attempted.delete(oldest);
+      }
       await notifyIncomingMessage(meta?.friendName || "Trivo Chat", body, policy, recheck);
     } catch {
       // A failed privacy/storage check must never produce a notification.
       // Delivery is already committed; notification is a best-effort effect.
       console.warn("[notifications] incoming notification policy unavailable");
+    } finally {
+      inFlight.delete(message.id);
     }
   });
   return () => {
     active = false;
+    attempted.clear();
+    inFlight.clear();
     unsubscribe();
   };
 }

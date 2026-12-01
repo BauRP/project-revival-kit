@@ -123,3 +123,26 @@ describe("late notification privacy changes", () => {
     stop();
   });
 });
+
+describe("bounded duplicate notification suppression", () => {
+  it("coalesces concurrent events and later replays within one workspace session", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    await Promise.all([receive(message),receive(message)]);
+    await receive(message);
+    expect(calls.notify).toHaveBeenCalledOnce();
+    const next = {...message,id:"next-message"};
+    calls.message.mockResolvedValue(next);
+    await receive(next);
+    expect(calls.notify).toHaveBeenCalledTimes(2);
+    stop();
+  });
+  it("does not mark an initially muted message as an attempted notification", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    calls.preferences.mockResolvedValue({mutedUntil:Date.now()+60_000});
+    await receive(message);
+    calls.preferences.mockResolvedValue({});
+    await receive(message);
+    expect(calls.notify).toHaveBeenCalledOnce();
+    stop();
+  });
+});

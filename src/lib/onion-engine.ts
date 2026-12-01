@@ -56,8 +56,8 @@ import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
 import { orderedCompleteChunkSet, matchesSignedChunkByteLength } from "./media-chunks";
 import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeVerifiedLegacyChunk } from "./partial-chunk-vault";
-import { validateSharedProfile } from "./profile-wire";
-import { chooseProfileQueueAction } from "./profile-sync-policy";
+import { validateSharedProfile, makeSharedProfile } from "./profile-wire";
+import { chooseProfileQueueAction, profileRetryDecision } from "./profile-sync-policy";
 import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
 import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
   historyProtectionRetryDecision, chooseHistoryProtectionQueueAction } from "./history-protection-policy";
@@ -680,12 +680,44 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   // Keep ciphertext durable and retryable; control events remain eligible.
   if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return "skipped";
   if (rec.kind === "profile_update") {
-    const eligible = await dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle, dxdb.outbox], async () => {
-      const current = await dxdb.outbox.get(id);
-      return !!current && sameOutboxFrameForResult(current, rec) &&
-        await hasActiveProfileContact(rec.peer);
-    });
-    if (!eligible) return "skipped";
+    // Read the durable authenticated local profile, not an obsolete cached
+    // avatar/status or an old opaque frame after a failed broadcast.
+    try {
+      const owner = await ensureLocalIdentity();
+      const { exportMyProfileForBackup } = await import("./profile");
+      const profile = await exportMyProfileForBackup(owner);
+      const decision = profileRetryDecision(rec.profileRevision, profile?.updatedAt);
+      if (decision === "hold" || !profile || owner !== selfOnion) return "skipped";
+      const shared = makeSharedProfile(profile);
+      const eligible = await dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle, dxdb.outbox], async () => {
+        const current = await dxdb.outbox.get(id);
+        return !!current && sameOutboxFrameForResult(current, rec) &&
+          await hasActiveProfileContact(rec.peer);
+      });
+      if (!eligible || await shouldPauseBlockedUserDispatch(rec.peer, rec.kind) || owner !== selfOnion)
+        return "skipped";
+      if (decision === "replace") {
+        // Queue-only: atomic compaction preserves the old frame if sealing
+        // fails, and avoids recursive network dispatch in this retry lane.
+        await queueDispatch(rec.peer, { type: "profile_update", id: crypto.randomUUID(), profile: shared }, true);
+        return "skipped";
+      }
+      // A local profile edit may have committed during the async checks.
+      const latest = await exportMyProfileForBackup(owner);
+      if (!latest || latest.updatedAt !== shared.updatedAt ||
+          JSON.stringify(makeSharedProfile(latest)) !== JSON.stringify(shared) ||
+          owner !== selfOnion) return "skipped";
+      const stillQueued = await dxdb.transaction("r", [dxdb.contacts, dxdb.lifecycle, dxdb.outbox], async () => {
+        const current = await dxdb.outbox.get(id);
+        return !!current && sameOutboxFrameForResult(current, rec) &&
+          await hasActiveProfileContact(rec.peer);
+      });
+      if (!stillQueued || await shouldPauseBlockedUserDispatch(rec.peer, rec.kind) || owner !== selfOnion)
+        return "skipped";
+    } catch {
+      console.warn("[onion] profile revision verification deferred");
+      return "skipped";
+    }
   }
   if (rec.kind === "history_protection") {
     const decision = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle], async () => {
