@@ -1,25 +1,23 @@
-import { dbGet } from "@/lib/storage";
+import { readLegacyReactions } from "./legacy-reaction-migration";
 import { dxdb, type LifecycleRecord } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, ensureLocalIdentity } from "./onion-engine";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { normalizeLegacyReactions, isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 
 /** Reactions are durable Dexie records, with tombstones for removals. */
 export type ReactionMap = Record<string, Record<string, string>>;
-const legacyKey = (chatId: string) => `reactions-${chatId}`;
 const reactionChatKey = (peer: string) => `reaction::${peer}`;
 export const reactionRecordKey = (peer: string, message: string, reactor: string) =>
   JSON.stringify(["reaction", peer, message, reactor]);
 
 /** Rebuild the visible map from durable records (including older local data). */
 export async function getReactions(chatId: string): Promise<ReactionMap> {
-  const old = await dbGet<unknown>("settings", legacyKey(chatId));
-  const map = normalizeLegacyReactions(old);
+  const map = await readLegacyReactions(chatId);
   // Hydrate one row at a time to avoid duplicating a large lifecycle table.
   await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).each((row) => {
     const actor = row.data?.reactorId;
@@ -78,7 +76,7 @@ export async function toggleReaction(
       typeof reactorId !== "string" || !reactorId ||
       typeof emoji !== "string" || !emoji || emoji.length > 24)
     throw new Error("Invalid reaction");
-  const legacy = normalizeLegacyReactions(await dbGet<unknown>("settings", legacyKey(chatId)));
+  const legacy = await readLegacyReactions(chatId);
   await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
     // A deleted message stays deleted even when the UI still displays its
     // redacted placeholder or an event races the user's Delete action.

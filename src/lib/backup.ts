@@ -89,6 +89,8 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
   // Include both the message database and the validated signing/exchange keys
   // in the password-encrypted payload. Plaintext keys are never written to disk.
   const identity = validateIdentityKeys(await getOrCreateIdentity());
+  const { migrateAllLegacyReactions } = await import("./legacy-reaction-migration");
+  await migrateAllLegacyReactions();
   const dump = await exportDexieDump();
   // Keystore ciphertext is not portable; decrypt validated chat preferences
   // into the same existing password-encrypted package as the history.

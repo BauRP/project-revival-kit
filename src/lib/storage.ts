@@ -552,6 +552,8 @@ export async function nukeAllData(): Promise<void> {
     await Promise.all([import("./dexie-db"), import("./outbox")]);
   const { stopOrganizationForWipe } = await import("./protected-organization");
   await stopOrganizationForWipe();
+  const { stopLegacyReactionMigrationForWipe } = await import("./legacy-reaction-migration");
+  await stopLegacyReactionMigrationForWipe();
   await stopLocalMaintenanceForWipe();
   await closeScheduledOutbox();
   dxdb.close();

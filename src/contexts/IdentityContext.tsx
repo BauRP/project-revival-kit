@@ -101,6 +101,8 @@ export const IdentityProvider = ({ children }: { children: ReactNode }) => {
       if (document.hidden) return;
       void import("@/lib/protected-organization").then(m => m.migrateOrganizationSettings())
         .catch(() => console.warn("[trivo] organization migration deferred"));
+      void import("@/lib/legacy-reaction-migration").then(m => m.migrateAllLegacyReactions())
+        .catch(() => console.warn("[trivo] legacy reaction migration deferred"));
       void startChatPreferenceMigration().catch((error) =>
         console.warn("[trivo] protected chat settings migration paused", error));
     };

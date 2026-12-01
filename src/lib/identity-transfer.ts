@@ -65,6 +65,8 @@ async function assertPristineDevice(): Promise<void> {
   const favorites = await readFavoriteChoices();
   if (hasCustomOrganization({ folders, assignments, favorites }))
     throw new Error("Identity transfer requires a fresh installation without saved chat organization");
+  if (await dbHasKeyPrefixStrict("settings", "reactions-"))
+    throw new Error("Identity transfer requires a fresh installation without legacy reactions");
   // Native count includes damaged frames which cannot be decoded by
   // pendingInbound(); do not let such frames survive a key replacement.
   const nativeFrames = isTorNativeAvailable() ? (await TorTransport.inboundCount()).count +

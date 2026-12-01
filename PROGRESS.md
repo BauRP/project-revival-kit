@@ -3,6 +3,12 @@
 > **Порядок использования:** В новом чате сначала открыть этот файл, проверить HEAD рабочей ветки, сравнить его с указанной ниже проверенной базой и изучить только изменённые или необходимые для текущей задачи файлы. **КРИТИЧЕСКОЕ постоянное требование пользователя:** при КАЖДОМ запросе по разработке/проверке/анализу Trivo Chat Elite, даже если пользователь не упомянул журнал и даже если не было изменений кода, обязательно актуализировать ЭТОТ ЖЕ PROGRESS.md непосредственно в GitHub. Это не ограничивается крупными пакетами. Если по запросу не было подтверждённых кодовых изменений — записать результат и статус без выдуманных процентов. При отсутствии доступа к GitHub честно сообщить, что обновление не выполнено; никогда не выдавать несохранённое за сохранённое. Достоверность: «код просмотрен» ≠ «функция проверена на устройстве».
 
 
+## 2026-12-01 — перенос старых реакций в основную историю и резервные копии
+
+- build-476 (https://github.com/BauRP/project-revival-kit/actions/runs/46692961697) exact SHA fdd8c97e2a63c985e7f51d8db80df01942436504: completed/success. Confirmed organization encryption and portable folder/favorite recovery across build-475/476. Conservative engineering assessment for verified accumulated work since 78,7% baseline: 79,1% (+0,4 п.п.), #2 48,1% (+1,5), #3 86,1% (+1,0), #6 84,6% (+0,5), #20 79,0% (+0,5), #19 27,1% (+0,5). No other changes or double count; #18 99,5%. These are estimates, not measured coverage.
+- #11/#3/#20/#6/#12: migrate legacy reactions into canonical history with real participant/deletion/expiry checks, preserve existing removals, no replay, bounded batches and CAS cleanup, archive preflight migration, account wipe barrier, fresh identity guard. Missing-parent entries remain local, malformed original retained; reaction metadata not yet encrypted. #18 three targeted policy tests. New code pending exact SHA CI, no additional confirmed progress yet. Stage 1 80/20; #1/#13 paused. No main/AGENTS.md/schema/wire/dependency change. Next: remaining local history metadata encryption and actual offline STT, autonomous native dispatch needs compliant ownership. Physical checks separate.
+
+
 ## 2026-12-01 — резервные копии каталога папок и избранного
 
 - build-475 (https://github.com/BauRP/project-revival-kit/actions/runs/46690911294) exact SHA f0e2fafa555559b690d666e72776afa1b686359e: completed/success. build-474 failed 1/751, corrected in build-475; confirmed engineering baseline 78,7%. Do not invent progress or treat an incomplete CI as verified.
