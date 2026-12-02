@@ -324,3 +324,11 @@ describe("deleted parent cannot consume and reopen a one-time attachment", () =>
       { data: "corrupt" })).toBe(false);
   });
 });
+
+
+it("does not authorize opening a single-use file with corrupted consumption state", () => {
+  const msg={from:"sender",to:"recipient",media:{fileId:"file"},oneTimeView:true};
+  expect(mayConsumeOneTimeMedia(msg,"file","recipient")).toBe(true);
+  for (const value of [null, "false", 0, {}, true])
+    expect(mayConsumeOneTimeMedia({...msg,oneTimeConsumed:value},"file","recipient")).toBe(false);
+});

@@ -8,7 +8,7 @@ import { dxdb } from "./dexie-db";
 import { dbGetStrict, dbPutStrict } from "./storage";
 import {
   deletedMessageKey, LOCAL_DELETED_CHAT_KEY, messageMediaFileId,
-  redactLocalMessage, unreferencedFileIds, boundedRecordBatches,
+  redactLocalMessage, unreferencedFileIds, boundedRecordBatches, isIndependentLifecycleRecord,
 } from "./message-deletion-policy";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { lifecycleRowsToPurgeForDeletedMessages } from "./backup-merge-policy";
@@ -33,7 +33,8 @@ export async function scrubLegacyHiddenMessageBodies(selfId: string): Promise<nu
   ], async () => {
     const flags = await dxdb.lifecycle.filter((entry) =>
       isPreviouslyHiddenMessage(entry.data, selfId) &&
-      entry.chatKey !== LOCAL_DELETED_CHAT_KEY &&
+      !isIndependentLifecycleRecord(entry) &&
+      !entry.chatKey.startsWith("reaction::") &&
       entry.messageId.length > 0 && entry.messageId.length <= 128
     ).toArray();
     if (!flags.length) return { count: 0, orphaned: [] as string[] };

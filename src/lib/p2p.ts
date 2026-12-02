@@ -10,7 +10,7 @@ import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId,
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
-import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat } from "./message-deletion-policy";
+import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat, isIndependentLifecycleRecord } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
@@ -200,8 +200,7 @@ async function eraseLocalMessages(
       await dxdb.messages.bulkDelete(batch);
       await dxdb.outbox.bulkDelete(batch);
       const related = await dxdb.lifecycle.where("messageId").anyOf(batch)
-        .filter((row) => row.chatKey !== LOCAL_DELETED_CHAT_KEY &&
-          row.chatKey !== "consumed-media").toArray();
+        .filter((row) => !isIndependentLifecycleRecord(row)).toArray();
       const reactionEvents = queuedReactionEventIds(related);
       for (const events of boundedRecordBatches(reactionEvents))
         await dxdb.outbox.bulkDelete(events);

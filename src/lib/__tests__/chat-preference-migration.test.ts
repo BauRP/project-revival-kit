@@ -48,9 +48,9 @@ describe("Android encrypted chat setting background migration", () => {
     expect(processed).toEqual(["a"]);
   });
 
-  it("does not swallow a Keystore failure or move past a corrupt record", async () => {
-    const migrated = vi.fn(async (_id: string) => {
-      throw new Error("Keystore key unavailable");
+  it("retains a failed row, still protects healthy later chats and reports incomplete migration", async () => {
+    const migrated = vi.fn(async (id: string) => {
+      if (id === "a") throw new Error("Keystore key unavailable");
     });
     await expect(migrateChatPreferencePages(
       () => false,
@@ -58,7 +58,8 @@ describe("Android encrypted chat setting background migration", () => {
       migrated,
       async () => undefined,
     )).rejects.toThrow("Keystore key unavailable");
-    expect(migrated).toHaveBeenCalledTimes(1);
+    expect(migrated).toHaveBeenCalledTimes(2);
+    expect(migrated).toHaveBeenLastCalledWith("b");
   });
 
   it("returns without reading IndexedDB after a wipe is requested", async () => {

@@ -426,3 +426,8 @@ trivo-sync-elite-main/
 ## 76. Независимая передача отложенных сообщений и защиты истории (2026-12-02)
 
 - Scheduled send transfers the same immutable message ID to the atomic protected message + sealed Dexie outbox transaction, then releases the scheduler without waiting for remote socket I/O; existing Tor poll performs delivery. Mounted and headless Tor paths use the same mode, ordinary direct send unchanged. A late mounted identity or preferences read rechecks the selected schedule; cross-DB atomic cancellation is not claimed. Clock rollback recovers blocked zero-attempt retries and retains expired state for pending expiry cleanup. History reader shares migration eligibility; protection announcements use queue-only handoff, isolate observers, and skip absent default reconnect record. No schema, wire, dependency or native queue change. Closed-WebView autonomous delivery and full history metadata encryption remain open.
+
+
+## 77. Изоляция служебных записей и независимое шифрование настроек (2026-12-02)
+
+- Shared independent lifecycle namespace guard protects profile/contact revocation/history-protection and deletion/consumption authority from ordinary message-ID cleanup, including damaged secondary indexes with recognizable reserved keys. Applied in live purge, legacy hidden-message migration, portable parent collection and export/restore cleanup. Normal edit/reaction cleanup retained. One-time view rejects malformed consumption state. Android background preference migration encrypts healthy later chats after an independent failure, leaves failed originals and reports incomplete pass for retry. No new schema/wire/dependencies/native queue; full history metadata encryption and closed-WebView delivery remain open.

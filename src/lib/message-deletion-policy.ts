@@ -6,6 +6,25 @@
 import { isMessageWithinRetention } from "./message-retention";
 
 export const LOCAL_DELETED_CHAT_KEY = "deleted-message-local";
+
+/** Independent privacy and contact records can share the messageId index
+ * with a real message. Never treat their IDs as message parents, even when
+ * an old or damaged record has a mismatched secondary index. */
+export function isIndependentLifecycleRecord(row: { key: string; chatKey: string }): boolean {
+  const { key, chatKey } = row;
+  if (chatKey === LOCAL_DELETED_CHAT_KEY || chatKey === "consumed-media" ||
+      chatKey === "removed-contact-local" || chatKey === "remote-profile" ||
+      chatKey.startsWith("history-protection")) return true;
+  if (key.startsWith("consumed-media::") || key.startsWith("profile::") ||
+      key.startsWith("history-protection::")) return true;
+  if (key.startsWith("[")) {
+    try {
+      const tuple: unknown = JSON.parse(key);
+      return Array.isArray(tuple) && (tuple[0] === "deleted-message" || tuple[0] === "removed-contact");
+    } catch { /* legacy ordinary lifecycle key */ }
+  }
+  return false;
+}
 export function deletedMessageKey(messageId: string): string {
   if (!messageId || messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(messageId))
     throw new Error("Invalid deleted message ID");
@@ -245,7 +264,8 @@ export function mayConsumeOneTimeMedia(
 ): boolean {
   if (deletionRow !== undefined ||
       !message || !isMessageWithinRetention(message) || message.oneTimeView !== true ||
-      message.oneTimeConsumed === true || messageMediaFileId(message) !== fileId)
+      (message.oneTimeConsumed !== undefined && message.oneTimeConsumed !== false) ||
+      messageMediaFileId(message) !== fileId)
     return false;
   return peer === undefined ||
     (typeof peer === "string" && !!peer &&

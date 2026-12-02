@@ -86,3 +86,24 @@ describe("lifecycle-only restore checks durable message deletion", () => {
     expect(backupHistoryParentIds([],unrelated)).toEqual([]);
   });
 });
+
+
+describe("independent lifecycle namespaces survive message deletion and restore", () => {
+  it("preserves contact revocation, profile and privacy state sharing a message ID", () => {
+    const independent = [
+      {key:'["removed-contact","a"]',chatKey:"removed-contact-local"},
+      {key:"profile::a",chatKey:"remote-profile"},
+      {key:"history-protection::local::a",chatKey:"history-protection-local"},
+      {key:"history-protection::remote::a",chatKey:"history-protection-remote"},
+    ].map(row=>({...row,messageId:"a",data:{}}));
+    expect(lifecycleRowsToPurgeForDeletedMessages([...independent,ordinary],new Set(["a"]))).toEqual([ordinary]);
+    expect(backupHistoryParentIds([],independent)).toEqual([]);
+    const damaged = independent.map(row=>({...row,chatKey:"wrong-index"}));
+    expect(lifecycleRowsToPurgeForDeletedMessages(damaged,new Set(["a"]))).toEqual([]);
+    expect(backupHistoryParentIds([],damaged)).toEqual([]);
+  });
+  it("preserves canonical deletion and consumption keys with a damaged secondary index", () => {
+    const rows=[{...removed,chatKey:"wrong-index"},{...consumed,chatKey:"wrong-index",messageId:"a"}];
+    expect(lifecycleRowsToPurgeForDeletedMessages(rows,new Set(["a"]))).toEqual([]);
+  });
+});

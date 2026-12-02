@@ -42,6 +42,8 @@ export async function migrateChatPreferencePages(
 ): Promise<number> {
   let last: string | undefined;
   let changed = 0;
+  let firstFailure: unknown;
+  let failed = false;
   while (!shouldStop()) {
     const keys = await scan(last);
     if (!keys.length) break;
@@ -49,19 +51,28 @@ export async function migrateChatPreferencePages(
       if (shouldStop()) return changed;
       const chatId = legacyPreferenceChatId(key);
       if (chatId) {
-        await migrate(chatId);
-        changed++;
+        try {
+          await migrate(chatId);
+          changed++;
+        } catch (error) {
+          // One damaged legacy chat must not leave every later healthy chat
+          // in plaintext. Retain failed rows and reject the whole pass so
+          // it is not marked complete and can retry on next foreground.
+          if (!failed) firstFailure = error;
+          failed = true;
+        }
       }
     }
     last = keys[keys.length - 1];
     if (keys.length < PAGE_SIZE) break;
     await pause();
   }
+  if (failed) throw firstFailure;
   return changed;
 }
 
 /** One active migration per WebView. Automatic retry only on next foreground
- * or next app restart; an invalid record is NOT skipped or silently erased.
+ * or next app restart; a failed record is retained and the pass remains incomplete.
  */
 export function startChatPreferenceMigration(): Promise<number> {
   if (stopped || stopRequested || finished) return Promise.resolve(0);

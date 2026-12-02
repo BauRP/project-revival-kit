@@ -5,7 +5,7 @@
  * Ordinary profile/edit/pin state still prefers this device's current value.
  */
 import { consumedMediaKey, isConsumedMediaRecord } from "./one-time-policy";
-import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY } from "./message-deletion-policy";
+import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, isIndependentLifecycleRecord } from "./message-deletion-policy";
 import { REMOVED_CONTACT_CHAT_KEY, isRemovedContactMarker } from "./contact-removal-policy";
 
 export interface BackupLifecycleRow {
@@ -48,7 +48,7 @@ export function lifecycleRowsToPurgeForDeletedMessages<T extends BackupLifecycle
   deletedIds: ReadonlySet<string>,
 ): T[] {
   return rows.filter((row) => deletedIds.has(row.messageId) &&
-    row.chatKey !== LOCAL_DELETED_CHAT_KEY && row.chatKey !== "consumed-media");
+    !isIndependentLifecycleRecord(row));
 }
 
 /** Security-sensitive primary keys retain their namespace even when the
@@ -83,9 +83,7 @@ export function backupHistoryParentIds(
 ): string[] {
   const ids = new Set(messages.map(row => row.id));
   for (const row of lifecycle) {
-    if (row.chatKey === LOCAL_DELETED_CHAT_KEY || row.chatKey === "consumed-media" ||
-        row.chatKey === REMOVED_CONTACT_CHAT_KEY || row.chatKey === "remote-profile" ||
-        row.chatKey.startsWith("history-protection")) continue;
+    if (isIndependentLifecycleRecord(row)) continue;
     if (typeof row.messageId !== "string" || !row.messageId ||
         row.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(row.messageId)) continue;
     // Include legacy mutable lifecycle keys as well as canonical mirrors.
