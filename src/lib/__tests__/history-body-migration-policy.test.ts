@@ -49,3 +49,12 @@ describe("bounded background history migration policy", () => {
     expect(migratedEdit(edit,prepared,{...current,data:{...current.data,deletedForEveryone:true}},message,false)).toBeUndefined();
   });
 });
+
+
+it("retains malformed or oversized legacy bodies without admitting them to migration", () => {
+  expect(needsMessageBodyMigration({...message,text:undefined as unknown as string})).toBe(false);
+  expect(needsMessageBodyMigration({...message,text:"a".repeat(200001)})).toBe(false);
+  expect(needsMessageBodyMigration({...message,caption:"a".repeat(10001)})).toBe(false);
+  expect(needsEditMigration({...edit,data:{...edit.data,editedText:"a".repeat(200001)}})).toBe(false);
+  expect(needsMessageBodyMigration(message)).toBe(true);
+});

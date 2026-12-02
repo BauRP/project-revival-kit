@@ -99,3 +99,40 @@ describe("durable key recovery across concurrent startup", () => {
     })).rejects.toThrow("Keystore locked");
   });
 });
+
+
+import { LocalDataKeySession } from "../local-record-key-store";
+describe("account-scoped local encryption key admission", () => {
+  it("waits for pending bootstrap before allowing deletion and rejects late keys", async () => {
+    const session = new LocalDataKeySession<string>();
+    let finish!: (key: string) => void;
+    const load = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+    const key = session.acquire(load);
+    expect(session.acquire(load)).toBe(key);
+    const revoked = expect(key).rejects.toThrow("session closed");
+    await Promise.resolve();
+    let closed = false;
+    const wipe = session.close().then(() => { closed = true; });
+    await expect(session.acquire(load)).rejects.toThrow("session closed");
+    expect(closed).toBe(false);
+    finish("old key");
+    await Promise.all([revoked, wipe]);
+    expect(closed).toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+  });
+  it("does not open a key when deletion closes admission before deferred work", async () => {
+    const session = new LocalDataKeySession<string>();
+    const load = vi.fn(async () => "key");
+    const pending = expect(session.acquire(load)).rejects.toThrow("session closed");
+    await session.close();
+    await pending;
+    expect(load).not.toHaveBeenCalled();
+  });
+  it("allows ordinary retry after unlock failure, but not after deletion", async () => {
+    const session = new LocalDataKeySession<string>();
+    await expect(session.acquire(async () => { throw Error("vault locked"); })).rejects.toThrow("vault locked");
+    expect(await session.acquire(async () => "key")).toBe("key");
+    await session.close();
+    await expect(session.acquire(async () => "new")).rejects.toThrow("session closed");
+  });
+});

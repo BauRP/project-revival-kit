@@ -558,12 +558,12 @@ export async function nukeAllData(): Promise<void> {
   await stopLegacyReactionMigrationForWipe();
   await stopLocalMaintenanceForWipe();
   await closeScheduledOutbox();
+  const { stopLocalDataKeyForWipe } = await import("./protected-record-inventory");
+  await stopLocalDataKeyForWipe();
   dxdb.close();
   await dxdb.delete();
   await deleteIndexedDb(DB_NAME);
   await deleteIndexedDb("trivo-outbox");
-  const { forgetCachedLocalDataKey } = await import("./protected-record-inventory");
-  forgetCachedLocalDataKey();
   localStorage.clear();
   sessionStorage.clear();
 }

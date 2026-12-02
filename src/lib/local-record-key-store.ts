@@ -88,3 +88,40 @@ export function acquirePersistedLocalRecordKey(
     isProtectedStoreEmpty,
   });
 }
+
+/** One cached, non-exportable key per running account session. Closing is
+ * irreversible until reload and waits for an already-started bootstrap to
+ * settle, so it cannot recreate a wrapper after database deletion. */
+export class LocalDataKeySession<K> {
+  private current: Promise<K> | null = null;
+  private closed = false;
+  acquire(load: () => Promise<K>): Promise<K> {
+    if (this.closed) return Promise.reject(new Error("Local encryption session closed"));
+    if (this.current) return this.current;
+    const task = Promise.resolve().then(() => {
+      if (this.closed) throw new Error("Local encryption session closed");
+      return load();
+    }).then(key => {
+      if (this.closed) throw new Error("Local encryption session closed");
+      return key;
+    });
+    this.current = task;
+    void task.catch(() => { if (this.current === task && !this.closed) this.current = null; });
+    return task;
+  }
+  async close(timeoutMs = 30_000): Promise<void> {
+    this.closed = true;
+    const pending = this.current;
+    if (!pending) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        pending.then(() => undefined, () => undefined),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Local encryption still busy; deletion paused")), timeoutMs);
+        }),
+      ]);
+      if (this.current === pending) this.current = null;
+    } finally { if (timer !== undefined) clearTimeout(timer); }
+  }
+}

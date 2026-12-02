@@ -384,3 +384,7 @@ trivo-sync-elite-main/
 ## 66. Восстановление очередей Tor и актуальность доступности (2026-12-02)
 
 - Bounded peer poll workers wait for existing lanes to settle rather than dropping due peers; deduplicate peer list and recheck active admission. Direct reconnect retains non-queuing path. TransportObservationEpoch invalidates pre-stop asynchronous native probe/send presence results. Stop clears peer presence and publishes offline; connection establishment checks epoch before continuing hello/drain. Durable frame receipt semantics unchanged. Three targeted regression cases; no new dependencies, native queue, schema or wire changes. Native delivery without WebView and full history protection remain open.
+
+## 67. Жизненный цикл ключа и безопасный перенос истории (2026-12-02)
+
+- LocalDataKeySession shares one key acquisition per account, revokes late results and closes admission before database deletion; waits up to 30 seconds for existing wrapper bootstrap, fails wipe on timeout. Existing already-issued CryptoKeys are not guaranteed revoked. Legacy history migration skips malformed/oversized body and edit records while retaining originals; portable backup checks record-count budget before any key acquisition. Four focused regression cases. No schema, protocol, dependencies or native queue changes. Full history metadata encryption and native autonomous delivery remain open.

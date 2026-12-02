@@ -758,6 +758,8 @@ async function migratePrivateHistoryBatch(): Promise<void> {
   const epoch = mediaMonitorEpoch;
   const active = () => epoch === mediaMonitorEpoch;
   try {
+    // Invalid legacy bodies are retained for recovery but cannot stall the
+    // cursor or prevent independent valid rows from being encrypted.
     const messageKeys = await (historyBodyCursor === undefined
       ? dxdb.messages.orderBy("id")
       : dxdb.messages.where("id").above(historyBodyCursor)).limit(128).primaryKeys();

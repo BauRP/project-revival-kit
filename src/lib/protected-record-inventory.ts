@@ -5,7 +5,7 @@
  */
 import { dbGetStrict, dbSomeStrict, dbHasKeyPrefixStrict } from "./storage";
 import { dxdb } from "./dexie-db";
-import { acquirePersistedLocalRecordKey } from "./local-record-key-store";
+import { acquirePersistedLocalRecordKey, LocalDataKeySession } from "./local-record-key-store";
 import { hasProtectedDexieContactName } from "./dexie-contact-protection";
 import { hasEncryptedRemoteProfileRow } from "./protected-remote-profile";
 import { looksLikeProtectedHistoryRow } from "./protected-history-record";
@@ -34,7 +34,7 @@ export function protectedContactsContainCiphertext(rows: readonly unknown[]): bo
   return rows.some(isProtectedLegacyContactRow);
 }
 
-let current: Promise<CryptoKey> | null = null;
+const keySession = new LocalDataKeySession<CryptoKey>();
 
 export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
   const [
@@ -69,17 +69,15 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
 
 /** Reuse the native Keystore unlock inside this running app. */
 export function acquireLocalDataKey(): Promise<CryptoKey> {
-  if (!current) {
-    current = acquirePersistedLocalRecordKey(protectedStorageHasNoCiphertext)
-      .catch((error: unknown) => {
-        current = null;
-        throw error;
-      });
-  }
-  return current;
+  return keySession.acquire(() => acquirePersistedLocalRecordKey(protectedStorageHasNoCiphertext));
 }
 
-/** Called after an explicit full-data wipe, never on ordinary navigation. */
+/** Close admission and settle any in-flight wrapper bootstrap BEFORE the
+ * account databases are deleted. A failed wipe needs an app restart. */
+export function stopLocalDataKeyForWipe(): Promise<void> {
+  return keySession.close();
+}
+/** Compatibility for callers that discard the cached key after a wipe. */
 export function forgetCachedLocalDataKey(): void {
-  current = null;
+  void keySession.close().catch(() => {});
 }

@@ -14,6 +14,8 @@ export async function decodePortableHistory(
   lifecycle: readonly LifecycleRecord[],
   acquireKey: () => Promise<CryptoKey | null>,
 ): Promise<{ messages: StoredMessage[]; lifecycle: LifecycleRecord[] }> {
+  const records = messages.length + lifecycle.length;
+  assertPortableBackupFits({ mediaBytes: 0, textCodeUnits: 0, records });
   const protectedExists = messages.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)) ||
     lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row));
   if (!protectedExists) return { messages: [...messages], lifecycle: [...lifecycle] };
@@ -23,8 +25,6 @@ export async function decodePortableHistory(
   // Decrypt sequentially, outside the consistent snapshot transaction.
   // Bound the decoded JSON before accumulating more private records in RAM.
   let textCodeUnits = 0;
-  const records = messages.length + lifecycle.length;
-  assertPortableBackupFits({ mediaBytes: 0, textCodeUnits, records });
   const account = (row: unknown) => {
     textCodeUnits += JSON.stringify(row).length;
     assertPortableBackupFits({ mediaBytes: 0, textCodeUnits, records });

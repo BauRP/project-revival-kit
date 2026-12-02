@@ -11,7 +11,9 @@ import { isMessageWithinRetention } from "./message-retention";
 export function needsMessageBodyMigration(row: StoredMessage): boolean {
   return !hasProtectedMessageBody(row) &&
     !(isBuiltInWelcomeMessage(row) && row.caption === undefined && !row.media) &&
-    ((typeof row.text === "string" && row.text.length > 0) || typeof row.caption === "string") &&
+    typeof row.text === "string" && row.text.length <= 200_000 &&
+    (row.caption === undefined || (typeof row.caption === "string" && row.caption.length <= 10_000)) &&
+    (row.text.length > 0 || typeof row.caption === "string") &&
     isMessageWithinRetention(row);
 }
 export function migratedMessageBody(
@@ -29,6 +31,7 @@ export function migratedMessageBody(
 export function needsEditMigration(row: LifecycleRecord): boolean {
   return !!row.data && row.key === `${row.chatKey}::${row.messageId}` &&
     row.data.isEdited === true && typeof row.data.editedText === "string" &&
+    row.data.editedText.length <= 200_000 &&
     !hasProtectedEdit(row.data) && row.data.deletedForEveryone !== true &&
     !(Array.isArray(row.data.deletedFor) && row.data.deletedFor.length > 0);
 }
