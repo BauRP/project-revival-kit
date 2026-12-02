@@ -34,3 +34,27 @@ describe("speech cancellation and deleted audio privacy",()=>{
     }finally{stop();clearCachedTranscriptions();}
   });
 });
+
+
+describe("private transcript reuse",()=>{
+  it("caches confirmed silence separately from a missing result",()=>{
+    const id="ru:blob:https://localhost/silence";
+    try {
+      expect(getCachedTranscription(id)).toBeNull();
+      cacheTranscription(id,"");
+      expect(getCachedTranscription(id)).toBe("");
+      forgetTranscriptionsForAudio("blob:https://localhost/silence");
+      expect(getCachedTranscription(id)).toBeNull();
+    } finally {clearCachedTranscriptions();}
+  });
+  it("keeps recently accessed entries within the bounded cache",()=>{
+    try {
+      clearCachedTranscriptions();
+      for(let i=0;i<200;i++)cacheTranscription("ru:blob:https://localhost/"+i,"test");
+      expect(getCachedTranscription("ru:blob:https://localhost/0")).toBe("test");
+      cacheTranscription("ru:blob:https://localhost/200","new");
+      expect(getCachedTranscription("ru:blob:https://localhost/0")).toBe("test");
+      expect(getCachedTranscription("ru:blob:https://localhost/1")).toBeNull();
+    } finally {clearCachedTranscriptions();}
+  });
+});

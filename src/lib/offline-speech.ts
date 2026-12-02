@@ -81,7 +81,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
       finally { source.disconnect();source.buffer=null; }
     }
     check(job.signal);
-    await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal);
+    await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal,nativeCancel);
     const samples=mono.getChannelData(0);
     const step=STT_CHUNK_BYTES/2;
     for(let i=0;i<samples.length;i+=step){

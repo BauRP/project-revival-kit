@@ -33,11 +33,16 @@ export function clearCachedTranscriptions(): void {
   publishInvalidation();
 }
 export function getCachedTranscription(audioUrl: string): string | null {
-  return cache.get(audioUrl) ?? null;
+  const text = cache.get(audioUrl);
+  if (text === undefined) return null;
+  // Recently viewed transcripts, including confirmed silence, stay available.
+  cache.delete(audioUrl);
+  cache.set(audioUrl, text);
+  return text;
 }
 export function cacheTranscription(audioUrl: string, text: string): void {
   if (typeof audioUrl !== "string" || !audioUrl || audioUrl.length > 2048 ||
-      typeof text !== "string" || !text || text.length > 100_000) return;
+      typeof text !== "string" || text.length > 100_000) return;
   const previous = cache.get(audioUrl);
   if (previous !== undefined) {
     cachedTextUnits -= previous.length;

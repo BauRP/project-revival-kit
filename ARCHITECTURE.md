@@ -392,3 +392,7 @@ trivo-sync-elite-main/
 ## 68. Удаление ключей Android и проверка Keystore (2026-12-02)
 
 - Account wipe verifies recovery artifact removal and deletes both local data wrapping and identity aliases, with post-delete alias verification. Native and JS temporary key bytes are cleared on validation/crypto failures. Added disposable-alias AndroidKeyStore integration using production key generator, AES-GCM codec and alias deletion helper; tests randomized IV, wrong-key rejection, non-exportability and missing-key behavior. Reuses existing CI emulator, not a new device run. Does not test the entire Capacitor bridge or revoke all issued in-memory keys. No protocol/schema changes.
+
+## 69. Повторное использование офлайн-расшифровок и изоляция аудио (2026-12-02)
+
+- Memory-only transcript cache now retains confirmed silence, refreshes LRU on read and restores results when reopening or switching language. Audio URL change remounts the private UI to prevent stale text from rendering before effect cleanup. Late native begin receives cancellation, malformed PCM rejected before allocation, mutable native transcript buffer overwritten on release. Two focused regression tests. No disk transcript storage, network, schema, wire or dependency change. RU/KK speech accuracy, full bridge testing and closed-app delivery remain unconfirmed.

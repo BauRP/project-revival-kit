@@ -7,6 +7,11 @@ import { STT_MAX_SECONDS, type OfflineSpeechLanguage } from "@/lib/offline-speec
 
 interface Props { audioUrl: string }
 export default function TranscriptionPlate({audioUrl}:Props) {
+  // React must not render the previous audio's private text during the
+  // render before effects run when the parent reuses a message component.
+  return <SpeechPlate key={audioUrl} audioUrl={audioUrl}/>;
+}
+function SpeechPlate({audioUrl}:Props) {
   const {language}=useLanguage();
   const [open,setOpen]=useState(false);
   const [selected,setSelected]=useState<OfflineSpeechLanguage>(language==="kk"?"kk":language==="en"?"en":"ru");
@@ -31,8 +36,12 @@ export default function TranscriptionPlate({audioUrl}:Props) {
   useEffect(()=>subscribeTranscriptionInvalidation(url=>{
     if(url===undefined||url===audioUrl){job.current?.abort();job.current=null;setBusy(false);setText("");setDone(false);setError(false);setOpen(false);}
   }),[audioUrl]);
+  const showCached=(lang:OfflineSpeechLanguage)=>{
+    const cached=getCachedTranscription(lang+":"+audioUrl);
+    setText(cached??"");setDone(cached!==null);setError(false);setProgress(0);
+  };
   const run=async()=>{
-    if(job.current)return;
+    if(job.current||document.hidden||!offlineSpeechAvailable())return;
     const cacheKey=selected+":"+audioUrl;
     const cached=getCachedTranscription(cacheKey);
     if(cached!==null){setText(cached);setDone(true);setError(false);return;}
@@ -42,18 +51,18 @@ export default function TranscriptionPlate({audioUrl}:Props) {
     try {
       const result=await transcribeLocalSpeech(audioUrl,selected,controller.signal,p=>{if(current())setProgress(p);});
       if(!current())return;
-      if(result)cacheTranscription(cacheKey,result);
+      cacheTranscription(cacheKey,result);
       setText(result);setDone(true);
     } catch {if(current())setError(true);}
     finally {if(job.current===controller){job.current=null;setBusy(false);}}
   };
   return <div className="mt-1.5 flex flex-col items-start gap-1.5 w-full">
-    <button type="button" onClick={()=>{if(open){cancel();setText("");setDone(false);}setOpen(!open);}} aria-label={copy.title} title={copy.title}
+    <button type="button" onClick={()=>{if(open){cancel();setText("");setDone(false);}else if(!document.hidden&&offlineSpeechAvailable()){showCached(selected);}setOpen(!open);}} aria-label={copy.title} title={copy.title}
       className="self-end inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#00FFFF]/40 bg-black text-[#00FFFF] hover:bg-[#00FFFF]/10"><Languages size={14}/></button>
     {open&&<div role="status" className="w-full rounded-lg border border-[#00FFFF]/60 bg-black/80 px-3 py-2 text-xs leading-relaxed text-[#E6FFFF]">
       {!offlineSpeechAvailable()?copy.unavailable:<>
         <div className="flex flex-wrap gap-2 items-center">
-          <select aria-label={copy.title} disabled={busy} value={selected} onChange={e=>{setSelected(e.target.value as OfflineSpeechLanguage);setText("");setDone(false);setError(false);}} className="bg-black text-[#E6FFFF] border border-[#00FFFF]/40 rounded p-1">
+          <select aria-label={copy.title} disabled={busy} value={selected} onChange={e=>{const next=e.target.value as OfflineSpeechLanguage;setSelected(next);showCached(next);}} className="bg-black text-[#E6FFFF] border border-[#00FFFF]/40 rounded p-1">
             <option value="ru">Русский</option><option value="kk">Қазақша</option><option value="en">English</option>
           </select>
           <button type="button" onClick={()=>busy?cancel():void run()} className="border border-[#00FFFF]/40 rounded p-1">{busy?copy.cancel:copy.start}</button>

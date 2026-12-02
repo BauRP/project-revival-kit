@@ -256,3 +256,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Account wipe closes local data key admission and awaits pending wrapper bootstrap before deleting databases. A timed-out close aborts deletion; admission remains closed until reload. Invalid oversized legacy history is retained, not repeatedly admitted into encryption batches. Portable history record-count budget is checked before key acquisition and even for plaintext-only archives.
 
 - Explicit account wipe removes both Android Keystore identity and local-data wrapping aliases only after database deletion. Verify AtomicFile base/.bak/.new absence and each alias deletion; clear temporary decoded key bytes on failures too. Native instrumentation uses disposable aliases in the existing API35 CI, never real account keys.
+
+- Offline speech cached results are scoped to audio URL and selected language; reuse successful silence as well as text, keep bounded LRU, remount private plate on URL change, cancel late native begin, validate PCM before allocating and overwrite owned mutable native transcript buffer. No persistent transcript storage or cloud fallback.

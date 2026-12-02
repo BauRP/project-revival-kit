@@ -64,7 +64,12 @@ public final class OfflineSpeechPlugin extends Plugin {
         finally {
             recognizer=null;
             try { if (model != null) model.close(); }
-            finally { model=null; owner=null; received=0; text.setLength(0); }
+            finally {
+                model=null; owner=null; received=0;
+                // Clear the owned mutable transcript buffer before reuse.
+                for (int i=0;i<text.length();i++) text.setCharAt(i,'\0');
+                text.setLength(0);
+            }
         }
     }
     private static void removeTree(File file) throws IOException {

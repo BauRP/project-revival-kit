@@ -22,10 +22,12 @@ export function validateSpeechAudioShape(duration: number, rate: number, channel
 export function encodeSpeechPcmChunk(samples: Float32Array): Uint8Array {
   if (!samples.length || samples.length * 2 > STT_CHUNK_BYTES)
     throw new Error("Invalid speech PCM chunk length");
+  // Validate first so a malformed sample cannot leave a partial private PCM
+  // allocation behind on the exceptional path.
+  for (const sample of samples) if (!Number.isFinite(sample)) throw new Error("Invalid speech sample");
   const bytes = new Uint8Array(samples.length * 2);
   const view = new DataView(bytes.buffer);
   for (let i=0;i<samples.length;i++) {
-    if (!Number.isFinite(samples[i])) throw new Error("Invalid speech sample");
     const n=Math.max(-1,Math.min(1,samples[i]));
     view.setInt16(i*2,Math.round(n<0?n*32768:n*32767),true);
   }
