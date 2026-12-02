@@ -66,3 +66,23 @@ describe("restore trusts canonical current privacy marker keys only", () => {
       .toEqual([removed, consumed]);
   });
 });
+
+
+import { backupHistoryParentIds } from "../backup-merge-policy";
+describe("lifecycle-only restore checks durable message deletion", () => {
+  it("includes edit-only and pin-only archives in canonical tombstone lookups", () => {
+    const edit = {key:"peer::edited",chatKey:"peer",messageId:"edited",data:{editedText:"private"}};
+    const pin = {key:"peer::pinned",chatKey:"peer",messageId:"pinned",data:{isPinned:true}};
+    const reaction = {...ordinary,messageId:"reacted"};
+    expect(backupHistoryParentIds([{id:"body"},{id:"edited"}],[edit,pin,reaction]))
+      .toEqual(["body","edited","pinned","reacted"]);
+    expect(backupHistoryParentIds([], [edit,pin])).toEqual(["edited","pinned"]);
+  });
+  it("does not confuse contact and file identifiers with message parents", () => {
+    const unrelated = ["consumed-media","deleted-message-local","remote-profile",
+      "removed-contact-local","history-protection-local"].map(chatKey=>({
+        key:chatKey,chatKey,messageId:"not-a-message",data:{},
+      }));
+    expect(backupHistoryParentIds([],unrelated)).toEqual([]);
+  });
+});

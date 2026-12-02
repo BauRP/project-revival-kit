@@ -12,7 +12,7 @@ import { LocalMaintenanceGate } from "./local-maintenance-gate";
 import { consumedMediaKey, consumedMediaFileIds, hasConsumedMediaReference, isConsumedMediaRecord, isProtectedByConsumedTombstone, sanitizeRestoredOneTimeMessage, hasStoredConsumedMediaMarker, isCanonicalConsumedMediaRow } from "./one-time-policy";
 import { validateBackupStructure } from "./backup-validation";
 import { stripSessionMediaUrl } from "./backup-media-policy";
-import { lifecycleRowsForRestore, lifecycleRowsToPurgeForDeletedMessages, isIrreversiblePrivacyMarker } from "./backup-merge-policy";
+import { lifecycleRowsForRestore, lifecycleRowsToPurgeForDeletedMessages, isIrreversiblePrivacyMarker, backupHistoryParentIds } from "./backup-merge-policy";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { isPortableReactionNamespace, normalizePortableReaction, portableReactionHasLiveParent, portableReactionHistory } from "./portable-reaction-policy";
 import { assertPortableBackupFits } from "./backup-budget";
@@ -931,15 +931,17 @@ async function assertExportPreflight(): Promise<void> {
     dxdb.contacts.count(), dxdb.messages.count(), dxdb.outbox.count(),
     dxdb.lifecycle.count(), dxdb.blobs.count(),
   ]);
+  const records = contacts + messages + outbox + lifecycle + blobs;
   let mediaBytes = 0;
   let textCodeUnits = 0;
-  await Promise.all([
-    dxdb.blobs.each((r) => { mediaBytes += r.data.size; }),
-    dxdb.messages.each((r) => { textCodeUnits += hasProtectedMessageBody(r) ? JSON.stringify(r.sealedMessageBody).length : (r.text?.length || 0); }),
-  ]);
-  assertPortableBackupFits({
-    mediaBytes, textCodeUnits,
-    records: contacts + messages + outbox + lifecycle + blobs,
+  const check = () => assertPortableBackupFits({ mediaBytes, textCodeUnits, records });
+  check();
+  // Stop the cursor at the first overflow rather than scanning the rest of
+  // a database which cannot fit into the supported portable format.
+  await dxdb.blobs.each((r) => { mediaBytes += r.data.size; check(); });
+  await dxdb.messages.each((r) => {
+    textCodeUnits += hasProtectedMessageBody(r) ? JSON.stringify(r.sealedMessageBody).length : (r.text?.length || 0);
+    check();
   });
 }
 
@@ -994,6 +996,8 @@ export async function exportDexieDump(): Promise<DexieDump> {
     if (row.key !== `profile::${row.messageId}`)
       throw new Error("Remote profile backup identity mismatch");
     const profile = await openRemoteProfile(remoteKey, row.messageId, row.data);
+    if (profile.updatedAt !== row.updatedAt)
+      throw new Error("Remote profile backup revision mismatch");
     portableLifecycle.push({ ...row, data: { ...profile } });
   }
   // A consumed one-time file may still have a stale Blob if the app was
@@ -1193,8 +1197,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
       ]);
       // Lifecycle-only archives may refer to a message already on this device.
       // Canonical deletion keys are authoritative even with a damaged index.
-      const parentIds = [...new Set([...dump.messages.map(m => m.id),
-        ...importedLifecycle.filter(isPortableReactionNamespace).map(row => row.messageId)])];
+      const parentIds = backupHistoryParentIds(dump.messages, importedLifecycle);
       for (const batch of boundedRecordBatches(parentIds)) {
         const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
         batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deletedIds.add(id); });

@@ -44,7 +44,11 @@ async function derive(password: string, salt: Uint8Array, iterations: number): P
   if (typeof password !== "string" || password.trim().length < 12)
     throw new Error("Use a backup password of at least 12 characters");
   if (!globalThis.crypto?.subtle) throw new Error("Secure on-device cryptography is unavailable");
-  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+  const passwordBytes = enc.encode(password);
+  let material: CryptoKey;
+  try {
+    material = await crypto.subtle.importKey("raw", passwordBytes, "PBKDF2", false, ["deriveKey"]);
+  } finally { passwordBytes.fill(0); }
   return crypto.subtle.deriveKey(
     { name: "PBKDF2", hash: "SHA-256", salt: new Uint8Array(salt), iterations },
     material, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"],
@@ -55,16 +59,18 @@ export async function encryptBackupV2(plaintext: string, password: string): Prom
   // byte size before costly PBKDF2/encryption and Base64 expansion.
   assertBackupV2PlaintextSize(plaintext.length);
   const encoded = enc.encode(plaintext);
-  assertBackupV2PlaintextSize(encoded.length);
-  const salt = crypto.getRandomValues(new Uint8Array(32));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const key = await derive(password, salt, ITERATIONS);
-  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
-  return {
-    magic: MAGIC, kdf: "PBKDF2-SHA256", iterations: ITERATIONS,
-    salt: base64(salt), cipher: "AES-256-GCM", iv: base64(iv),
-    ciphertext: base64(new Uint8Array(ciphertext)), createdAt: Date.now(),
-  };
+  try {
+    assertBackupV2PlaintextSize(encoded.length);
+    const salt = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await derive(password, salt, ITERATIONS);
+    const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, encoded);
+    return {
+      magic: MAGIC, kdf: "PBKDF2-SHA256", iterations: ITERATIONS,
+      salt: base64(salt), cipher: "AES-256-GCM", iv: base64(iv),
+      ciphertext: base64(new Uint8Array(ciphertext)), createdAt: Date.now(),
+    };
+  } finally { encoded.fill(0); }
 }
 export async function decryptBackupV2(envelope: BackupEnvelopeV2, password: string): Promise<string> {
   if (!envelope || envelope.magic !== MAGIC || envelope.kdf !== "PBKDF2-SHA256" ||
@@ -86,7 +92,9 @@ export async function decryptBackupV2(envelope: BackupEnvelopeV2, password: stri
     const plain = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: new Uint8Array(iv) }, key, new Uint8Array(ciphertext),
     );
-    return dec.decode(plain);
+    const owned = new Uint8Array(plain);
+    try { return dec.decode(owned); }
+    finally { owned.fill(0); }
   } catch {
     throw new Error("Incorrect password or damaged backup file");
   }

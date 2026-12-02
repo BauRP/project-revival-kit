@@ -18,17 +18,24 @@ export async function decodePortableHistory(
   assertPortableBackupFits({ mediaBytes: 0, textCodeUnits: 0, records });
   const protectedExists = messages.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)) ||
     lifecycle.some(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row));
-  if (!protectedExists) return { messages: [...messages], lifecycle: [...lifecycle] };
+  // Bound both legacy and encrypted history before copying the arrays or
+  // accumulating private decoded records in RAM.
+  let textCodeUnits = 0;
+  const account = (row: unknown) => {
+    const json = JSON.stringify(row);
+    if (typeof json !== "string") throw new Error("Invalid portable history record");
+    textCodeUnits += json.length;
+    assertPortableBackupFits({ mediaBytes: 0, textCodeUnits, records });
+  };
+  if (!protectedExists) {
+    for (const row of messages) account(row);
+    for (const row of lifecycle) account(row);
+    return { messages: [...messages], lifecycle: [...lifecycle] };
+  }
   const key = await acquireKey();
   if (!key) throw new Error("Cannot export encrypted history without Android key");
 
   // Decrypt sequentially, outside the consistent snapshot transaction.
-  // Bound the decoded JSON before accumulating more private records in RAM.
-  let textCodeUnits = 0;
-  const account = (row: unknown) => {
-    textCodeUnits += JSON.stringify(row).length;
-    assertPortableBackupFits({ mediaBytes: 0, textCodeUnits, records });
-  };
   const portableMessages: StoredMessage[] = [];
   const portableLifecycle: LifecycleRecord[] = [];
   for (const row of messages) {

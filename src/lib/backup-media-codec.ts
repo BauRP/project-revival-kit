@@ -22,7 +22,8 @@ export async function encodePortableMedia(blob: Blob): Promise<string> {
     const part = new Uint8Array(await blob.slice(
       offset, Math.min(blob.size, offset + BASE64_CHUNK_BYTES),
     ).arrayBuffer());
-    segments.push(btoa(latin1(part)));
+    try { segments.push(btoa(latin1(part))); }
+    finally { part.fill(0); }
   }
   return segments.join("");
 }
@@ -32,13 +33,19 @@ export function decodePortableMedia(encoded: string, mime: string): Blob {
   if (typeof encoded !== "string") throw new Error("Invalid backup attachment");
   if (encoded.length % 4 !== 0) throw new Error("Invalid backup Base64 alignment");
   const parts: BlobPart[] = [];
-  for (let offset = 0; offset < encoded.length; offset += BASE64_CHUNK_CHARS) {
-    let segment: string;
-    try { segment = atob(encoded.slice(offset, offset + BASE64_CHUNK_CHARS)); }
-    catch { throw new Error("Invalid backup Base64 data"); }
-    const bytes = new Uint8Array(segment.length);
-    for (let i = 0; i < segment.length; i++) bytes[i] = segment.charCodeAt(i);
-    parts.push(bytes);
+  try {
+    for (let offset = 0; offset < encoded.length; offset += BASE64_CHUNK_CHARS) {
+      let segment: string;
+      try { segment = atob(encoded.slice(offset, offset + BASE64_CHUNK_CHARS)); }
+      catch { throw new Error("Invalid backup Base64 data"); }
+      const bytes = new Uint8Array(segment.length);
+      for (let i = 0; i < segment.length; i++) bytes[i] = segment.charCodeAt(i);
+      parts.push(bytes);
+    }
+    return new Blob(parts, { type: mime });
+  } finally {
+    // Blob construction copies the input. Clear owned chunks on success
+    // and on decoding failure, not the returned Blob.
+    for (const part of parts) if (part instanceof Uint8Array) part.fill(0);
   }
-  return new Blob(parts, { type: mime });
 }

@@ -58,3 +58,11 @@ describe("portable backup of protected history", () => {
     expect(safe.lifecycle).toEqual([marker]);
   });
 });
+
+
+it("enforces the history budget even for plaintext-only legacy archives before key acquisition", async () => {
+  const acquire = vi.fn(async () => null);
+  const oversized = {...message,text:"x".repeat(46 * 1024 * 1024)};
+  await expect(decodePortableHistory([oversized],[],acquire)).rejects.toThrow(/too large/);
+  expect(acquire).not.toHaveBeenCalled();
+});

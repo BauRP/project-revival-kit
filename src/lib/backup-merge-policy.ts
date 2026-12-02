@@ -73,3 +73,23 @@ export function assertPortableLifecycleAuthority(row: BackupLifecycleRow): void 
   if (key.startsWith("profile::") && row.chatKey !== "remote-profile")
     throw new Error("Invalid backup profile namespace");
 }
+
+
+/** Parent IDs referenced by imported history, including archives that carry
+ * only an edit/pin or reaction without the parent body. Contact/profile and
+ * consumed-file namespaces have different identity semantics. */
+export function backupHistoryParentIds(
+  messages: readonly { id: string }[], lifecycle: readonly BackupLifecycleRow[],
+): string[] {
+  const ids = new Set(messages.map(row => row.id));
+  for (const row of lifecycle) {
+    if (row.chatKey === LOCAL_DELETED_CHAT_KEY || row.chatKey === "consumed-media" ||
+        row.chatKey === REMOVED_CONTACT_CHAT_KEY || row.chatKey === "remote-profile" ||
+        row.chatKey.startsWith("history-protection")) continue;
+    if (typeof row.messageId !== "string" || !row.messageId ||
+        row.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(row.messageId)) continue;
+    // Include legacy mutable lifecycle keys as well as canonical mirrors.
+    ids.add(row.messageId);
+  }
+  return [...ids];
+}
