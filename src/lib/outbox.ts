@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -27,6 +27,7 @@ export interface ScheduledItem {
   createdAt: number;
   attempts?: number; // retained across retries; never reset the scheduled item
   nextAttemptAt?: number; // separate from immutable scheduledAt
+  expiryRetryAt?: number; // maintenance retry only; not authenticated delivery metadata
 }
 
 type Sender = (item: ScheduledItem) => Promise<void> | void;
@@ -118,7 +119,7 @@ async function nextScheduledWake(): Promise<number | null> {
       try {
         const item = cursor.value as ScheduledItem;
         if (classifyScheduledRow(item, isNative()) === "ready")
-          earliest = Math.min(earliest, scheduledWakeAt(item));
+          earliest = Math.min(earliest, scheduledMaintenanceWakeAt(item));
         cursor.continue();
       } catch (error) {
         validationError = error;
@@ -377,15 +378,17 @@ async function fireDue() {
   // An unrelated malformed or legacy record must not stall valid schedules.
   if (firingDue || closed) return;
   firingDue = true;
+  ++wakeGeneration;
+  if (timer) clearTimeout(timer);
   timer = null;
   try {
   const now = Date.now();
   const items = await dueScheduledBatch(now);
   for (const item of items) {
     if (closed) break;
-    if (scheduledWakeAt(item, now) > now) break;
+    if (scheduledMaintenanceWakeAt(item, now) > now) break;
     // A backwards clock adjustment during a long batch must not release future items.
-    if (scheduledWakeAt(item) > Date.now()) continue;
+    if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
     try {
       await serialized(async () => {
         if (closed) return;
@@ -393,7 +396,8 @@ async function fireDue() {
         const current = await tx<ScheduledItem | undefined>(
           "readonly", (store) => store.get(item.id) as IDBRequest<ScheduledItem | undefined>,
         );
-        if (!current || !sameScheduledState(item, current)) return;
+        if (!current || !sameScheduledState(item, current) ||
+            scheduledMaintenanceWakeAt(current) > Date.now()) return;
         // A legacy WebView or interrupted migration can leave a new plaintext
         // entry after startup. Do not dispatch it or treat migration as done.
         if (classifyScheduledRow(current, isNative()) !== "ready") {
@@ -417,7 +421,11 @@ async function fireDue() {
         // Never delete based solely on unauthenticated expiry metadata.
         // A bound row must first authenticate; corrupt rows remain recoverable.
         const retireExpired = async (): Promise<boolean> => {
-          if (!scheduledRetentionExpired(dispatch)) return false;
+          if (!scheduledRetentionExpired(dispatch)) {
+            // A backwards clock correction cannot authorize a row whose
+            // expiry cleanup already failed. Wait for the deadline again.
+            return dispatch.expiryRetryAt !== undefined;
+          }
           if (!closed) await updateScheduledIfCurrent(current, store => { store.delete(current.id); });
           return true;
         };
@@ -480,7 +488,10 @@ async function fireDue() {
       await serialized(async () => {
         if (closed) return;
         await updateScheduledIfCurrent(item, (store, current) => {
-          store.put(nextScheduledRetry(current, Date.now()));
+          const retryNow = Date.now();
+          store.put(scheduledRetentionExpired(current, retryNow)
+            ? nextScheduledExpiryRetry(current, retryNow)
+            : nextScheduledRetry(current, retryNow));
         });
       });
     }
@@ -492,14 +503,14 @@ async function fireDue() {
 }
 
 function scheduleNextWake() {
-  if (typeof window === "undefined" || closed) return;
+  if (typeof window === "undefined" || closed || firingDue) return;
   const generation = ++wakeGeneration;
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
   void nextScheduledWake().then((wake) => {
-    if (generation !== wakeGeneration || wake === null) return;
+    if (generation !== wakeGeneration || closed || firingDue || wake === null) return;
     const delay = Math.max(0, wake - Date.now());
     // Cap at 60s so we re-evaluate periodically (handles registerSender races).
     timer = setTimeout(() => void fireDue().catch((error) => {
@@ -507,7 +518,7 @@ function scheduleNextWake() {
       scheduleNextWake();
     }), Math.min(delay, 60_000));
   }).catch((error) => {
-    if (generation !== wakeGeneration) return;
+    if (generation !== wakeGeneration || closed || firingDue) return;
     console.error("[outbox] unable to read pending messages", error);
     timer = setTimeout(scheduleNextWake, 30_000);
   });

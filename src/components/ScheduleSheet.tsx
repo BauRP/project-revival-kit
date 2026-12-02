@@ -97,25 +97,32 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   };
   const [custom, setCustom] = useState("");
   const [saving, setSaving] = useState(false);
+  const saveBusy = useRef(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const fire = async (ts: number) => {
-    if (saving || !canCreate) return;
+    if (saveBusy.current || saving || !canCreate || !scope.current.open ||
+        scope.current.chatId !== chatId) return;
     if (!Number.isSafeInteger(ts) || ts <= Date.now() + 1000) {
       setSaveError(localeCopy.future);
       return;
     }
+    saveBusy.current = true;
     setSaving(true);
     setSaveError(null);
     try {
       // The text must be encrypted and durably written BEFORE the sheet
       // closes and implies that a send is scheduled.
       await onConfirm(ts);
-      setCustom("");
-      onClose();
+      if (scope.current.open && scope.current.chatId === chatId) {
+        setCustom("");
+        onClose();
+      }
     } catch (error) {
-      setSaveError(localeCopy.saveFailed);
+      if (scope.current.open && scope.current.chatId === chatId)
+        setSaveError(localeCopy.saveFailed);
     } finally {
+      saveBusy.current = false;
       setSaving(false);
     }
   };

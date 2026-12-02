@@ -9,6 +9,8 @@ export interface ScheduledRetryState {
   scheduledAt: number;
   deleteAt?: number;
   nextAttemptAt?: number;
+  /** Retry a failed authenticated expiry cleanup without reattempting delivery. */
+  expiryRetryAt?: number;
   attempts?: number;
 }
 export function scheduledWakeAt(
@@ -23,6 +25,26 @@ export function scheduledWakeAt(
     return Math.max(item.scheduledAt, now);
   return Math.max(item.scheduledAt, retry);
 }
+/** Maintenance wakes at expiry independently of network backoff.
+ * An expired row must authenticate before deletion; retry cleanup at most
+ * once a minute if the vault fails. Once cleanup was attempted, a backwards
+ * clock correction must not turn the row back into a deliverable message. */
+export function scheduledMaintenanceWakeAt(item: ScheduledRetryState, now = Date.now()): number {
+  const delivery = scheduledWakeAt(item, now);
+  if (item.deleteAt === undefined || !Number.isSafeInteger(item.deleteAt) ||
+      item.deleteAt <= item.scheduledAt) return delivery;
+  if (item.expiryRetryAt !== undefined) {
+    if (now < item.deleteAt) return item.deleteAt;
+    return item.expiryRetryAt > now + 60_000 ? now : Math.max(item.deleteAt, item.expiryRetryAt);
+  }
+  return Math.min(delivery, item.deleteAt);
+}
+export function nextScheduledExpiryRetry<T extends ScheduledRetryState>(item: T, now: number): T {
+  if (!Number.isSafeInteger(now) || now <= 0 || !scheduledRetentionExpired(item, now) ||
+      !Number.isSafeInteger(now + 60_000)) throw new Error("Invalid scheduled cleanup retry");
+  return { ...item, expiryRetryAt: now + 60_000 };
+}
+
 /** Keep only the earliest due schedules while scanning IndexedDB.
  * A large pending queue must not load every encrypted text into JS memory.
  * The caller validates persisted rows before passing them here.
@@ -33,10 +55,10 @@ export function retainDueScheduled<T extends ScheduledRetryState & { id: string 
   if (!Number.isSafeInteger(now) || now < 0 ||
       !Number.isSafeInteger(limit) || limit < 1 || limit > 256)
     throw new Error("Invalid due schedule batch");
-  const wake = scheduledWakeAt(item, now);
+  const wake = scheduledMaintenanceWakeAt(item, now);
   if (wake > now) return;
   const before = (other: T): boolean => {
-    const otherWake = scheduledWakeAt(other, now);
+    const otherWake = scheduledMaintenanceWakeAt(other, now);
     return wake < otherWake || (wake === otherWake && item.id < other.id);
   };
   const at = due.findIndex(before);
@@ -108,7 +130,7 @@ export function validateScheduledItem(item: { id: string; chatId: string; text: 
 export function validateStoredScheduledItem(
   item: {
     id: string; chatId: string; text: string; silent: boolean;
-    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number; deleteAt?: number;
+    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number; deleteAt?: number; expiryRetryAt?: number;
   },
   encrypted: boolean,
 ): void {
@@ -119,7 +141,10 @@ export function validateStoredScheduledItem(
       (item.attempts !== undefined &&
         (!Number.isSafeInteger(item.attempts) || item.attempts < 0 || item.attempts > 1000)) ||
       (item.nextAttemptAt !== undefined &&
-        (!Number.isSafeInteger(item.nextAttemptAt) || item.nextAttemptAt < 0)))
+        (!Number.isSafeInteger(item.nextAttemptAt) || item.nextAttemptAt < 0)) ||
+      (item.expiryRetryAt !== undefined &&
+        (!Number.isSafeInteger(item.expiryRetryAt) || item.deleteAt === undefined ||
+          item.expiryRetryAt < item.deleteAt)))
     throw new Error("Corrupted scheduled message retry metadata");
 }
 
@@ -157,7 +182,8 @@ export function sameScheduledState(
     current?.silent === expected.silent &&
     current?.deleteAt === expected.deleteAt &&
     current?.attempts === expected.attempts &&
-    current?.nextAttemptAt === expected.nextAttemptAt;
+    current?.nextAttemptAt === expected.nextAttemptAt &&
+    current?.expiryRetryAt === expected.expiryRetryAt;
 }
 
 /** Reject permanently undeliverable recipients while preserving the local

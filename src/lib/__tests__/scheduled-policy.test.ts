@@ -304,3 +304,35 @@ describe("metadata-only scheduled status", () => {
     expect(describeScheduledEntry(row,onionFromPublicKey(new Uint8Array(32).fill(1)),true,250)).toBeNull();
   });
 });
+
+
+import { scheduledMaintenanceWakeAt, nextScheduledExpiryRetry } from "../scheduled-policy";
+describe("scheduled expiry maintenance independent of delivery retries", () => {
+  const row = {id:"expiring",chatId:onionFromPublicKey(new Uint8Array(32)),text:"private",silent:false,
+    createdAt:50,scheduledAt:100,deleteAt:200,attempts:3,nextAttemptAt:3600000};
+  it("wakes at expiry despite a blocked or failed delivery backoff", () => {
+    expect(scheduledMaintenanceWakeAt(row,199)).toBe(200);
+    const due: Array<typeof row> = [];
+    retainDueScheduled(due,row,199);
+    expect(due).toHaveLength(0);
+    retainDueScheduled(due,row,200);
+    expect(due).toEqual([row]);
+    expect(scheduledWakeAt(row,200)).toBe(3600000);
+  });
+  it("backs off a failed cleanup without changing the delivery attempt or deadline", () => {
+    const retry = nextScheduledExpiryRetry(row,200);
+    expect(retry).toMatchObject({...row,expiryRetryAt:60200});
+    expect(scheduledMaintenanceWakeAt(retry,201)).toBe(60200);
+    expect(scheduledMaintenanceWakeAt(retry,60200)).toBe(60200);
+    expect(sameScheduledState(row,retry)).toBe(false);
+    expect(()=>nextScheduledExpiryRetry(row,199)).toThrow();
+    expect(()=>validateStoredScheduledItem({...row,expiryRetryAt:199},false)).toThrow();
+    expect(()=>validateStoredScheduledItem({...row,deleteAt:undefined,expiryRetryAt:60200},false)).toThrow();
+  });
+  it("recovers a stale cleanup retry after a clock correction without early expiry", () => {
+    const retry = {...row,expiryRetryAt:10000000};
+    expect(scheduledMaintenanceWakeAt(retry,200)).toBe(200);
+    expect(scheduledMaintenanceWakeAt({...retry,nextAttemptAt:100},150)).toBe(200);
+    expect(scheduledMaintenanceWakeAt({...row,deleteAt:undefined},199)).toBe(scheduledWakeAt(row,199));
+  });
+});
