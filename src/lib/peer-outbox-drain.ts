@@ -28,14 +28,30 @@ export class PeerOutboxDrain {
     active: () => boolean,
     onError: () => void,
   ): Promise<void> {
+    // Reconnects may already occupy all lanes. The bounded poll workers
+    // wait for capacity instead of silently skipping every due peer.
+    // Direct run() retains its non-queuing behavior for reconnect storms.
+    const unique = [...new Set(peers)];
     let next = 0;
     const worker = async () => {
-      while (active() && next < peers.length) {
-        const peer = peers[next++];
-        try { await this.run(peer, () => work(peer), active); }
-        catch { onError(); }
+      while (active() && next < unique.length) {
+        const peer = unique[next++];
+        try {
+          while (active()) {
+            const existing = this.flights.get(peer);
+            if (existing) { await existing; break; }
+            if (this.flights.size < this.limit) {
+              await this.run(peer, () => work(peer), active);
+              break;
+            }
+            // Settlement (including rejection) frees a lane. Recheck both
+            // admission and capacity before starting any new peer work.
+            await Promise.race(this.activeFlights.map(task =>
+              task.then(() => undefined, () => undefined)));
+          }
+        } catch { onError(); }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.limit, peers.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(this.limit, unique.length) }, worker));
   }
 }

@@ -45,3 +45,30 @@ describe("independent bounded Tor peer recovery", () => {
     expect(error).toHaveBeenCalledOnce();
   });
 });
+
+
+describe("poll recovery while reconnect lanes are occupied", () => {
+  it("does not silently drop a due peer when every lane is busy", async () => {
+    const gate = new PeerOutboxDrain(1), wait = deferred(), seen: string[] = [];
+    const busy = gate.run("reconnect", () => wait.promise, () => true);
+    const task = gate.drain(["due","due","next"], async peer => { seen.push(peer); },
+      () => true, () => {});
+    await Promise.resolve();
+    expect(seen).toEqual([]);
+    wait.release();
+    await Promise.all([busy, task]);
+    expect(seen).toEqual(["due","next"]);
+  });
+  it("rechecks cancellation after waiting for a rejected occupied lane", async () => {
+    const gate = new PeerOutboxDrain(1), wait = deferred();
+    let active = true;
+    const busy = gate.run("reconnect", async () => { await wait.promise; throw Error("offline"); }, () => true);
+    const rejected = expect(busy).rejects.toThrow("offline");
+    const work = vi.fn(async () => {});
+    const task = gate.drain(["due"], work, () => active, () => {});
+    active = false;
+    wait.release();
+    await Promise.all([rejected, task]);
+    expect(work).not.toHaveBeenCalled();
+  });
+});

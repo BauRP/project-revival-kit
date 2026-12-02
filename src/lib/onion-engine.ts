@@ -51,7 +51,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
-import { TransportStartup, waitForTransportTasks } from "./transport-startup";
+import { TransportStartup, TransportObservationEpoch, waitForTransportTasks } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
@@ -122,6 +122,7 @@ let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
+const observationEpoch = new TransportObservationEpoch();
 let stopping: Promise<void> | null = null;
 // A destructive account operation cannot be followed by a late auto-start
 // in the same WebView. A failed wipe requires an explicit application restart.
@@ -204,7 +205,7 @@ function notifyStatus(status: TorStatus): void {
   safeEach(statusListeners, torStatus);
 }
 function markReachable(peer: string, ok: boolean): void {
-  if (!isValidOnion(peer)) return;
+  if (accountDeletionPending || stopping || !isValidOnion(peer)) return;
   const wasOnline = onionIsConnectedTo(peer);
   if (ok) {
     const now = Date.now();
@@ -411,17 +412,18 @@ async function seal(to: string, inner: InnerFrame): Promise<string> {
 async function ship(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean> {
   if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
+  const current = observationEpoch.capture();
   try {
     const res = await TorTransport.send({
       id,
       onion: `${peer}:${ONION_SERVICE_PORT}`,
       frame: sealed,
     });
-    if (updatesPeerPresence(kind)) markReachable(peer, res.delivered);
+    if (current() && updatesPeerPresence(kind)) markReachable(peer, res.delivered);
     return res.delivered;
   } catch (e) {
     console.warn("[onion] send failed", e);
-    if (updatesPeerPresence(kind)) markReachable(peer, false);
+    if (current() && updatesPeerPresence(kind)) markReachable(peer, false);
     return false;
   }
 }
@@ -893,31 +895,37 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
 export async function onionProbe(peer: string): Promise<boolean> {
   if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
+  const current = observationEpoch.capture();
   try {
     const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}` });
+    if (!current() || accountDeletionPending || stopping) return false;
     markReachable(peer, res.reachable);
     return res.reachable;
   } catch {
-    markReachable(peer, false);
+    if (current()) markReachable(peer, false);
     return false;
   }
 }
 
 export function onionIsConnectedTo(peer: string): boolean {
+  if (accountDeletionPending || stopping) return false;
   const last = reachability.get(peer);
   return !!last && Date.now() - last < ONLINE_TTL_MS;
 }
 
 /** Probe the peer, announce ourselves and flush everything queued for it. */
 export async function onionEnsureConnection(peer: string): Promise<boolean> {
-  if (!isValidOnion(peer)) return false;
+  if (accountDeletionPending || stopping || !isValidOnion(peer)) return false;
+  const current = observationEpoch.capture();
   if (onionIsConnectedTo(peer)) return true;
   const ok = await onionProbe(peer);
+  if (!current() || accountDeletionPending || stopping) return false;
   if (ok) {
     await sendEphemeral(peer, "hello", {});
+    if (!current() || accountDeletionPending || stopping) return false;
     await drainOutboxFor(peer);
   }
-  return ok;
+  return ok && current() && !accountDeletionPending && !stopping;
 }
 
 // ─── Ingress (transactional) ─────────────────────────────────
@@ -1941,6 +1949,7 @@ export function stopPolling(): void {
 function stopTransport(): Promise<void> {
   if (stopping) return stopping;
   startup.cancel();
+  observationEpoch.invalidate();
   stopPolling();
   notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
   // Assign the stop flight before any async continuation can start work.
@@ -1959,6 +1968,9 @@ function stopTransport(): Promise<void> {
     notifyStatus({ ...TOR_UNAVAILABLE_STATUS });
   });
   stopping = task;
+  const formerlyReachable = [...reachability.keys()];
+  reachability.clear();
+  for (const peer of formerlyReachable) safeEach(connectionListeners, peer, false);
   void task.finally(() => { if (stopping === task) stopping = null; }).catch(() => undefined);
   return task;
 }

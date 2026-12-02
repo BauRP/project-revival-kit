@@ -44,3 +44,14 @@ export class TransportStartup {
     return waitForTransportTasks(this.flight ? [this.flight] : [], timeoutMs);
   }
 }
+
+/** Lightweight revocation of asynchronous connection observations. A native
+ * response begun before stop must not restore a stale online indicator. */
+export class TransportObservationEpoch {
+  private revision = 0;
+  capture(): () => boolean {
+    const revision = this.revision;
+    return () => revision === this.revision;
+  }
+  invalidate(): void { this.revision++; }
+}

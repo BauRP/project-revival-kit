@@ -86,3 +86,20 @@ describe("Tor startup and destructive stop coordination", () => {
     expect(finished).toBe(true);
   });
 });
+
+
+import { TransportObservationEpoch } from "../transport-startup";
+describe("transport observation revocation", () => {
+  it("invalidates pending observations permanently even after new activity", () => {
+    const epoch = new TransportObservationEpoch();
+    const old = epoch.capture();
+    expect(old()).toBe(true);
+    epoch.invalidate();
+    const fresh = epoch.capture();
+    expect(old()).toBe(false);
+    expect(fresh()).toBe(true);
+    epoch.invalidate();
+    expect(fresh()).toBe(false);
+    expect(old()).toBe(false);
+  });
+});
