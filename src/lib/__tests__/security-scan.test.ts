@@ -289,3 +289,51 @@ describe("legacy Office, AVI and AAC bounded format checks", () => {
     expect(check("slide.ppt","application/vnd.ms-powerpoint",[1,2,3]).safe).toBe(false);
   });
 });
+
+
+import { decodePrivateImage, encodePrivateCanvas, getBlockedFileMessage } from "../security-scan";
+describe("cancellable private attachment preparation", () => {
+  it("aborts a stalled provider read and clears a late owned buffer", async () => {
+    const controller = new AbortController();
+    let finish!: (value: ArrayBuffer) => void;
+    const provider = {size:4,slice:()=>({arrayBuffer:()=>new Promise<ArrayBuffer>(resolve=>{finish=resolve;})})} as unknown as Blob;
+    const pending = readAttachmentHeader(provider,20_000,controller.signal);
+    const rejected = expect(pending).rejects.toMatchObject({name:"AbortError"});
+    await Promise.resolve();
+    controller.abort();
+    await rejected;
+    const late = new Uint8Array([1,2,3,4]);
+    finish(late.buffer);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect([...late]).toEqual([0,0,0,0]);
+  });
+  it("does not start a provider read if already cancelled", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const slice = vi.fn();
+    await expect(readAttachmentHeader({size:4,slice} as unknown as Blob,20_000,controller.signal)).rejects.toMatchObject({name:"AbortError"});
+    expect(slice).not.toHaveBeenCalled();
+  });
+  it("releases decoder callbacks and ignores a late canvas result", async () => {
+    const controller = new AbortController();
+    const image = {src:"",onload:null,onerror:null} as unknown as HTMLImageElement;
+    const decode = decodePrivateImage(image,"blob:private",20_000,controller.signal);
+    const rejected = expect(decode).rejects.toMatchObject({name:"AbortError"});
+    let finish!: BlobCallback;
+    const canvas = {toBlob:(callback:BlobCallback)=>{finish=callback;}} as unknown as HTMLCanvasElement;
+    const encode = encodePrivateCanvas(canvas,"image/png",20_000,controller.signal);
+    const rejectedEncode = expect(encode).rejects.toMatchObject({name:"AbortError"});
+    controller.abort();
+    await Promise.all([rejected,rejectedEncode]);
+    expect(image.onload).toBeNull();
+    expect(image.onerror).toBeNull();
+    expect(image.src).toBe("");
+    finish(new Blob(["late"],{type:"image/png"}));
+  });
+  it("provides localized explanations without claiming antivirus protection", () => {
+    expect(getBlockedFileMessage("kk","file").footer).toContain("Антивирустық");
+    expect(getBlockedFileMessage("en","file").footer).toContain("header");
+    expect(getBlockedFileMessage("ru","file").footer).toContain("начальные данные");
+  });
+});

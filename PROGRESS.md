@@ -5,7 +5,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **82,1%** (0), build-490 completed/success, кодовый SHA `39a66b073cde7b13fa5cc3b3e799cacedb294437`. Новый пакет STT ожидает CI. Номера строк 1–20 после сортировки, технические ID только для внутренней привязки. Подтверждённые 100% зелёные сверху, далее по убыванию, паузы внизу. Полосы GitHub приближённые, точные проценты справа. Правило: [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
+> Подтверждённая инженерная оценка **82,4%** (+0,3 п.п.), build-491 completed/success, кодовый SHA `c313fc365c20da58521a19e8d40d32f3d6d8c9f9`. Новый пакет отмены подготовки вложений ожидает CI. Номера строк 1–20 после сортировки, технические ID только для внутренней привязки. Подтверждённые 100% зелёные сверху, далее по убыванию, паузы внизу. Полосы GitHub приближённые, точные проценты справа. Правило: [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
 
 **1. Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0
@@ -17,10 +17,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **87,2%** · 0
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86,5%** · 🟩 +0,2%
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **80,7%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **81%** · 🟩 +0,3%
 
 **6. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,9%** · 0
@@ -41,7 +41,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,6%** · 0
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,1%** · 0
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,1%** · 🟩 +1%
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,2%** · 0
@@ -56,7 +56,7 @@
 `▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38%** · 0
 
 **17. Android 7–17**  
-`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,2%** · 0
+`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,5%** · 🟩 +0,3%
 
 **18. Маскировка трафика**  
 `▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **19%** · 0
@@ -69,7 +69,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 3, 6, 20, 5, 17, 4, 8, 7, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Общая готовность:** 82,1% · **Прирост:** 0.
+**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Общая готовность:** 82,4% · **Прирост:** +0,3 п.п.
+
+## 2026-12-02 — отменяемая подготовка вложений
+
+- build-491 (https://github.com/BauRP/project-revival-kit/actions/runs/46892391325), SHA c313fc365c20da58521a19e8d40d32f3d6d8c9f9 completed/success. Confirmed engineering estimate 82,4% (+0,3), #2 52,1 (+1,0), #6 86,5 (+0,2), #20 81,0 (+0,3), #19 28,5 (+0,3). Actual AndroidKeyStore provider/codec test passed; full Capacitor bridge boundary not covered, #18 remains 99,7%.
+- build-492 (https://github.com/BauRP/project-revival-kit/actions/runs/46894114874), SHA 8cb1b6f28f1e0b25481fec8266a86908290b32de: in_progress/pending. No confirmed increments for its package yet.
+- #9/#12/#6/#19: wire upload cancellation into existing header read and metadata-stripping image decoder/encoder; discard late owned bytes and ignore late encoder results, retain orphan cleanup after disk commit; correct RU/KK/EN blocked-file warnings. #18 four regression cases. No antivirus claim, no guaranteed interruption of browser-managed work, no new dependencies, schema or wire changes.
+- New package pending exact SHA CI. Local full build not performed. Stage1 80/20; #1/#13 paused, main and AGENTS.md unchanged. Personal device checks excluded. Next: remaining bridge boundary, functional history metadata encryption and autonomous delivery within Dexie ownership. RU/KK real-speech accuracy remains incomplete.
 
 ## 2026-12-02 — повторное использование офлайн-расшифровок и изоляция аудио
 

@@ -4,6 +4,13 @@
 
 import { matchesDeclaredAttachmentFormat } from "./attachment-format-policy";
 
+function attachmentAbortError(): DOMException {
+  return new DOMException("Attachment preparation cancelled", "AbortError");
+}
+function checkAttachmentAbort(signal?: AbortSignal): void {
+  if (signal?.aborted) throw attachmentAbortError();
+}
+
 export interface ScanResult {
   safe: boolean;
   threatType?: "virus" | "spyware" | "malware";
@@ -41,7 +48,7 @@ export function safeScrubCanvasSize(width: number, height: number): { width: num
  * A failure never falls back to uploading the image with EXIF intact.
  */
 export function decodePrivateImage(
-  image: HTMLImageElement, src: string, timeoutMs = 20_000,
+  image: HTMLImageElement, src: string, timeoutMs = 20_000, signal?: AbortSignal,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     let done = false;
@@ -50,6 +57,7 @@ export function decodePrivateImage(
       if (done) return;
       done = true;
       if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       image.onload = null;
       image.onerror = null;
       if (error) {
@@ -57,6 +65,9 @@ export function decodePrivateImage(
         reject(error);
       } else resolve();
     };
+    const abort = () => settle(attachmentAbortError());
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) { abort(); return; }
     image.onload = () => settle();
     image.onerror = () => settle(new Error("Unable to decode image for metadata removal"));
     timer = setTimeout(() => settle(new Error("Image metadata removal decode timed out")), timeoutMs);
@@ -69,7 +80,7 @@ export function decodePrivateImage(
  * Never return the original private file when this step fails.
  */
 export function encodePrivateCanvas(
-  canvas: HTMLCanvasElement, mime: string, timeoutMs = 20_000,
+  canvas: HTMLCanvasElement, mime: string, timeoutMs = 20_000, signal?: AbortSignal,
 ): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
     let done = false;
@@ -78,17 +89,22 @@ export function encodePrivateCanvas(
       if (done) return;
       done = true;
       if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
       if (error || !blob || blob.size === 0 || blob.type !== mime)
         reject(error ?? new Error("Unable to verify metadata-free image output"));
       else resolve(blob);
     };
+    const abort = () => settle(null, attachmentAbortError());
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) { abort(); return; }
     timer = setTimeout(() => settle(null, new Error("Image metadata removal encode timed out")), timeoutMs);
     try { canvas.toBlob((blob) => settle(blob), mime, 0.92); }
     catch { settle(null, new Error("Secure image encoding failed")); }
   });
 }
 
-export async function stripExifMetadata(file: File): Promise<File> {
+export async function stripExifMetadata(file: File, signal?: AbortSignal): Promise<File> {
+  checkAttachmentAbort(signal);
   if (!file.type.startsWith("image/")) return file;
   if (!canScrubImageType(file.type))
     throw new Error("This image format cannot be safely stripped of private metadata");
@@ -96,7 +112,8 @@ export async function stripExifMetadata(file: File): Promise<File> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
-    await decodePrivateImage(img, url);
+    await decodePrivateImage(img, url, 20_000, signal);
+    checkAttachmentAbort(signal);
     const bounds = safeScrubCanvasSize(img.naturalWidth, img.naturalHeight);
     const canvas = document.createElement("canvas");
     canvas.width = bounds.width;
@@ -107,7 +124,8 @@ export async function stripExifMetadata(file: File): Promise<File> {
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       // Canvas normally does not encode BMP; use JPEG and update the filename.
       const outputType = file.type === "image/bmp" ? "image/jpeg" : file.type;
-      const encoded = await encodePrivateCanvas(canvas, outputType);
+      const encoded = await encodePrivateCanvas(canvas, outputType, 20_000, signal);
+      checkAttachmentAbort(signal);
       const filename = file.type === "image/bmp"
         ? file.name.replace(/\.bmp$/i, "") + ".jpg" : file.name;
       return new File([encoded], filename, { type: outputType, lastModified: Date.now() });
@@ -261,29 +279,56 @@ export function inspectAttachmentHeader(
 
 /** A broken provider or stalled Blob read must not keep upload or
  * protected media opening pending forever. Never approve unread bytes. */
-export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000): Promise<Uint8Array> {
+export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000, signal?: AbortSignal): Promise<Uint8Array> {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120_000)
     throw new Error("Invalid attachment inspection timeout");
+  checkAttachmentAbort(signal);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  let abandoned = false;
   try {
-    const read = Promise.resolve().then(() => blob.slice(0, 2048).arrayBuffer());
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("Attachment signature read timed out")), timeoutMs);
+    const read = Promise.resolve().then(() => {
+      checkAttachmentAbort(signal);
+      return blob.slice(0, 2048).arrayBuffer();
+    }).then(bytes => {
+      if (abandoned || signal?.aborted) {
+        new Uint8Array(bytes).fill(0);
+        throw attachmentAbortError();
+      }
+      return bytes;
     });
-    const bytes = await Promise.race([read, timeout]);
-    if (bytes.byteLength !== Math.min(2048, blob.size))
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        abandoned = true;
+        reject(new Error("Attachment signature read timed out"));
+      }, timeoutMs);
+    });
+    const cancellation = new Promise<never>((_, reject) => {
+      abort = () => { abandoned = true; reject(attachmentAbortError()); };
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+    });
+    const bytes = await Promise.race([read, timeout, cancellation]);
+    if (signal?.aborted || bytes.byteLength !== Math.min(2048, blob.size)) {
+      new Uint8Array(bytes).fill(0);
+      checkAttachmentAbort(signal);
       throw new Error("Incomplete attachment signature");
+    }
     return new Uint8Array(bytes);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (abort) signal?.removeEventListener("abort", abort);
   }
 }
 
 export async function inspectAttachmentBlob(
-  name: string, mimeType: string, blob: Blob,
+  name: string, mimeType: string, blob: Blob, signal?: AbortSignal,
 ): Promise<ScanResult> {
-  const header = await readAttachmentHeader(blob);
-  return inspectAttachmentHeader(name, mimeType, header);
+  const header = await readAttachmentHeader(blob, 20_000, signal);
+  try {
+    checkAttachmentAbort(signal);
+    return inspectAttachmentHeader(name, mimeType, header);
+  } finally { header.fill(0); }
 }
 
 export async function inspectAttachmentFile(file: File): Promise<ScanResult> {
@@ -297,16 +342,23 @@ export function getBlockedFileMessage(
   lang: string,
   type: "photo" | "file",
 ): { title: string; footer: string } {
-  if (lang === "ru" || lang === "kk") {
+  if (lang === "kk") {
+    const item = type === "photo" ? "фото" : "файл";
+    return {
+      title: `Қауіпті болуы мүмкін файл түрі: ${item}`,
+      footer: "Файл атауы, түрі немесе бастапқы деректері қауіпсіздік тексерісінен өтпеді. Антивирустық тексеріс жүргізілген жоқ.",
+    };
+  }
+  if (lang === "ru") {
     const item = type === "photo" ? "фото" : "файл";
     return {
       title: `Небезопасный тип файла: ${item}`,
-      footer: "Файл заблокирован из-за потенциально опасного расширения. Антивирусная проверка не проводилась.",
+      footer: "Имя, тип или начальные данные файла не прошли проверку безопасности. Антивирусная проверка не проводилась.",
     };
   }
   const item = type === "photo" ? "photo" : "file";
   return {
     title: `Potentially unsafe file type: ${item}`,
-    footer: "Blocked due to file extension. No antivirus scan was performed.",
+    footer: "The file name, type or header failed safety checks. No antivirus scan was performed.",
   };
 }

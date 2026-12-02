@@ -396,3 +396,7 @@ trivo-sync-elite-main/
 ## 69. Повторное использование офлайн-расшифровок и изоляция аудио (2026-12-02)
 
 - Memory-only transcript cache now retains confirmed silence, refreshes LRU on read and restores results when reopening or switching language. Audio URL change remounts the private UI to prevent stale text from rendering before effect cleanup. Late native begin receives cancellation, malformed PCM rejected before allocation, mutable native transcript buffer overwritten on release. Two focused regression tests. No disk transcript storage, network, schema, wire or dependency change. RU/KK speech accuracy, full bridge testing and closed-app delivery remain unconfirmed.
+
+## 70. Отменяемая подготовка вложений и локализованная проверка файлов (2026-12-02)
+
+- UploadHandle abort now propagates through header inspection, image decoding and metadata-stripping canvas encoding via AbortSignal. Header reads discard and overwrite late owned bytes; timers/listeners released; no progress or new storage commit after preparation cancellation. Existing cleanup of unreferenced blob after an in-flight disk commit remains. Browser-managed work may finish later, but results are ignored. RU/KK/EN warnings accurately explain bounded file-type checks without antivirus claims. Four focused regression tests, no dependency/schema/wire changes. Not full content malware scanning or guaranteed erasure of platform-managed buffers.

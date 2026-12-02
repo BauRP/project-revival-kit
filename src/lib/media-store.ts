@@ -49,6 +49,7 @@ export function uploadFileToTrivo(
   onProgress?: (p: UploadProgress) => void,
 ): UploadHandle {
   let aborted = false;
+  const preparation = new AbortController();
   const fileId = makeFileId();
 
   const promise = (async (): Promise<TrivoUploadResult> => {
@@ -62,18 +63,19 @@ export function uploadFileToTrivo(
     const mime = file.type || "application/octet-stream";
     if (name.length > 255 || /[\/\\\u0000-\u001f\u007f]/.test(name))
       throw new Error("Unsafe attachment filename");
-    const scan = await inspectAttachmentBlob(name, mime, file);
+    const scan = await inspectAttachmentBlob(name, mime, file, preparation.signal);
     if (!scan.safe) throw new Error("Unsupported or unsafe attachment type");
     let working: File | Blob = file;
     if (mime.toLowerCase().startsWith("image/")) {
       const source = new File([file], name, { type: mime });
-      working = await stripExifMetadata(source);
+      working = await stripExifMetadata(source, preparation.signal);
     }
     if (aborted) throw new Error("Upload aborted");
     const outputName = typeof File !== "undefined" && working instanceof File
       ? working.name : name;
     const outputMime = working.type || mime;
-    const outputScan = await inspectAttachmentBlob(outputName, outputMime, working);
+    const outputScan = await inspectAttachmentBlob(outputName, outputMime, working, preparation.signal);
+    if (aborted) throw new Error("Upload aborted");
     if (!outputScan.safe || working.size > TRIVO_MAX_UPLOAD_BYTES)
       throw new Error("Unsafe prepared attachment");
     const total = working.size || 1;
@@ -107,6 +109,7 @@ export function uploadFileToTrivo(
     promise,
     abort: () => {
       aborted = true;
+      preparation.abort();
     },
   };
 }
