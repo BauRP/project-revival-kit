@@ -23,16 +23,28 @@ function visibleText(value: unknown, max: number, fallback: string): string {
     .replace(/\s+/g, " ").trim().slice(0, max);
   return cleaned || fallback;
 }
+/** Match the interface language for generic, non-sensitive previews.
+ * Unsupported languages use English; an unreadable setting is harmless. */
+export function notificationLabels(language: unknown) {
+  if (language === "ru") return { message: "Новое сообщение", attachment: "Новое вложение", once: "Одноразовое вложение" };
+  if (language === "kk") return { message: "Жаңа хабарлама", attachment: "Жаңа тіркеме", once: "Бір реттік тіркеме" };
+  return { message: "New message", attachment: "New attachment", once: "View-once attachment" };
+}
+export function currentNotificationLanguage(): string | null {
+  try { return localStorage.getItem("app-language"); }
+  catch { return null; }
+}
 export function safeNotificationText(
-  title: unknown, body: unknown, hideContent: unknown,
+  title: unknown, body: unknown, hideContent: unknown, language: unknown = "ru",
 ): { title: string; body: string } {
   // Only an explicit user preference false permits previews. Invalid or
   // missing privacy settings must not expose a contact on the lock screen.
+  const fallback = notificationLabels(language).message;
   return hideContent !== false
-    ? { title: "Trivo Chat", body: "Новое сообщение" }
+    ? { title: "Trivo Chat", body: fallback }
     : {
       title: visibleText(title, 120, "Trivo Chat"),
-      body: visibleText(body, 500, "Новое сообщение"),
+      body: visibleText(body, 500, fallback),
     };
 }
 

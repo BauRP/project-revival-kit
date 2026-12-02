@@ -90,7 +90,7 @@ describe("workspace-wide local notifications", () => {
     calls.message.mockResolvedValue(once);
     await receive(once);
     expect(calls.notify).toHaveBeenCalledExactlyOnceWith("Test peer",
-      "Одноразовое вложение", expect.any(Object), expect.any(Function));
+      "View-once attachment", expect.any(Object), expect.any(Function));
     stop();
   });
 });

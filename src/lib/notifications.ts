@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
 
 function preference(key: string, fallback: boolean): boolean {
   // The boot guard may replace blocked DOM storage with a fresh in-memory
@@ -70,6 +70,24 @@ export function saveNotificationPreference(
   if (localStorage.getItem(key) !== String(value)) throw new Error("Notification setting was not saved");
 }
 
+/** Withdraw only our submitted alert, not unrelated chat notifications.
+ * Native scheduling can complete after the message was deleted or consumed.
+ * Both pending and delivered stores must be checked: Android may already
+ * have moved the alert from one to the other. */
+async function withdrawNativeNotification(id: number): Promise<void> {
+  // Cancel pending first, then inspect delivered alerts. A concurrent
+  // query could miss an alert moving into the tray during cancellation.
+  let failed = false;
+  try { await LocalNotifications.cancel({ notifications: [{ id }] }); }
+  catch { failed = true; }
+  try {
+    const delivered = await LocalNotifications.getDeliveredNotifications();
+    const own = delivered.notifications.filter(row => row.id === id);
+    if (own.length) await LocalNotifications.removeDeliveredNotifications({ notifications: own });
+  } catch { failed = true; }
+  if (failed) throw new Error("Unable to withdraw stale notification");
+}
+
 /** Respect privacy preferences BEFORE constructing any notification payload. */
 export async function notifyIncomingMessage(
   title: string, body: string, policy: Omit<NotificationPolicyInput, "enabled"> = {},
@@ -94,7 +112,7 @@ export async function notifyIncomingMessage(
           Notification.permission !== "granted") return;
       if (!await allowedNow() || !stillCurrent() || Notification.permission !== "granted") return;
       const { title: safeTitle, body: safeBody } =
-        safeNotificationText(title, body, preference("trivo-hide-content", true));
+        safeNotificationText(title, body, preference("trivo-hide-content", true), currentNotificationLanguage());
       const notification = new Notification(safeTitle, { body: safeBody });
       if (typeof notification.close === "function") {
         browserNotifications.add(notification);
@@ -121,11 +139,12 @@ export async function notifyIncomingMessage(
     // Recheck both preferences immediately before scheduling private content.
     if (!await allowedNow() || !stillCurrent()) return;
     const { title: safeTitle, body: safeBody } =
-      safeNotificationText(title, body, preference("trivo-hide-content", true));
+      safeNotificationText(title, body, preference("trivo-hide-content", true), currentNotificationLanguage());
+    const id = nextLocalNotificationId();
     const pending = LocalNotifications.schedule({
       notifications: [
         {
-          id: nextLocalNotificationId(),
+          id,
           title: safeTitle,
           body: safeBody,
           smallIcon: "ic_launcher_foreground",
@@ -136,6 +155,14 @@ export async function notifyIncomingMessage(
     nativeSchedules.add(pending);
     try { await pending; }
     finally { nativeSchedules.delete(pending); }
+    // A global privacy cleanup already owns its own tray-wide withdrawal.
+    // Otherwise verify the durable state again after native scheduling.
+    // A failed recheck is not permission to keep a private alert visible.
+    if (recheck && stillCurrent()) {
+      let allowed = false;
+      try { allowed = await allowedNow(); } catch { /* fail closed */ }
+      if (!allowed && stillCurrent()) await withdrawNativeNotification(id);
+    }
   } catch (error) {
     console.warn("[notifications] unable to show notification", error);
   }

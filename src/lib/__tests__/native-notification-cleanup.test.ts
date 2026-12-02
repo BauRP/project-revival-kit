@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({
   checkPermissions: vi.fn(), schedule: vi.fn(), getPending: vi.fn(),
   cancel: vi.fn(), removeAllDeliveredNotifications: vi.fn(),
+  getDeliveredNotifications: vi.fn(), removeDeliveredNotifications: vi.fn(),
 }));
 vi.mock("@capacitor/local-notifications", () => ({ LocalNotifications: calls }));
 vi.mock("@capacitor-mlkit/translation", () => ({ Translation: { translate: vi.fn() } }));
@@ -43,5 +44,45 @@ describe("native notification cleanup", () => {
     calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
     await expect(clearPrivateNotifications()).rejects.toThrow("Unable to clear");
     expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("late per-message native notification withdrawal", () => {
+  it("withdraws only the invalidated alert when native scheduling completes", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    calls.checkPermissions.mockResolvedValue({ display: "granted" });
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    calls.schedule.mockImplementation(() => new Promise<void>(resolve => {
+      release = resolve; entered();
+    }));
+    const recheck = vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+    const pending = notifyIncomingMessage("Peer","Secret",{},recheck);
+    await started;
+    const id = calls.schedule.mock.calls[0][0].notifications[0].id;
+    const own = {id,title:"Own"}, other = {id:id === 1 ? 2 : 1,title:"Other"};
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[own,other]});
+    calls.cancel.mockResolvedValue(undefined);
+    calls.removeDeliveredNotifications.mockResolvedValue(undefined);
+    release();
+    await pending;
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
+    expect(calls.removeDeliveredNotifications).toHaveBeenCalledExactlyOnceWith({notifications:[own]});
+    expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
+  });
+  it("leaves an eligible alert alone and fails closed on a rejected final recheck", async () => {
+    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    calls.checkPermissions.mockResolvedValue({display:"granted"});
+    calls.schedule.mockResolvedValue(undefined);
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+    calls.cancel.mockResolvedValue(undefined);
+    await notifyIncomingMessage("Peer","Text",{},async()=>({}));
+    expect(calls.cancel).not.toHaveBeenCalled();
+    const recheck = vi.fn().mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("storage unavailable"));
+    await notifyIncomingMessage("Peer","Text",{},recheck);
+    const id = calls.schedule.mock.calls[1][0].notifications[0].id;
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
   });
 });

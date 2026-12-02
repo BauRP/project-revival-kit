@@ -95,3 +95,15 @@ describe("notification previews fail closed on malformed runtime values", () => 
     });
   });
 });
+
+
+import { notificationLabels } from "../notification-policy";
+it("localizes private previews without including sender or content", () => {
+  for (const [language, body] of [["ru","Новое сообщение"],["kk","Жаңа хабарлама"],
+    ["en","New message"],["invalid","New message"]]) {
+    expect(safeNotificationText("Secret peer","Private text",true,language))
+      .toEqual({title:"Trivo Chat",body});
+    expect(safeNotificationText("","",false,language).body).toBe(body);
+  }
+  expect(notificationLabels("kk").once).toBe("Бір реттік тіркеме");
+});

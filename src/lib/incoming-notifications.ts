@@ -12,7 +12,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage } from "./notifications";
-import { shouldNotifyChat, type NotificationPolicyInput } from "./notification-policy";
+import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
 import { openMessageBody, hasProtectedMessageBody, sameMessageBody } from "./protected-message-body";
 
 type Policy = Omit<NotificationPolicyInput, "enabled">;
@@ -76,9 +76,10 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       const meta = await getChatMeta(message.from);
       if (!active) return;
       // Do not expose the name of a one-time attachment in a system preview.
+      const labels = notificationLabels(currentNotificationLanguage());
       const body = message.oneTimeView === true
-        ? "Одноразовое вложение"
-        : message.text || (message.media ? "Новое вложение" : "Новое сообщение");
+        ? labels.once
+        : message.text || (message.media ? labels.attachment : labels.message);
       // At most one notification attempt per committed message within this
       // bounded workspace session. Native replay and concurrent callbacks
       // must not create multiple alerts for the same message ID.

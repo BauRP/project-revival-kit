@@ -59,7 +59,7 @@ describe("browser notification failures must not break incoming messages", () =>
     vi.stubGlobal("Notification", AllowedNotification);
     vi.stubGlobal("localStorage", { getItem: () => null });
     await notifyIncomingMessage("Hidden peer", "Secret chat text");
-    expect(shown).toEqual([{ title: "Trivo Chat", body: "Новое сообщение" }]);
+    expect(shown).toEqual([{ title: "Trivo Chat", body: "New message" }]);
   });
 });
 
