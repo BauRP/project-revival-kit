@@ -421,3 +421,8 @@ trivo-sync-elite-main/
 ## 75. Локализация уведомлений и отзыв запоздалого системного оповещения (2026-12-02)
 
 - Generic hidden, attachment and view-once notification text follows app-language in RU/KK/EN with English fallback. After native schedule settles, recheck current durable eligibility (deletion, retention, consumption, block, mute, monitor teardown); if false or read fails, cancel pending ID, then inspect delivered alerts and remove only matching ID. Global privacy revision/cleanup still owns tray-wide changes. Native OS might show an alert before withdrawal; no guarantee of retracting already seen content, no closed-WebView receiving or new permission claims. Three new regression cases plus updated language assertions, no dependency/schema/wire changes.
+
+
+## 76. Независимая передача отложенных сообщений и защиты истории (2026-12-02)
+
+- Scheduled send transfers the same immutable message ID to the atomic protected message + sealed Dexie outbox transaction, then releases the scheduler without waiting for remote socket I/O; existing Tor poll performs delivery. Mounted and headless Tor paths use the same mode, ordinary direct send unchanged. A late mounted identity or preferences read rechecks the selected schedule; cross-DB atomic cancellation is not claimed. Clock rollback recovers blocked zero-attempt retries and retains expired state for pending expiry cleanup. History reader shares migration eligibility; protection announcements use queue-only handoff, isolate observers, and skip absent default reconnect record. No schema, wire, dependency or native queue change. Closed-WebView autonomous delivery and full history metadata encryption remain open.

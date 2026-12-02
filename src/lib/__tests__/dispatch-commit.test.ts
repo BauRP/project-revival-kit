@@ -52,3 +52,23 @@ describe("atomic outgoing text handoff", () => {
     expect(()=>planOutgoingTextCommit(msg,expired,queued,false,100)).toThrow();
   });
 });
+
+import { finishCommittedTextDispatch } from "../dispatch-commit";
+describe("scheduled durable handoff", () => {
+  it("returns after commit without waiting for an unavailable peer", async () => {
+    let calls = 0;
+    const attempt = async () => { calls++; return true; };
+    expect(await finishCommittedTextDispatch(false, true, attempt, () => {})).toBe(false);
+    expect(calls).toBe(0);
+    expect(await finishCommittedTextDispatch(true, true, attempt, () => {})).toBe(true);
+    expect(calls).toBe(0);
+    expect(await finishCommittedTextDispatch(false, false, attempt, () => {})).toBe(true);
+    expect(calls).toBe(1);
+  });
+  it("retains the durable owner when an immediate socket attempt fails", async () => {
+    let failures = 0;
+    expect(await finishCommittedTextDispatch(false, false, async () => { throw new Error("offline"); },
+      () => { failures++; })).toBe(false);
+    expect(failures).toBe(1);
+  });
+});

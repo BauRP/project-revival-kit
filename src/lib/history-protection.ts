@@ -133,7 +133,7 @@ async function publishHistoryProtection(peer: string, state: HistoryProtectionSt
       id: crypto.randomUUID(),
       enabled: state.enabled,
       updatedAt: state.updatedAt,
-    });
+    }, true);
   });
 }
 
@@ -142,7 +142,7 @@ onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
   void (async () => {
     const state = await getLocalHistoryProtection(peer);
-    if (!reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
+    if (state.updatedAt === 0 || !reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
     try { await publishHistoryProtection(peer, state); }
     catch (error) {
       reconnectGate.failed(peer, state.updatedAt);
@@ -154,7 +154,9 @@ onionOnConnectionChange((peer, connected) => {
 const localListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
 const remoteListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
 function emitLocal(peer: string, state: HistoryProtectionState): void {
-  localListeners.forEach((cb) => cb(peer, state));
+  for (const cb of [...localListeners]) {
+    try { cb(peer, state); } catch { console.warn("[history-protection] local observer failed"); }
+  }
 }
 export function onLocalHistoryProtection(
   peer: string, callback: (state: HistoryProtectionState) => void,
@@ -187,7 +189,9 @@ onionRegisterIncomingListener((payload) => {
   void getRemoteHistoryProtection(peer).then((state) => {
     if (remoteProtectionReads.get(peer) !== revision) return;
     remoteProtectionReads.delete(peer);
-    remoteListeners.forEach((cb) => cb(peer, state));
+    for (const cb of [...remoteListeners]) {
+      try { cb(peer, state); } catch { console.warn("[history-protection] remote observer failed"); }
+    }
   }).catch((error) => {
     if (remoteProtectionReads.get(peer) === revision)
       remoteProtectionReads.delete(peer);

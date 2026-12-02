@@ -8,7 +8,7 @@ import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./st
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
-import { migratedMessageBody } from "./history-body-migration-policy";
+import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
@@ -110,7 +110,7 @@ onionRegisterIncomingListener((payload) => {
  * Returns true when the peer's hidden service accepted the bytes ('sent');
  * 'delivered' arrives later via onDeliveryUpdate.
  */
-export async function sendP2PMessage(toOnion: string, message: P2PMessage): Promise<boolean> {
+export async function sendP2PMessage(toOnion: string, message: P2PMessage, queueOnly = false): Promise<boolean> {
   const stored: P2PMessage = { ...message, to: toOnion, status: "pending" };
   if (!isMessageWithinRetention(stored)) throw new Error("Message retention deadline passed");
   // Local-only chats (built-in support bot) never touch the network.
@@ -123,7 +123,7 @@ export async function sendP2PMessage(toOnion: string, message: P2PMessage): Prom
   const { url: _u, ...mediaNoUrl } = stored.media || ({} as NonNullable<P2PMessage["media"]>);
   void _u;
   const wire = { ...stored, media: stored.media ? { ...mediaNoUrl, url: "" } : undefined };
-  return onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire });
+  return onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire }, queueOnly);
 }
 
 export function connectToPeer(onion: string): void {
@@ -317,8 +317,7 @@ export async function getMessagesForChat(peer: string): Promise<P2PMessage[]> {
     let current = await readLive(row.id);
     if (!current || !isMessageWithinRetention(current) ||
         current.from !== row.from || current.to !== row.to || current.timestamp !== row.timestamp) continue;
-    if (!hasProtectedMessageBody(current) && migrated < 16 &&
-        (current.text || typeof current.caption === "string")) {
+    if (migrated < 16 && needsMessageBodyMigration(current)) {
       const snapshot = current;
       const prepared = await prepareMessageBody(snapshot);
       if (hasProtectedMessageBody(prepared)) {

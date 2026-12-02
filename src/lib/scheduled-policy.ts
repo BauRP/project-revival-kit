@@ -20,8 +20,9 @@ export function scheduledWakeAt(
   // If Android's clock was corrected backwards after a previous Tor retry,
   // an obsolete future retry timestamp must not stall a due message for
   // days. The actual requested scheduledAt is NEVER moved earlier.
-  const maxRetryDelay = 61 * 60_000;
-  if ((item.attempts ?? 0) > 0 && retry > now + maxRetryDelay)
+  // A blocked schedule also has nextAttemptAt, but no network attempts.
+  const maxRetryDelay = (item.attempts ?? 0) > 0 ? 61 * 60_000 : 60_000;
+  if (item.nextAttemptAt !== undefined && retry > now + maxRetryDelay)
     return Math.max(item.scheduledAt, now);
   return Math.max(item.scheduledAt, retry);
 }
@@ -268,7 +269,8 @@ export function describeScheduledEntry(value: unknown, chatId: string, native: b
   if (classifyScheduledRow(row, native) !== "ready" ||
       !Number.isSafeInteger(now) || now < 0)
     return { ...entry, state: "repair" };
-  if (scheduledRetentionExpired(row, now)) return { ...entry, state: "expired" };
+  if (row.expiryRetryAt !== undefined || scheduledRetentionExpired(row, now))
+    return { ...entry, state: "expired" };
   if (row.scheduledAt > now) return { ...entry, state: "scheduled" };
   const wake = scheduledWakeAt(row, now);
   if (wake > now) return { ...entry, state: (row.attempts ?? 0) > 0 ? "retry" : "waiting", retryAt: wake };

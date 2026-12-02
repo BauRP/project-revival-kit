@@ -80,7 +80,7 @@ import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KE
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
-import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, type DispatchCommitResult } from "./dispatch-commit";
+import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
 
@@ -469,6 +469,7 @@ const textCommitQueue = new KeyedSerialQueue();
 export async function onionSendTextMessage(
   message: StoredMessage,
   wire: Record<string, unknown>,
+  queueOnly = false,
 ): Promise<boolean> {
   if (accountDeletionPending) throw new Error("Account deletion in progress");
   if (!isValidDispatchId(message.id) || !isValidOnion(message.to) ||
@@ -501,21 +502,18 @@ export async function onionSendTextMessage(
       return false;
     });
   });
-  if (alreadyDelivered) return true;
-  // A failure after the atomic commit must not tell the composer to resend
-  // using a fresh ID. The durable outbox still owns delivery.
-  try { return await attemptOutbox(id); }
-  catch {
-    console.warn("[onion] committed dispatch retry deferred");
-    return false;
-  }
+  // The durable outbox owns the message after commit. Scheduled sends
+  // release their scheduler immediately; the tracked Tor poll ships them.
+  return finishCommittedTextDispatch(alreadyDelivered, queueOnly, () => attemptOutbox(id),
+    () => console.warn("[onion] committed dispatch retry deferred"));
 }
 
 export async function onionSendDispatch(
   peer: string,
   payload: Record<string, unknown>,
+  queueOnly = false,
 ): Promise<boolean> {
-  return queueDispatch(peer, payload, false);
+  return queueDispatch(peer, payload, queueOnly);
 }
 
 /** Restore an already committed reaction into the existing sealed Dexie

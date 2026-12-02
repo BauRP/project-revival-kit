@@ -336,3 +336,15 @@ describe("scheduled expiry maintenance independent of delivery retries", () => {
     expect(scheduledMaintenanceWakeAt({...row,deleteAt:undefined},199)).toBe(scheduledWakeAt(row,199));
   });
 });
+
+ it("recovers a blocked zero-attempt schedule after a backwards clock correction", () => {
+  const now = 1_800_000_000_000;
+  expect(scheduledWakeAt({scheduledAt:now-1000,attempts:0,nextAttemptAt:now+86_400_000},now)).toBe(now);
+  expect(scheduledWakeAt({scheduledAt:now+120_000,attempts:0,nextAttemptAt:now+86_400_000},now)).toBe(now+120_000);
+});
+it("does not display a schedule with an expiry-cleanup retry as sendable after clock correction", () => {
+  const peer=onionFromPublicKey(new Uint8Array(32));
+  const row={id:"expiry-retry",chatId:peer,text:"private",createdAt:50,scheduledAt:100,
+    deleteAt:200,expiryRetryAt:60200,silent:false};
+  expect(describeScheduledEntry(row,peer,false,150)?.state).toBe("expired");
+});

@@ -50,3 +50,15 @@ export function planOutgoingTextCommit(
   if (existing.status === "delivered" || existing.status === "read") return "delivered";
   return queued ? "retry" : "insert-frame";
 }
+
+/** A durable handoff must not hold its caller's queue on remote socket I/O.
+ * Only a prior authenticated delivery or a real socket result can return true. */
+export async function finishCommittedTextDispatch(
+  alreadyDelivered: boolean, queueOnly: boolean,
+  attempt: () => Promise<boolean>, onError: () => void,
+): Promise<boolean> {
+  if (alreadyDelivered) return true;
+  if (queueOnly) return false;
+  try { return await attempt(); }
+  catch { onError(); return false; }
+}

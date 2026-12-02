@@ -30,7 +30,8 @@ export interface ScheduledItem {
   expiryRetryAt?: number; // maintenance retry only; not authenticated delivery metadata
 }
 
-type Sender = (item: ScheduledItem) => Promise<void> | void;
+// false means admission changed before durable handoff; retain the schedule.
+type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>) => Promise<void | boolean> | void | boolean;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
@@ -449,12 +450,19 @@ async function fireDue() {
             });
             return false;
           }
-          return !await retireExpired();
+          if (await retireExpired()) return false;
+          // Preferences were asynchronous; a different WebView may have
+          // cancelled or replaced the schedule while they were being read.
+          const finalRow = await tx<ScheduledItem | undefined>(
+            "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
+          );
+          return !closed && !!finalRow && sameScheduledState(current, finalRow) &&
+            scheduledWakeAt(finalRow) <= Date.now() && !await retireExpired();
         };
         if (!await stillAllowed()) return;
         const sender = senders.get(current.chatId);
         if (sender) {
-          await sender(dispatch);
+          if (await sender(dispatch, stillAllowed) === false) return;
         } else {
           // The scheduled message must not depend on the chat screen being open.
           // The onion outbox becomes the durable owner after sendP2PMessage.
@@ -475,7 +483,7 @@ async function fireDue() {
             status: "pending",
             silent: dispatch.silent,
             deleteAt: dispatch.deleteAt,
-          });
+          }, true);
         }
         await updateScheduledIfCurrent(current, (store) => {
           store.delete(current.id);
