@@ -71,15 +71,16 @@
 
 **Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 83,3% · **Предварительная готовность:** 84,2% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
 
-## 2026-12-02 — локализация и отзыв запоздалых уведомлений
 ## 2026-12-02 — независимая передача отложенных сообщений и защиты истории
 
+- Build-499 (https://github.com/BauRP/project-revival-kit/actions/runs/46904737811), code SHA 19e089132c62f969e67edc906b4236cbec8299c2: pending/pending.
 - Build-498 (https://github.com/BauRP/project-revival-kit/actions/runs/46902774501), SHA 2d9604e7a040825e6dd600233ea93c5d4238ce6c: in_progress/pending. Build-497 cancelled, build-496 docs-only success. Предыдущие +0,6 п.п. остаются предварительными.
 - #4/#5/#6/#20: Tor scheduled sends (open chat and headless) transfer ownership atomically to the existing sealed Dexie outbox without waiting for socket I/O; tracked poll delivers. Normal direct sends retain immediate attempt. Recheck selected durable schedule after asynchronous preferences and again after mounted identity acquisition; denied mounted handoff retains the schedule. No cross-database atomic cancellation or closed-WebView delivery guarantee. Blocked zero-attempt retry recovers from clock rollback; pending expiry cleanup remains expired in metadata UI.
 - #20/#2: opening history uses shared migration eligibility instead of attempting malformed or oversized legacy rows. History protection toggles use queue-only durable handoff, isolate UI observers and skip absent default reconnect state. Existing encryption formats, deletion authority, wire and schema unchanged.
 - Two dispatch completion and two scheduled clock/status regression cases. No local full build: container cannot reach GitHub or install dependencies. Existing Actions on push is the single package CI. #18 99,7: full bridge boundary remains open. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged. User device checks excluded.
 - Предварительная оценка текущего пакета: #4 +1,0, #5 +0,3, #6 +0,2, #20 +0,5, #2 +0,1; общий +0,3 до 84,2%. Остальные 0. Подтверждать только после успешного CI соответствующего кода, не начислять повторно. Next: native bridge boundary, remaining encrypted history metadata, autonomous delivery within Dexie ownership, RU/KK STT accuracy.
 
+## 2026-12-02 — локализация и отзыв запоздалых уведомлений
 
 - Build-497 (https://github.com/BauRP/project-revival-kit/actions/runs/46901493900), SHA 7aaeb668e8159bd2f32285daf76fd7059d5d2cd6: pending/pending. Предыдущий прирост +0,3 п.п. сохраняется как предварительный.
 - #8/#6/#20/#14/#19: generic system alerts localized RU/KK/EN; final recheck after native schedule, targeted pending cancellation then delivered removal on denial or failure, without clearing unrelated alerts. Existing native schedule and global cleanup remain. Three new regressions, updated existing localization assertions. No new permissions/dependencies/schema/wire. OS may briefly display alert before withdrawal; does not guarantee revocation after this final check or native delivery with WebView destroyed.
