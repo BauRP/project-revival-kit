@@ -51,3 +51,52 @@ describe("current durable profile retry", () => {
     expect(profileRetryDecision(NaN,12)).toBe("hold");
   });
 });
+
+
+import { ProfileBroadcastQueue } from "../profile-sync-policy";
+describe("coalesced profile publication", () => {
+  const profile = (updatedAt: number, userId = "owner") => ({ userId, updatedAt });
+  it("runs one pass and retains only the newest pending revision", async () => {
+    const seen: number[] = [];
+    let finish!: () => void;
+    const first = new Promise<void>(resolve => { finish = resolve; });
+    const queue = new ProfileBroadcastQueue(async (value: ReturnType<typeof profile>) => {
+      seen.push(value.updatedAt);
+      if (value.updatedAt === 1) await first;
+    });
+    const a = queue.run(profile(1));
+    const b = queue.run(profile(2));
+    const c = queue.run(profile(4));
+    expect(queue.run(profile(3))).toBe(b);
+    expect(c).toBe(b);
+    expect(seen).toEqual([1]);
+    finish();
+    await Promise.all([a,b,c]);
+    expect(seen).toEqual([1,4]);
+  });
+  it("continues with the latest revision after a failed pass and rejects another owner", async () => {
+    let fail!: (reason: Error) => void;
+    const first = new Promise<void>((_,reject) => { fail = reject; });
+    const seen: number[] = [];
+    const queue = new ProfileBroadcastQueue(async (value: ReturnType<typeof profile>) => {
+      seen.push(value.updatedAt);
+      if (value.updatedAt === 1) await first;
+    });
+    const rejected = expect(queue.run(profile(1))).rejects.toThrow("offline");
+    const latest = queue.run(profile(2));
+    await expect(queue.run(profile(3,"other"))).rejects.toThrow("owner changed");
+    fail(new Error("offline"));
+    await Promise.all([rejected,latest]);
+    expect(seen).toEqual([1,2]);
+    await queue.run(profile(3));
+    expect(seen).toEqual([1,2,3]);
+  });
+  it("compacts duplicate and older frames only when the current revision is ready", () => {
+    const pending = [{id:"legacy"},{id:"old",profileRevision:10},
+      {id:"current",profileRevision:11},{id:"duplicate",profileRevision:11}];
+    expect(chooseProfileQueueAction(pending,11))
+      .toEqual({reuseId:"current",retireIds:["legacy","old","duplicate"]});
+    expect(chooseProfileQueueAction(pending,10))
+      .toEqual({reuseId:"current",retireIds:[]});
+  });
+});

@@ -11,7 +11,17 @@ export function chooseProfileQueueAction(
     if (typeof value === "number" && Number.isSafeInteger(value) && value >= revision &&
         (!newest || value > newest.profileRevision!)) newest = row;
   }
-  if (newest) return { reuseId: newest.id, retireIds: [] };
+  if (newest) {
+    // Only an exact current revision authorizes compaction. An older
+    // callback must not mutate a queue already owned by a newer revision.
+    const retireIds = newest.profileRevision === revision
+      ? pending.filter(row => row.id !== newest!.id &&
+          (row.profileRevision === undefined ||
+            (Number.isSafeInteger(row.profileRevision) && row.profileRevision! > 0 &&
+             row.profileRevision! <= revision))).map(row => row.id)
+      : [];
+    return { reuseId: newest.id, retireIds };
+  }
   return { retireIds: pending.map(row => row.id) };
 }
 
@@ -48,4 +58,58 @@ export function profileRetryDecision(queuedRevision: unknown, currentRevision: u
   if (typeof queuedRevision !== "number" || !Number.isSafeInteger(queuedRevision) || queuedRevision <= 0 ||
       queuedRevision > currentRevision) return "hold";
   return queuedRevision === currentRevision ? "send" : "replace";
+}
+
+
+type ProfileRevision = { userId: string; updatedAt: number };
+type PendingBroadcast<T> = {
+  value: T;
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+
+/** At most one full contact-list pass plus one coalesced pending revision.
+ * Callers awaiting the pending pass share its result. Existing peer-specific
+ * authorization and durable dispatch remain the responsibility of publish. */
+export class ProfileBroadcastQueue<T extends ProfileRevision> {
+  private pending: PendingBroadcast<T> | undefined;
+  private running = false;
+  private owner: string | undefined;
+  constructor(private readonly publish: (value: T) => Promise<void>) {}
+  run(value: T): Promise<void> {
+    if (!value.userId || !Number.isSafeInteger(value.updatedAt) || value.updatedAt <= 0)
+      return Promise.reject(new Error("Invalid profile broadcast revision"));
+    if (this.running && this.owner !== value.userId)
+      return Promise.reject(new Error("Profile broadcast owner changed"));
+    if (this.pending) {
+      if (value.updatedAt >= this.pending.value.updatedAt) this.pending.value = value;
+      return this.pending.promise;
+    }
+    let resolve!: () => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+    this.pending = { value, promise, resolve, reject };
+    if (!this.running) {
+      this.running = true;
+      this.owner = value.userId;
+      void this.drain();
+    }
+    return promise;
+  }
+  private async drain(): Promise<void> {
+    try {
+      while (this.pending) {
+        const batch = this.pending;
+        this.pending = undefined;
+        try {
+          await this.publish(batch.value);
+          batch.resolve();
+        } catch (error) { batch.reject(error); }
+      }
+    } finally {
+      this.running = false;
+      this.owner = undefined;
+    }
+  }
 }

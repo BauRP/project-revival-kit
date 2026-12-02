@@ -18,7 +18,7 @@ import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue } from "./profile-sync-policy";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -219,23 +219,33 @@ export async function hydrateRemoteProfile(userId: string): Promise<void> {
       throw new Error("Remote profile identity mismatch");
     const key = await remoteProfileDataKey();
     const decoded = await openRemoteProfile(key, userId, row.data);
+    if (decoded.updatedAt !== row.updatedAt)
+      throw new Error("Remote profile revision does not match authenticated content");
+    let expected = row;
     if (key && !looksLikeSealedRemoteProfile(row.data)) {
       // Commit authenticated ciphertext only if another writer did not win.
       const next = await sealRemoteProfile(key, decoded);
       await openRemoteProfile(key, userId, next);
+      const protectedRow = { ...row, data: { ...next } };
       const committed = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.contacts], async () => {
         if (!await hasActiveProfileContact(userId)) return false;
         const latest = await dxdb.lifecycle.get(id);
         if (!sameRemoteProfileRow(latest, row)) return false;
-        await dxdb.lifecycle.put({ ...row, data: { ...next } });
+        await dxdb.lifecycle.put(protectedRow);
         return true;
       });
       if (!committed) continue;
+      expected = protectedRow;
     }
-    if (!await hasActiveProfileContact(userId)) {
+    const state = await dxdb.transaction("r", [dxdb.lifecycle, dxdb.contacts], async () => {
+      if (!await hasActiveProfileContact(userId)) return "revoked";
+      return sameRemoteProfileRow(await dxdb.lifecycle.get(id), expected) ? "current" : "changed";
+    });
+    if (state === "revoked") {
       remoteCache.delete(userId);
       return;
     }
+    if (state === "changed") continue;
     await handleIncoming(userId, decoded);
     return;
   }
@@ -370,7 +380,11 @@ onionOnConnectionChange((peer, connected) => {
 });
 
 /** Send only to explicitly added contacts; delivery uses the existing sealed outbox. */
-async function publishProfileToContacts(profile: UserProfile): Promise<void> {
+const profileBroadcastQueue = new ProfileBroadcastQueue<UserProfile>(publishProfilePass);
+function publishProfileToContacts(profile: UserProfile): Promise<void> {
+  return profileBroadcastQueue.run(profile);
+}
+async function publishProfilePass(profile: UserProfile): Promise<void> {
   if (!isValidOnion(profile.userId)) return;
   const peers = (await getProfileSharingPeers()).filter((peer) => peer !== profile.userId);
   const errors: unknown[] = [];

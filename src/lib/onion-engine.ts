@@ -629,8 +629,8 @@ async function queueDispatch(
         const action = chooseProfileQueueAction(pending, profileRevision);
         // Reuse the exact sealed frame and immutable event ID while pending.
         // Never replace a newer committed snapshot with an older callback.
-        if (action.reuseId !== undefined) return action.reuseId;
         await dxdb.outbox.bulkDelete(action.retireIds);
+        if (action.reuseId !== undefined) return action.reuseId;
       }
       if (kind === "history_protection") {
         // The current choice was verified above in this same transaction.

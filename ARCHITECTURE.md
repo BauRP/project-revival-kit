@@ -400,3 +400,7 @@ trivo-sync-elite-main/
 ## 70. Отменяемая подготовка вложений и локализованная проверка файлов (2026-12-02)
 
 - UploadHandle abort now propagates through header inspection, image decoding and metadata-stripping canvas encoding via AbortSignal. Header reads discard and overwrite late owned bytes; timers/listeners released; no progress or new storage commit after preparation cancellation. Existing cleanup of unreferenced blob after an in-flight disk commit remains. Browser-managed work may finish later, but results are ignored. RU/KK/EN warnings accurately explain bounded file-type checks without antivirus claims. Four focused regression tests, no dependency/schema/wire changes. Not full content malware scanning or guaranteed erasure of platform-managed buffers.
+
+## 71. Объединение обновлений профиля и согласование очереди (2026-12-02)
+
+- ProfileBroadcastQueue serializes full contact-list passes, coalescing rapid changes into one latest pending revision; retains existing four-peer batches, individual authorization and encrypted outbox. A failed pass does not poison the next. Exact current queued revision permits atomic duplicate/older-frame compaction; a superseded callback cannot alter a newer queue. Remote hydration rejects mismatched authenticated/indexed revision and retries changed rows after decryption/migration. Three regression cases for coalescing, failure recovery and compaction. No schema/wire/dependency changes; native autonomous dispatch and complete metadata encryption remain open.
