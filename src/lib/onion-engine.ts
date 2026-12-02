@@ -518,11 +518,23 @@ export async function onionSendDispatch(
   return queueDispatch(peer, payload, false);
 }
 
-/** Queue-only is used internally to replace obsolete history toggles without
- * recursively starting another socket attempt inside the retry worker. */
+/** Restore an already committed reaction into the existing sealed Dexie
+ * outbox, without making restart recovery wait for a remote socket. */
+export async function onionRecoverReactionDispatch(
+  peer: string, payload: Record<string, unknown>, active: () => boolean,
+): Promise<void> {
+  if (payload.type !== "message_reaction" || !active())
+    throw new Error("Reaction recovery cancelled or invalid");
+  await queueDispatch(peer, payload, true, active);
+}
+
+/** Queue-only is used internally to replace obsolete history toggles and
+ * recover reactions without recursively starting a socket attempt. */
 async function queueDispatch(
   peer: string, payload: Record<string, unknown>, queueOnly: boolean,
+  active: () => boolean = () => true,
 ): Promise<boolean> {
+  if (!active()) throw new Error("Dispatch cancelled");
   if (accountDeletionPending) throw new Error("Account deletion in progress");
   const to = normalizeOnion(peer);
   if (!isValidOnion(to)) throw new Error(`Not a valid .onion address: ${peer}`);
@@ -558,6 +570,7 @@ async function queueDispatch(
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
     const queuedId = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts, dxdb.messages], async () => {
+      if (!active()) throw new Error("Dispatch cancelled");
       if (accountDeletionPending) throw new Error("Account deletion in progress");
       if (kind === "text_message") {
         const original = await dxdb.messages.get(id);
@@ -593,6 +606,7 @@ async function queueDispatch(
         if (!sameReactionSnapshot(intent,reactionSnapshot)) throw new Error("Reaction intent changed during authentication");
         const action = planReactionHandoff(openedReaction, to, selfOnion, mid, id,
           payload.emoji, payload.updatedAt, queued);
+        if (!active()) throw new Error("Reaction recovery cancelled");
         if (action === "complete") return null;
         if (action === "insert") {
           await dxdb.outbox.add({

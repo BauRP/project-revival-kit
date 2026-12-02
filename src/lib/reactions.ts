@@ -1,11 +1,11 @@
 import { readLegacyReactions } from "./legacy-reaction-migration";
 import { dxdb, type LifecycleRecord } from "./dexie-db";
-import { onionRegisterIncomingListener, onionSendDispatch, ensureLocalIdentity } from "./onion-engine";
+import { onionRegisterIncomingListener, onionSendDispatch, onionRecoverReactionDispatch, ensureLocalIdentity } from "./onion-engine";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
@@ -126,7 +126,12 @@ export async function toggleReaction(
   // Previously only signed incoming reactions triggered subscriptions.
   const revision = Symbol("local-reaction-update");
   reactionReadVersions.set(chatId, revision);
-  const map = await getReactions(chatId);
+  let map: ReactionMap;
+  try { map = await getReactions(chatId); }
+  catch (error) {
+    if (reactionReadVersions.get(chatId) === revision) reactionReadVersions.delete(chatId);
+    throw error;
+  }
   if (reactionReadVersions.get(chatId) === revision) {
     reactionReadVersions.delete(chatId);
     listeners.forEach((listener) => {
@@ -156,7 +161,10 @@ onionRegisterIncomingListener((payload) => {
   void getReactions(peer).then((map) => {
     if (reactionReadVersions.get(peer) !== revision) return;
     reactionReadVersions.delete(peer);
-    listeners.forEach((cb) => cb(peer, map));
+    listeners.forEach((cb) => {
+      try { cb(peer, map); }
+      catch (error) { console.warn("[reactions] listener failed", error); }
+    });
   }).catch((error) => {
     if (reactionReadVersions.get(peer) === revision) reactionReadVersions.delete(peer);
     console.warn("[reactions] unable to update UI", error);
@@ -173,7 +181,7 @@ export function isSameReactionDispatch(
 }
 
 async function persistReactionToOutbox(peer: string, messageId: string, self: string,
-  active: () => boolean = () => true): Promise<boolean> {
+  active: () => boolean = () => true, recoveryOnly = false): Promise<boolean> {
   if (!active() || !isValidOnion(peer)) return false;
   // Do not revive an old queued reaction on reconnect after the user blocked
   // this contact. Keep the pending marker so a later unblock can retry.
@@ -213,10 +221,17 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   if (!isValidDispatchId(eventId) || !active()) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
-  await onionSendDispatch(peer, {
+  const payload = {
     type: "message_reaction", id: eventId,
     messageId, emoji, updatedAt: stored.updatedAt,
-  });
+  };
+  if (recoveryOnly) {
+    // Recovery restores durable ownership, not the socket delivery itself.
+    // The existing bounded Tor poller sends the sealed frames independently.
+    await onionRecoverReactionDispatch(peer, payload, active);
+  } else {
+    await onionSendDispatch(peer, payload);
+  }
   // queueDispatch commits the ownership marker together with the frame.
   // No second transaction after a potentially slow socket/ACK is needed.
   return true;
@@ -241,21 +256,15 @@ export async function recoverPendingReactionSync(
   const keys = await dxdb.lifecycle.where("chatKey").startsWith("reaction::")
     .filter((row) => row.data?.reactorId === self && row.data?.outboundPending === true)
     .primaryKeys();
-  let recovered = 0;
-  for (const key of keys) {
-    if (!active()) break;
-    if (typeof key !== "string") continue;
+  return recoverReactionBatches(keys, active, async key => {
+    if (!active() || typeof key !== "string") return false;
     const row = await dxdb.lifecycle.get(key);
-    if (!isRecoverableReactionRow(row, self)) continue;
-    const peer = row!.chatKey.slice("reaction::".length);
-    if (!isValidOnion(peer)) continue;
-    try {
-      if (await persistReactionToOutbox(peer, row!.messageId, self, active)) recovered++;
-    } catch (error) {
-      console.warn("[reactions] pending reaction retained for later recovery", error);
-    }
-  }
-  return recovered;
+    if (!active() || !row || !isRecoverableReactionRow(row, self)) return false;
+    const peer = row.chatKey.slice("reaction::".length);
+    if (!isValidOnion(peer) || key !== reactionRecordKey(peer, row.messageId, self))
+      return false;
+    return persistReactionToOutbox(peer, row.messageId, self, active, true);
+  }, () => console.warn("[reactions] pending reaction retained for later recovery"));
 }
 
 export function aggregate(

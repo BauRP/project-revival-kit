@@ -404,3 +404,7 @@ trivo-sync-elite-main/
 ## 71. Объединение обновлений профиля и согласование очереди (2026-12-02)
 
 - ProfileBroadcastQueue serializes full contact-list passes, coalescing rapid changes into one latest pending revision; retains existing four-peer batches, individual authorization and encrypted outbox. A failed pass does not poison the next. Exact current queued revision permits atomic duplicate/older-frame compaction; a superseded callback cannot alter a newer queue. Remote hydration rejects mismatched authenticated/indexed revision and retries changed rows after decryption/migration. Three regression cases for coalescing, failure recovery and compaction. No schema/wire/dependency changes; native autonomous dispatch and complete metadata encryption remain open.
+
+## 72. Восстановление реакций без ожидания сетевой доставки (2026-12-02)
+
+- Recovery of durable reaction intents runs through four bounded workers, rechecks canonical row identity and cancellation, and uses queue-only encrypted handoff in the existing Dexie transaction. Regular Tor poll performs network delivery; no native queue or extra protocol. Normal user actions still attempt immediate delivery. Failed individual records remain for retry, unrelated intents proceed. UI listeners are isolated and failed local hydration clears its generation marker. Two focused regression cases for parallelism and cancellation. Closed-app autonomous dispatch and full metadata encryption remain unfinished.

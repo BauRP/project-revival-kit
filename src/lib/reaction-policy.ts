@@ -110,3 +110,22 @@ export function planReactionHandoff(
   if (queued) return "reuse";
   return row.data.outboundPending ? "insert" : "complete";
 }
+
+
+/** Recover durable intents with bounded parallelism, without allowing one
+ * failed record to prevent independent messages from reaching the outbox. */
+export async function recoverReactionBatches<T>(
+  keys: readonly T[], active: () => boolean,
+  recover: (key: T) => Promise<boolean>, onError: () => void,
+): Promise<number> {
+  let next = 0, recovered = 0;
+  const worker = async () => {
+    while (active() && next < keys.length) {
+      const key = keys[next++];
+      try { if (await recover(key)) recovered++; }
+      catch { onError(); }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, keys.length) }, worker));
+  return recovered;
+}

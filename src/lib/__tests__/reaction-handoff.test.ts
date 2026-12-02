@@ -24,3 +24,41 @@ describe("atomic reaction handoff decisions", () => {
     expect(()=>plan(row,{...frame,kind:"profile_update"})).toThrow();
   });
 });
+
+
+import { recoverReactionBatches } from "../reaction-policy";
+describe("bounded restart reaction recovery", () => {
+  it("uses four lanes and continues past a failed intent", async () => {
+    let running = 0, peak = 0, errors = 0;
+    const seen: number[] = [];
+    const count = await recoverReactionBatches([1,2,3,4,5,6,7,8], () => true, async key => {
+      running++;
+      peak = Math.max(peak,running);
+      seen.push(key);
+      await Promise.resolve();
+      running--;
+      if (key === 3) throw Error("bad row");
+      return key !== 5;
+    }, () => { errors++; });
+    expect(peak).toBe(4);
+    expect(seen).toEqual([1,2,3,4,5,6,7,8]);
+    expect(count).toBe(6);
+    expect(errors).toBe(1);
+  });
+  it("does not start more intents after recovery admission is revoked", async () => {
+    let active = true;
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    const seen: number[] = [];
+    const pending = recoverReactionBatches([1,2,3,4,5,6], () => active, async key => {
+      seen.push(key);
+      await wait;
+      return false;
+    }, () => {});
+    expect(seen).toEqual([1,2,3,4]);
+    active = false;
+    release();
+    expect(await pending).toBe(0);
+    expect(seen).toEqual([1,2,3,4]);
+  });
+});
