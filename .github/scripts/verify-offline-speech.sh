@@ -8,3 +8,8 @@ trap 'rm -f "$REPORT"' EXIT
 adb shell am instrument -w -r -e class com.baurp.trivochat.OfflineSpeechIntegrationTest com.baurp.trivochat.test/androidx.test.runner.AndroidJUnitRunner | tee "$REPORT"
 grep -F 'OK (1 test)' "$REPORT"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$REPORT"; then exit 1; fi
+
+# Reuse the same installed instrumentation APK and Android 15 instance.
+adb shell am instrument -w -r -e class com.baurp.trivochat.SecureVaultIntegrationTest com.baurp.trivochat.test/androidx.test.runner.AndroidJUnitRunner | tee "$REPORT"
+grep -F 'OK (1 test)' "$REPORT"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$REPORT"; then exit 1; fi

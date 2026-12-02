@@ -51,6 +51,11 @@ public class SecureVaultPlugin extends Plugin {
         if (existing != null) return existing;
         if (ALIAS.equals(alias) && VaultBackupFiles.hasReadableBackup(backupFile().getBaseFile()))
             throw new IllegalStateException("Existing identity recovery key is missing");
+        return generateKeystoreKey(alias);
+    }
+
+    // Shared by production setup and disposable-alias Android integration tests.
+    static SecretKey generateKeystoreKey(String alias) throws Exception {
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
         generator.init(new KeyGenParameterSpec.Builder(
                 alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
@@ -72,7 +77,7 @@ public class SecureVaultPlugin extends Plugin {
         return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
     }
 
-    private static SecretKey requireExistingKey(String alias) throws Exception {
+    static SecretKey requireExistingKey(String alias) throws Exception {
         SecretKey existing = existingKeystoreKey(alias);
         if (existing == null) throw new IllegalStateException("Existing vault key is missing");
         return existing;
@@ -226,13 +231,16 @@ public class SecureVaultPlugin extends Plugin {
             if (raw == null || raw.length() != 44)
                 throw new IllegalArgumentException("Invalid local data key");
             byte[] decoded = Base64.decode(raw, Base64.NO_WRAP);
-            if (decoded.length != 32 ||
-                    !Base64.encodeToString(decoded, Base64.NO_WRAP).equals(raw))
-                throw new IllegalArgumentException("Invalid local data key");
-            JSObject result = new JSObject();
-            result.put("sealed", seal(raw, 128, keystoreKey(DATA_WRAP_ALIAS)));
-            Arrays.fill(decoded, (byte) 0);
-            call.resolve(result);
+            try {
+                if (decoded.length != 32 ||
+                        !Base64.encodeToString(decoded, Base64.NO_WRAP).equals(raw))
+                    throw new IllegalArgumentException("Invalid local data key");
+                JSObject result = new JSObject();
+                result.put("sealed", seal(raw, 128, keystoreKey(DATA_WRAP_ALIAS)));
+                call.resolve(result);
+            } finally {
+                Arrays.fill(decoded, (byte) 0);
+            }
         } catch (Exception error) {
             call.reject("Cannot wrap local encryption key", error.getMessage(), error);
         }
@@ -251,13 +259,16 @@ public class SecureVaultPlugin extends Plugin {
             String raw = open(call.getString("sealed"), 128,
                     ((KeyStore.SecretKeyEntry) entry).getSecretKey());
             byte[] decoded = Base64.decode(raw, Base64.NO_WRAP);
-            if (decoded.length != 32 ||
-                    !Base64.encodeToString(decoded, Base64.NO_WRAP).equals(raw))
-                throw new IllegalStateException("Corrupted local data key");
-            JSObject result = new JSObject();
-            result.put("keyBase64", raw);
-            Arrays.fill(decoded, (byte) 0);
-            call.resolve(result);
+            try {
+                if (decoded.length != 32 ||
+                        !Base64.encodeToString(decoded, Base64.NO_WRAP).equals(raw))
+                    throw new IllegalStateException("Corrupted local data key");
+                JSObject result = new JSObject();
+                result.put("keyBase64", raw);
+                call.resolve(result);
+            } finally {
+                Arrays.fill(decoded, (byte) 0);
+            }
         } catch (Exception error) {
             call.reject("Cannot unlock local encryption key", error.getMessage(), error);
         }
@@ -392,13 +403,26 @@ public class SecureVaultPlugin extends Plugin {
         }
     }
 
+    static void deleteKeystoreAlias(String alias) throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (store.containsAlias(alias)) store.deleteEntry(alias);
+        if (store.containsAlias(alias))
+            throw new IllegalStateException("Vault key deletion not confirmed");
+    }
+
+    /** Called only after the explicit account wipe has erased the databases. */
     @PluginMethod
-    public void clearIdentity(PluginCall call) {
+    public synchronized void clearIdentity(PluginCall call) {
         try {
-            backupFile().delete();
-            KeyStore store = KeyStore.getInstance("AndroidKeyStore");
-            store.load(null);
-            if (store.containsAlias(ALIAS)) store.deleteEntry(ALIAS);
+            AtomicFile backup = backupFile();
+            backup.delete();
+            // AtomicFile may ignore failed filesystem deletes. Preserve keys
+            // and report failure if any recovery file is still present.
+            if (VaultBackupFiles.hasAnyRecoveryArtifact(backup.getBaseFile()))
+                throw new IllegalStateException("Identity recovery file deletion not confirmed");
+            deleteKeystoreAlias(DATA_WRAP_ALIAS);
+            deleteKeystoreAlias(ALIAS);
             call.resolve();
         } catch (Exception error) {
             call.reject("Cannot clear local identity vault", error.getMessage(), error);

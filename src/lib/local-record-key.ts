@@ -30,8 +30,10 @@ function decodeKey(base64: string): Uint8Array {
     throw new Error("Invalid wrapped local key material");
   try {
     const decoded = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-    if (decoded.length !== 32 || encodeKey(decoded) !== base64)
+    if (decoded.length !== 32 || encodeKey(decoded) !== base64) {
+      decoded.fill(0);
       throw new Error("Invalid wrapped local key material");
+    }
     return decoded;
   } catch {
     throw new Error("Invalid wrapped local key material");

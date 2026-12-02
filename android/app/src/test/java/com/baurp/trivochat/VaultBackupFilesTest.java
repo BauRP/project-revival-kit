@@ -35,6 +35,18 @@ public final class VaultBackupFilesTest {
         assertFalse(VaultBackupFiles.fitsSealedSize(base, 512));
     }
 
+    @Test public void wipeMustAccountForEveryAtomicFileArtifact() throws Exception {
+        File base = new File(temp.getRoot(), "identity-backup-v1");
+        assertFalse(VaultBackupFiles.hasAnyRecoveryArtifact(base));
+        for (String suffix : new String[] {"", ".bak", ".new"}) {
+            File artifact = new File(base.getPath() + suffix);
+            write(artifact, 0);
+            assertTrue(VaultBackupFiles.hasAnyRecoveryArtifact(base));
+            assertTrue(artifact.delete());
+            assertFalse(VaultBackupFiles.hasAnyRecoveryArtifact(base));
+        }
+    }
+
     @Test public void rollbackBackupOverridesIncompleteNewerBase() throws Exception {
         File base = new File(temp.getRoot(), "identity-backup-v1");
         write(base, 1_024);

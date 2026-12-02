@@ -254,3 +254,5 @@ GitHub Actions выполняет Bun install, Vitest, tsc, web build/staging, C
 - Peer outbox polling waits for bounded lane capacity when reconnects occupy it, deduplicates peer IDs, and rechecks cancellation; direct reconnect remains non-queuing. Stop invalidates pending probe/send presence observations and clears old peer online indicators; transport receipt semantics and Dexie queue ownership unchanged.
 
 - Account wipe closes local data key admission and awaits pending wrapper bootstrap before deleting databases. A timed-out close aborts deletion; admission remains closed until reload. Invalid oversized legacy history is retained, not repeatedly admitted into encryption batches. Portable history record-count budget is checked before key acquisition and even for plaintext-only archives.
+
+- Explicit account wipe removes both Android Keystore identity and local-data wrapping aliases only after database deletion. Verify AtomicFile base/.bak/.new absence and each alias deletion; clear temporary decoded key bytes on failures too. Native instrumentation uses disposable aliases in the existing API35 CI, never real account keys.

@@ -14,6 +14,11 @@ final class VaultBackupFiles {
         return base.isFile() || new File(base.getPath() + ".bak").isFile();
     }
 
+    static boolean hasAnyRecoveryArtifact(File base) {
+        return base.exists() || new File(base.getPath() + ".bak").exists()
+                || new File(base.getPath() + ".new").exists();
+    }
+
     static boolean fitsSealedSize(File base, long maxBytes) {
         if (maxBytes <= 0) return false;
         // When a .bak exists, Android AtomicFile.openRead() restores it first

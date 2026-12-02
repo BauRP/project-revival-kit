@@ -388,3 +388,7 @@ trivo-sync-elite-main/
 ## 67. Жизненный цикл ключа и безопасный перенос истории (2026-12-02)
 
 - LocalDataKeySession shares one key acquisition per account, revokes late results and closes admission before database deletion; waits up to 30 seconds for existing wrapper bootstrap, fails wipe on timeout. Existing already-issued CryptoKeys are not guaranteed revoked. Legacy history migration skips malformed/oversized body and edit records while retaining originals; portable backup checks record-count budget before any key acquisition. Four focused regression cases. No schema, protocol, dependencies or native queue changes. Full history metadata encryption and native autonomous delivery remain open.
+
+## 68. Удаление ключей Android и проверка Keystore (2026-12-02)
+
+- Account wipe verifies recovery artifact removal and deletes both local data wrapping and identity aliases, with post-delete alias verification. Native and JS temporary key bytes are cleared on validation/crypto failures. Added disposable-alias AndroidKeyStore integration using production key generator, AES-GCM codec and alias deletion helper; tests randomized IV, wrong-key rejection, non-exportability and missing-key behavior. Reuses existing CI emulator, not a new device run. Does not test the entire Capacitor bridge or revoke all issued in-memory keys. No protocol/schema changes.
