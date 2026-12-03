@@ -552,3 +552,8 @@ trivo-sync-elite-main/
 ## 100. Жизненный цикл Android Tor bridge и восстановление сборки (2026-12-03)
 
 - Build-524 failed TypeScript because generic overloaded Dexie get ReturnType inferred {}; use explicit LifecycleRecord | undefined, preserving reaction authentication. Legacy pending reaction event-ID repair authenticates intent and parent before comparing snapshots in write transaction. Native plugin owns listener registration and compare-and-clear prevents an old Activity destroy detaching a replacement; destroyed callbacks and stale status ignored. Startup uses monotonic elapsed deadline and exits if an observed service stops; RTT uses elapsed time and old-service probe result cannot claim success. No new queue, permissions, schema or wire format. Full closed-WebView outbound not implemented. New CI pending; no local execution.
+
+
+## 101. Восстановление отложенной отправки после прерывания (2026-12-03)
+
+- When a crash leaves a scheduled row after the atomic Dexie message+outbox commit, reconcile the authenticated original schedule and live authenticated history outside crypto transactions, then compare current snapshot and exact queue route or delivered/read state. Canonical deletion marker retires stale schedule, even if recipient blocked. Pending history alone cannot prove handoff; collisions remain retryable rather than lost. UI cancellation of already handed-off/deleted schedule returns false and removes only the stale schedule. Existing schedule CAS and serialized sender retained; separate databases cannot provide a cross-process atomic cancellation after handoff. Existing local support sender unchanged. Two focused tests. CI pending.

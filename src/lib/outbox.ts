@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired, ScheduledWriteCooldown } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired, ScheduledWriteCooldown, scheduledHandoffDisposition } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -386,6 +386,40 @@ async function scheduledRecipientAvailable(peer: string): Promise<boolean> {
   return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)));
 }
 
+/** A crash between the Dexie commit and deleting the schedule must not
+ * resurrect an erased message or present an already handed-off item as
+ * cancellable. No crypto or native calls run inside a live transaction. */
+async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string): Promise<boolean> {
+  // Local support chat is not a Tor dispatch; preserve its existing sender.
+  if (isLocalSupportPeer(row.chatId)) return false;
+  const [{dxdb},{deletedMessageKey,hasStoredDeletedMessageMarker},
+    {openMessageBody,sameMessageBody},{ensureLocalIdentity}] = await Promise.all([
+    import("./dexie-db"),import("./message-deletion-policy"),
+    import("./protected-message-body"),import("./onion-engine"),
+  ]);
+  const read = () => dxdb.transaction("r",[dxdb.messages,dxdb.outbox,dxdb.lifecycle],async()=>{
+    const [message,queued,marker]=await Promise.all([
+      dxdb.messages.get(row.id),dxdb.outbox.get(row.id),dxdb.lifecycle.get(deletedMessageKey(row.id)),
+    ]);
+    return {message,queued,deleted:hasStoredDeletedMessageMarker(marker)};
+  });
+  const snapshot=await read();
+  if (snapshot.deleted) return true;
+  if (!snapshot.message && !snapshot.queued) return false;
+  if (!snapshot.message) throw new Error("Scheduled handoff has no matching history");
+  const text=plaintext ?? await revealScheduledItem(row);
+  const self=await ensureLocalIdentity();
+  const opened=await openMessageBody(snapshot.message);
+  const latest=await read();
+  if (latest.deleted) return true;
+  if (!latest.message || !sameMessageBody(snapshot.message,latest.message))
+    throw new Error("Scheduled handoff changed during authentication");
+  const state=scheduledHandoffDisposition({...row,text},self,
+    {...opened,status:latest.message.status},latest.queued,false);
+  if (state==="conflict") throw new Error("Scheduled handoff identity conflict");
+  return state==="committed";
+}
+
 let firingDue = false;
 async function fireDue() {
   // Only valid, individually authenticated bound Android rows may dispatch.
@@ -418,17 +452,6 @@ async function fireDue() {
           initializeScheduledOutbox();
           return;
         }
-        // The recipient may have been blocked after this schedule was saved.
-        // Keep the durable schedule for future unblocking; do not dispatch it
-        // to either a mounted sender or the fallback P2P path.
-        if (!scheduledRetentionExpired(current) && !await scheduledRecipientAvailable(current.chatId)) {
-          // A block is not a network failure. Preserve retry attempts and
-          // keep the durable encrypted item available after unblocking.
-          await updateScheduledIfCurrent(current, (store, latest) => {
-            store.put(nextBlockedScheduledCheck(latest, Date.now()));
-          });
-          return;
-        }
         const decrypted = await revealScheduledItem(current);
         const dispatch: ScheduledItem = { ...current, text: decrypted };
         validateScheduledItem(dispatch);
@@ -444,6 +467,13 @@ async function fireDue() {
           return true;
         };
         if (await retireExpired()) return;
+        // Resolve an already completed handoff even if the peer was
+        // blocked since the crash. Deletion remains irreversible.
+        if (await reconcileScheduledHandoff(current,decrypted)) {
+          if (!closed) await updateScheduledIfCurrent(current,store=>{store.delete(current.id);});
+          return;
+        }
+        if (closed) return;
 
         // Decryption and identity initialization can take time. Recheck the
         // durable row and block setting as close to dispatch as possible.
@@ -683,6 +713,13 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
     const row = await tx<ScheduledItem | undefined>("readonly",
       store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
     if (closed || !row || !matchesScheduledSelection(selection, row)) return false;
+    if (classifyScheduledRow(row,isNative())==="ready" && await reconcileScheduledHandoff(row)) {
+      // Already handed off, or irreversibly deleted. Remove only the stale
+      // schedule, never the authoritative history or encrypted dispatch.
+      if (!closed) await updateScheduledIfCurrent(row,store=>{store.delete(selection.id);});
+      return false;
+    }
+    if (closed) return false;
     return updateScheduledIfCurrent(row, store => { store.delete(selection.id); });
   });
   scheduleNextWake();

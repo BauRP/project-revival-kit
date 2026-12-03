@@ -363,3 +363,26 @@ it("isolates a failed retry write without blocking independent schedules or a ne
   cooldown.clear();
   expect(cooldown.remaining(item,30201)).toBe(0);
 });
+
+
+import { scheduledHandoffDisposition } from "../scheduled-policy";
+describe("crash recovery of the durable scheduled handoff",()=>{
+  const schedule={id:"schedule",chatId:"bob",text:"hello",scheduledAt:100,silent:true,deleteAt:500};
+  const message={id:"schedule",from:"alice",to:"bob",text:"hello",timestamp:100,silent:true,deleteAt:500,status:"pending"};
+  const queued={id:"schedule",peer:"bob",kind:"text_message"};
+  it("recognizes the exact committed outbox or acknowledged history without resending",()=>{
+    expect(scheduledHandoffDisposition(schedule,"alice",message,queued,false)).toBe("committed");
+    for(const status of ["delivered","read"])
+      expect(scheduledHandoffDisposition(schedule,"alice",{...message,status},undefined,false)).toBe("committed");
+    expect(scheduledHandoffDisposition(schedule,"alice",message,undefined,false)).toBe("pending");
+    expect(scheduledHandoffDisposition(schedule,"alice",undefined,undefined,false)).toBe("pending");
+  });
+  it("rejects unrelated message IDs, routes and private content; deletion is authoritative",()=>{
+    for(const changed of [{...message,from:"other"},{...message,text:"changed"},{...message,deleteAt:600},
+      {...message,silent:false},{...message,media:{fileId:"other"}}])
+      expect(scheduledHandoffDisposition(schedule,"alice",changed,queued,false)).toBe("conflict");
+    expect(scheduledHandoffDisposition(schedule,"alice",message,{...queued,kind:"profile_update"},false)).toBe("conflict");
+    expect(scheduledHandoffDisposition(schedule,"alice",undefined,queued,false)).toBe("conflict");
+    expect(scheduledHandoffDisposition(schedule,"alice",undefined,queued,true)).toBe("deleted");
+  });
+});

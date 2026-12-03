@@ -1,5 +1,6 @@
 import { isValidOnion } from "./onion-id";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
+import { duplicateMessageMatches, type InboundIdentityMessage } from "./inbound-identity";
 /**
  * Scheduled messages keep their ORIGINAL timestamp/identity through retries.
  * The retry wake time must never replace scheduledAt; otherwise a retry
@@ -304,4 +305,27 @@ export class ScheduledWriteCooldown {
     this.until.set(key,now+this.delay);
   }
   clear():void { this.until.clear(); }
+}
+
+
+/** Reconcile an interrupted schedule-to-outbox handoff. A pending history
+ * row alone is NOT evidence of durable dispatch (e.g. a restored archive).
+ * The caller authenticates both message bodies and rechecks live snapshots. */
+export function scheduledHandoffDisposition(
+  schedule: { id:string; chatId:string; text:string; scheduledAt:number; silent:boolean; deleteAt?:number },
+  self: string,
+  message: (InboundIdentityMessage & {status:string}) | undefined,
+  queued: {id:string;peer:string;kind:string} | undefined,
+  deleted: boolean,
+): "pending" | "committed" | "deleted" | "conflict" {
+  if (deleted) return "deleted";
+  if (!message) return queued ? "conflict" : "pending";
+  if (!self || !duplicateMessageMatches(message,{
+    id:schedule.id,from:self,to:schedule.chatId,text:schedule.text,
+    timestamp:schedule.scheduledAt,silent:schedule.silent,deleteAt:schedule.deleteAt,
+  })) return "conflict";
+  if (queued && (queued.id!==schedule.id || queued.peer!==schedule.chatId || queued.kind!=="text_message"))
+    return "conflict";
+  if (message.status==="delivered" || message.status==="read" || queued) return "committed";
+  return "pending";
 }
