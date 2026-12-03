@@ -289,7 +289,7 @@ export async function consumeOneTimeMediaForViewing(
     ], async () => {
       const message = await dxdb.messages.get(messageId);
       const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
-      if (!message || !sameMessageBody(message,snapshot) ||
+      if (!message || !sameMessageBody(snapshot,message) ||
           !mayConsumeOneTimeMedia(message, fileId, peer, deleted))
         throw new Error("One-time attachment was already opened or changed");
       if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))

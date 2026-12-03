@@ -228,3 +228,29 @@ export function useAuthenticatedBody(current: StoredMessage, snapshot: StoredMes
   return { ...rest, text: opened.text,
     ...(opened.caption === undefined ? {} : { caption: opened.caption }) };
 }
+
+
+/** A short-lived, transfer-owned proof of the exact message version.
+ * Crypto happens outside transactions; a transaction may only compare a
+ * previously authenticated snapshot, never trust mutable metadata alone.
+ * Keep only a bounded number of snapshots, without opened message text. */
+export class AttachmentParentProofs {
+  private readonly snapshots = new Map<string, StoredMessage>();
+  constructor(private readonly verify: (row: StoredMessage) => Promise<StoredMessage> = openMessageBody) {}
+  matches(row: StoredMessage): boolean {
+    const previous = this.snapshots.get(row.id);
+    return !!previous && sameMessageBody(previous,row) && sameMessageBody(row,previous);
+  }
+  async authenticate(row: StoredMessage): Promise<boolean> {
+    if (this.matches(row)) return true;
+    try { await this.verify(row); }
+    catch { return false; }
+    this.snapshots.delete(row.id);
+    this.snapshots.set(row.id,row);
+    if (this.snapshots.size > 16) {
+      const oldest = this.snapshots.keys().next().value;
+      if (oldest !== undefined) this.snapshots.delete(oldest);
+    }
+    return true;
+  }
+}

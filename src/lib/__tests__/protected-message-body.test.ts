@@ -153,3 +153,24 @@ it("upgrades existing format 2 ciphertext and rejects forged format 3 hints", as
   await expect(openMessageBody({...next,media:{fileId:"different"}},async()=>k)).rejects.toThrow(/attachment metadata/);
   await expect(openMessageBody({...old,sealedMessageBody:{...legacy,bodyFormat:3}},async()=>k)).rejects.toThrow(/privacy/);
 });
+
+
+import { AttachmentParentProofs } from "../protected-message-body";
+it("reuses only the exact authenticated attachment parent and rejects corrupted replacements",async()=>{
+  const k=await key(14);
+  const original=await prepareMessageBody(msg,async()=>k);
+  let calls=0;
+  const proofs=new AttachmentParentProofs(async row=>{calls++;return openMessageBody(row,async()=>k);});
+  expect(await proofs.authenticate(original)).toBe(true);
+  expect(await proofs.authenticate({...original,status:"read"})).toBe(true);
+  expect(calls).toBe(1);
+  const changed={...original,media:{fileId:"other"}};
+  expect(proofs.matches(changed)).toBe(false);
+  expect(await proofs.authenticate(changed)).toBe(false);
+  expect(proofs.matches(changed)).toBe(false);
+  expect(proofs.matches(original)).toBe(true);
+  const consumed={...original,media:undefined,oneTimeConsumed:true};
+  expect(proofs.matches(consumed)).toBe(false);
+  expect(await proofs.authenticate(consumed)).toBe(true);
+  expect(proofs.matches(original)).toBe(false);
+});

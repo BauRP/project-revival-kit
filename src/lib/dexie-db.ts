@@ -19,7 +19,7 @@ import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
-import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade } from "./protected-message-body";
+import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
 import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
@@ -401,6 +401,24 @@ export async function putReceivedBlob(
     name: name || `file-${fileId}`,
     mimeType: mimeType || data.type || "application/octet-stream", size: data.size,
   };
+  const proofs = new AttachmentParentProofs();
+  const candidates = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(sender))) ||
+        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return [];
+    const rows = await dxdb.messages.where("from").equals(sender)
+      .filter(msg => (msg.oneTimeConsumed===undefined || msg.oneTimeConsumed===false) &&
+        matchesReceivedAttachmentMetadata(msg,sender,recipient,fileId,name,mimeType,data.size)).toArray();
+    const live: StoredMessage[] = [];
+    for (const row of rows)
+      if (!hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.id)))) live.push(row);
+    return live;
+  });
+  let authorized = false;
+  for (const candidate of candidates) {
+    if (!active()) return false;
+    if (await proofs.authenticate(candidate)) { authorized = true; break; }
+  }
+  if (!authorized || !active()) return false;
   const prior = await dxdb.blobs.get(fileId);
   // Do not treat a same-length encrypted frame as authenticated merely
   // because it passed a structural check. Verify the duplicate outside tx.
@@ -442,7 +460,8 @@ export async function putReceivedBlob(
       // locally deleted reference must not prevent the live reference from
       // accepting its signed media. Only matching parents are materialized.
       for (const parent of parents) {
-        if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))))
+        if (!proofs.matches(parent) ||
+            hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))))
           continue;
         const existing = await dxdb.blobs.get(fileId);
         if (!active()) return false;

@@ -527,3 +527,8 @@ trivo-sync-elite-main/
 ## 95. Аутентификация описания вложения в локальной истории (2026-12-03)
 
 - Format 3 extends authenticated message-body payload to seven fields with SHA-256 of bounded fileId/id/name/size/mimeType/type (not URL) and initial consumption state. Formats 1/2 remain readable and existing bounded Keystore sweep upgrades validated legacy metadata after authentication. Snapshot-to-current checks reject substitutions and consumption rollback, allow irreversible removal and preserve ACK; both migration CAS paths and authenticated dispatch/UI reads use the guard. Portable backup strips local envelope and restores through existing preparation, including consumed tombstones. No wire/schema-index/dependency change; older APK cannot read new local format. Metadata still visible for query/transaction use; direct metadata-only authority paths not fully authenticated, legacy binding cannot retrospectively prove origin, no claim of full rollback resistance. CI pending.
+
+
+## 96. Подключение аутентификации родителей к Tor-передаче (2026-12-03)
+
+- Outgoing requests authenticate live parent before reading attachment, then compare its snapshot and privacy markers before every chunk. Incoming request owns bounded proof cache (16 snapshots), authenticates outside Dexie, rechecks live rows and requires authenticated parent at chunk write. Completed receive independently authenticates candidate before expensive blob preparation and compares exact proof at commit. One-time and queued text use directional snapshot checks. No new schema, wire, key or dependencies; legacy compatible, corrupt candidates rejected. Exact CI pending.

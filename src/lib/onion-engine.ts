@@ -80,7 +80,7 @@ import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMa
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, isExpectedIncomingAttachment, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
-import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody } from "./protected-message-body";
+import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody, AttachmentParentProofs } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
@@ -154,6 +154,7 @@ interface BlobRequest {
   peer: string;
   resolve: (ok: boolean) => void;
   lastProgressAt: number;
+  parentProofs?: AttachmentParentProofs;
 }
 const blobRequests = new Map<string, BlobRequest>();
 interface PartialReceive {
@@ -808,7 +809,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
       const current = await dxdb.outbox.get(id);
       if (!current || !sameOutboxFrameForResult(current, rec)) return false;
-      if (original && (!textSnapshot || !sameMessageBody(original,textSnapshot))) return false;
+      if (original && (!textSnapshot || !sameMessageBody(textSnapshot,original))) return false;
       const decision = textOutboxDisposition(original, rec, selfOnion, hasStoredDeletedMessageMarker(erased));
       // Only retire the sealed queue entry. History and tombstones remain
       // under their existing atomic retention/deletion policies.
@@ -858,7 +859,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
         await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
     if (rec.kind === "text_message") {
       const message=await dxdb.messages.get(id);
-      if (!message || !textSnapshot || !sameMessageBody(message,textSnapshot)) return false;
+      if (!message || !textSnapshot || !sameMessageBody(textSnapshot,message)) return false;
       return textOutboxDisposition(message, current, selfOnion,
         hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)))) === "send";
     }
@@ -1523,15 +1524,16 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
  * A shared file remains accessible if one parent is deleted and another
  * legitimate message still references it.
  */
-async function canPeerRequestBlob(peer: string, fileId: string): Promise<string | null> {
+async function canPeerRequestBlob(peer: string, fileId: string): Promise<StoredMessage | null> {
   if (!validBlobFileId(fileId) || !isValidOnion(peer) ||
       !/^[a-z2-7]{56}\.onion$/.test(peer)) return null;
   const self = await ensureLocalIdentity();
-  return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+  const candidates = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     const revoked = await dxdb.lifecycle.get(removedContactKey(peer));
     const consumed = await dxdb.lifecycle.get(consumedMediaKey(fileId));
     if (hasStoredContactRevocation(revoked) || hasStoredConsumedMediaMarker(consumed))
-      return null;
+      return [];
+    const live: StoredMessage[] = [];
     // Only load matching primary keys, not every full chat message.
     const ids = await dxdb.messages.where("to").equals(peer)
       .filter((row) => row.from === self && messageMediaFileId(row) === fileId)
@@ -1542,30 +1544,34 @@ async function canPeerRequestBlob(peer: string, fileId: string): Promise<string 
         dxdb.messages.get(id),
         dxdb.lifecycle.get(deletedMessageKey(id)),
       ]);
-      if (mayShareOutgoingAttachment(row, self, peer, fileId, deleted, consumed, revoked))
-        return id;
+      if (row && mayShareOutgoingAttachment(row, self, peer, fileId, deleted, consumed, revoked))
+        live.push(row);
     }
-    return null;
+    return live;
   });
+  for (const candidate of candidates) {
+    try { await openMessageBody(candidate); } catch { continue; }
+    if (await mayContinueBlobSend(peer,fileId,candidate)) return candidate;
+  }
+  return null;
 }
 
 /** Recheck just the indexed message ID before every streamed Tor chunk,
  * avoiding O(chat history length × chunk count) scanning.
  */
 async function mayContinueBlobSend(
-  peer: string, fileId: string, parentId: string,
+  peer: string, fileId: string, snapshot: StoredMessage,
 ): Promise<boolean> {
   const self = await ensureLocalIdentity();
   return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     const [parent, deleted, consumed, revoked] = await Promise.all([
-      dxdb.messages.get(parentId),
-      dxdb.lifecycle.get(deletedMessageKey(parentId)),
+      dxdb.messages.get(snapshot.id),
+      dxdb.lifecycle.get(deletedMessageKey(snapshot.id)),
       dxdb.lifecycle.get(consumedMediaKey(fileId)),
       dxdb.lifecycle.get(removedContactKey(peer)),
     ]);
-    return mayShareOutgoingAttachment(
-      parent, self, peer, fileId, deleted, consumed, revoked,
-    );
+    return !!parent && sameMessageBody(snapshot,parent) &&
+      mayShareOutgoingAttachment(parent, self, peer, fileId, deleted, consumed, revoked);
   });
 }
 
@@ -1593,7 +1599,7 @@ function base64ToBytes(b64: string): Uint8Array {
 
 async function sendBlob(
   peer: string, fileId: string, include: (index: number) => boolean,
-  authorizedParentId: string,
+  authorizedParentId: StoredMessage,
 ) {
   const rec = await getBlobTransferSource(fileId);
   if (!rec) return;
@@ -1723,6 +1729,8 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   // delayed chunk cannot recreate unreferenced media after a user deletes it.
   const recipient = await ensureLocalIdentity();
   if (!chatAllowsOutbound(await getChatPreferences(from))) return;
+  const authenticated = await authorizedIncomingParents(fileId, from, entry);
+  if (!authenticated.length || blobRequests.get(fileId) !== pending) return;
   const persisted = await dxdb.transaction("rw", [
     dxdb.messages, dxdb.lifecycle, dxdb.partial_chunks,
   ], async () => {
@@ -1742,6 +1750,7 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
       // Match the exact signed file length BEFORE saving another chunk.
       // A wrong-size final chunk used to occupy storage until assembly
       // failed the later whole-file metadata check.
+      if (!authenticated.some(snapshot => sameMessageBody(snapshot,parent))) return false;
       const size = (parent.media as { size?: unknown } | undefined)?.size;
       if (!matchesSignedChunkByteLength(
         size, chunks, index, chunkBytes.length, BLOB_CHUNK_BYTES,
@@ -1889,7 +1898,11 @@ async function authorizedIncomingParents(fileId: string, source: string,
       !chatAllowsOutbound(await getChatPreferences(source))) return [];
   const owner = selfOnion;
   if (!owner) return [];
-  return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+  const request = blobRequests.get(fileId);
+  const proofs = request?.peer === source
+    ? (request.parentProofs ??= new AttachmentParentProofs())
+    : new AttachmentParentProofs();
+  const readLive = () => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     if (owner !== selfOnion ||
         hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(source))) ||
         hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return [];
@@ -1905,6 +1918,16 @@ async function authorizedIncomingParents(fileId: string, source: string,
     }
     return live;
   });
+  const candidates = await readLive();
+  const verified: StoredMessage[] = [];
+  for (const candidate of candidates) {
+    if (await proofs.authenticate(candidate)) verified.push(candidate);
+  }
+  if (!verified.length || accountDeletionPending || stopping ||
+      owner !== selfOnion || (request && blobRequests.get(fileId) !== request)) return [];
+  // Do not use an authenticated but subsequently replaced/deleted parent.
+  return (await readLive()).filter(row =>
+    verified.some(snapshot => sameMessageBody(snapshot,row)));
 }
 async function authorizeIncomingTransfer(fileId: string, source: string,
   manifest?: Pick<PartialReceive, "name" | "mimeType" | "totalChunks">): Promise<boolean> {
