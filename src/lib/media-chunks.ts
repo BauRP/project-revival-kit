@@ -66,3 +66,18 @@ export function orderedCompleteChunkSet<T extends MediaChunkDescriptor>(
   }
   return positions.every((row) => row !== undefined) ? positions as T[] : null;
 }
+
+/** Only canonical rows belonging to this authenticated transfer may contribute
+ * to a complete manifest. Leave unrelated or malformed disk rows untouched. */
+export function belongsToChunkManifest(
+  row: Pick<MediaChunkDescriptor, "fileId" | "from" | "index" | "name" | "mimeType" | "totalChunks"> & { key: string },
+  manifest: Pick<MediaChunkDescriptor, "fileId" | "from" | "name" | "mimeType" | "totalChunks">,
+): boolean {
+  return row.fileId === manifest.fileId && row.from === manifest.from &&
+    row.name === manifest.name && row.mimeType === manifest.mimeType &&
+    row.totalChunks === manifest.totalChunks &&
+    Number.isSafeInteger(manifest.totalChunks) && manifest.totalChunks >= 1 &&
+    manifest.totalChunks <= MAX_MEDIA_CHUNKS &&
+    Number.isSafeInteger(row.index) && row.index >= 0 && row.index < manifest.totalChunks &&
+    row.key === JSON.stringify([manifest.fileId, manifest.from, row.index]);
+}

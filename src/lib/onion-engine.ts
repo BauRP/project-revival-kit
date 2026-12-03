@@ -56,7 +56,7 @@ import { NativeInboundReplay } from "./native-inbound-replay";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
-import { orderedCompleteChunkSet, matchesSignedChunkByteLength } from "./media-chunks";
+import { orderedCompleteChunkSet, matchesSignedChunkByteLength, belongsToChunkManifest } from "./media-chunks";
 import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeVerifiedLegacyChunk } from "./partial-chunk-vault";
 import { validateSharedProfile, makeSharedProfile } from "./profile-wire";
 import { chooseProfileQueueAction, profileRetryDecision } from "./profile-sync-policy";
@@ -1614,19 +1614,28 @@ async function sendBlob(
       index * BLOB_CHUNK_BYTES, Math.min(rec.size, (index + 1) * BLOB_CHUNK_BYTES),
     );
     if (!slice) return;
-    // Blob.slice().arrayBuffer() is asynchronous: revoke access again if
-    // this message was erased while its chunk was being read from disk.
-    if (!(await mayContinueBlobSend(peer, fileId, parentId))) return;
-    const ok = await sendEphemeral(peer, "blob_chunk", {
-      fileId,
-      index,
-      totalChunks,
-      name: rec.name,
-      mimeType: rec.mimeType,
-      data: bytesToBase64(slice),
-      digest: chunkDigest(slice),
-    });
-    if (!ok) return;
+    try {
+      // Recheck both after the read and after asynchronous frame sealing.
+      // Stop a transfer on account shutdown or newly revoked permission.
+      const active = () => !accountDeletionPending && !stopping;
+      const authorized = async () => active() &&
+        chatAllowsOutbound(await getChatPreferences(peer)) &&
+        await hasBlob(fileId) && await mayContinueBlobSend(peer, fileId, parentId);
+      if (!await authorized()) return;
+      const ok = await sendEphemeral(peer, "blob_chunk", {
+        fileId,
+        index,
+        totalChunks,
+        name: rec.name,
+        mimeType: rec.mimeType,
+        data: bytesToBase64(slice),
+        digest: chunkDigest(slice),
+      }, active, authorized);
+      if (!ok) return;
+    } finally {
+      // The mutable transfer buffer is ours; do not retain private bytes.
+      slice.fill(0);
+    }
   }
   } finally { rec.close(); }
 }
@@ -1801,6 +1810,7 @@ async function assemblePersistedBlob(fileId: string, from: string,
     digest: string; size: number;
   }> = [];
   await dxdb.partial_chunks.where("fileId").equals(fileId).each((row) => {
+    if (!belongsToChunkManifest(row, entry)) return;
     records.push({
       key: row.key, fileId: row.fileId, from: row.from, index: row.index,
       totalChunks: row.totalChunks, name: row.name, mimeType: row.mimeType,
@@ -1858,7 +1868,10 @@ async function assemblePersistedBlob(fileId: string, from: string,
   // A cancelled owner must leave resumable data for its successor.
   if (!active()) return "incomplete";
   if (saved || !inspected.safe) await dxdb.transaction("rw",dxdb.partial_chunks,async()=>{
-    if (active()) await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
+    // Remove only the exact transfer's canonical rows, not other peer
+    // manifests sharing a file ID. Other cleanup remains policy-owned.
+    if (active()) await dxdb.partial_chunks.where("fileId").equals(fileId)
+      .filter(row => belongsToChunkManifest(row, entry)).delete();
   });
   return active() ? (saved ? "saved" : "rejected") : "incomplete";
 }
@@ -1914,7 +1927,8 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
         // that can retain an entire gigabyte in the WebView at once.
         const keys: Array<{ key: string; index: number }> = [];
         await dxdb.partial_chunks.where("fileId").equals(fileId).each((row) => {
-          if (row.from === source) keys.push({ key: row.key, index: row.index });
+          if (row.fileId === fileId && row.from === source &&
+              belongsToChunkManifest(row, row)) keys.push({ key: row.key, index: row.index });
         });
         keys.sort((a, b) => a.index - b.index);
         const first = keys.length ? await dxdb.partial_chunks.get(keys[0].key) : undefined;
@@ -1932,11 +1946,9 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
             );
             if (blobRequests.get(fileId) !== request) return;
             for (const row of batch) {
-              if (!row || row.from !== source ||
-                  row.totalChunks !== first.totalChunks || row.name !== first.name ||
-                  row.mimeType !== first.mimeType ||
-                  !Number.isSafeInteger(row.index) || row.index < 0 ||
-                  row.index >= first.totalChunks || received.has(row.index)) continue;
+              if (!row || !belongsToChunkManifest(row, first) ||
+                  row.fileId !== fileId || row.from !== source ||
+                  received.has(row.index)) continue;
               const size = persistedChunkPlainSize(row);
               if (size < 0 || size > BLOB_CHUNK_BYTES ||
                   (row.index !== first.totalChunks - 1 && size !== BLOB_CHUNK_BYTES))
@@ -1945,7 +1957,7 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
               try {
                 bytes = await readIncomingChunk(row);
                 if (!active()) return;
-                if (!matchesChunkDigest(bytes, row.digest)) continue;
+                if (bytes.length !== size || !matchesChunkDigest(bytes, row.digest)) continue;
                 received.add(row.index);
                 request.lastProgressAt = performance.now();
                 if (row.encrypted === undefined) {

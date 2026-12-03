@@ -486,3 +486,8 @@ trivo-sync-elite-main/
 ## 88. Восстановление полученных файлов с повреждённым GCM-тегом (2026-12-03)
 
 - Received-cache same-length authentication failure is distinct from missing key/shape/storage failures; read can request fresh authenticated media, keep original bytes until a replacement commits, and require exact failed generation under existing durable admission gates. No local/unknown-origin overwrite. Repair revokes cached URL without cancelling repairing flight. GCM failure alone cannot distinguish foreign key from corrupt bytes; only received cache eligible. No schema/wire/dependency changes; exact CI pending.
+
+
+## 89. Изоляция манифестов медиа и финальная проверка отправки (2026-12-03)
+
+- Resume and assembly filter exact canonical [fileId, sender, index] keys and active manifest metadata; unrelated persisted rows cannot poison a complete authorized manifest. Recovery verifies decoded byte length before accepting an index. Completion cleanup is scoped to that canonical manifest; unrelated rows remain for policy-owned cleanup. Outgoing chunk streaming rechecks shutdown, chat block, blob availability and durable live parent/revocation/consumption after read and after sealing; owned mutable slices are cleared on all exits. No recall after socket submission, no new schema/wire/dependencies. Conflicting canonical rows still require safe repair; no claim of complete metadata encryption. Exact CI pending.
