@@ -5,25 +5,25 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **89,0%**, проверенный кодовый SHA `d25448d6f1f02ed193dce94695673e3a311a1a90`. Предварительная готовность **89,3%** (Build-517 +0,2 п.п. не подтверждён, исправление тестовой интеграции включено в текущий пакет; новый код +0,1 п.п.; ожидается точный CI). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
+> Подтверждённая инженерная оценка **89,3%**, проверенный кодовый SHA `538da42b084a8b5b68f6aa2861aacbbb75cb8869` (Build-518 success). Предварительная готовность **89,3%**. Нового кодового прироста в аналитическом цикле нет. Оценка не является средним арифметическим направлений или доказательством готовности к production. Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
 
-**1. 🟢 Автоматические испытания**  
+**1. 🟢 Память и медиа**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0 · ранее подтверждено +0,2%
+
+**2. 🟢 Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
-**2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 · пакет 517 ожидает +0,2% · ранее подтверждено +0,3%
-
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **92,9%** · 🟩 +0,2% (предв.) · пакет 517 ожидает +0,2% · ранее подтверждено +0,1%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,3%** · 0 · ранее подтверждено +0,4%
 
 **4. Резервные копии**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,1%** · 0
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86,2%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86,3%** · 0 · ранее подтверждено +0,1%
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱` **75,8%** · 0 · пакет 517 ожидает +0,1% · ранее подтверждено +0,2%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱` **75,9%** · 0 · ранее подтверждено +0,1%
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,1%** · 0
@@ -31,17 +31,17 @@
 **8. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67%** · 0
 
-**9. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,3%** · 0
+**9. Одноразовые вложения**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,7%** · 0 · ранее подтверждено +0,5%
 
-**10. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,2%** · 0 · пакет 517 ожидает +0,5% · ранее подтверждено +0,1%
+**10. Офлайн-распознавание речи**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,3%** · 0
 
 **11. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,4%** · 0
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,7%** · 🟩 +0,1% (предв.) · пакет 517 ожидает +0,2% · ранее подтверждено +0,3%
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57%** · 0 · ранее подтверждено +0,3%
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,4%** · 0
@@ -67,9 +67,16 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 18, 12, 6, 3, 20, 5, 17, 4, 7, 14, 8, 2, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 17, 4, 14, 7, 8, 2, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 89,0% · **Предварительная готовность:** 89,3% · **Прирост текущего пакета:** +0,1 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 89,3% · **Предварительная готовность:** 89,3% · **Прирост текущего пакета:** 0 п.п. (анализ).
+
+## 2026-12-03 — анализ ускорения разработки и подтверждение Build-518
+
+- Exact code SHA 538da42b084a8b5b68f6aa2861aacbbb75cb8869, Build-518 https://github.com/BauRP/project-revival-kit/actions/runs/47050959218 completed/success; 850/850 Vitest (126 files), real IndexedDB browser integration, strict TypeScript, Web, Android JVM/debug APK, SDK/signature/Tor ABI checks, Android API 29/33/35 smoke and offline speech checks, APK release step passed. Prior unconfirmed +0,2 (517 fixed) and +0,1 (518) credited once to 89,3%; media/memory 100% green within agreed normal-writer scope. No new code gain.
+- Process review: recent small sequential media packages delayed larger missing features; Build-517 failed due to unupdated test mock after storage API change. Workflow has global serialized signing group, no documentation path exclusion, full audit/report before unit tests, three sequential emulator steps. Build-518 log first/last timestamps 06:33:41–06:43:14 UTC (~573 s); emulator steps start 06:36:32, 06:38:13, 06:40:28; release starts 06:43:00 (~388 s emulator block, ~68% of job). Parallel emulator jobs on the same verified APK + instrumentation APK would theoretically cut this block to ~152 s plus overhead, subject to runner availability and quota. No checks to be removed; keep stable signer and publish only after all required gates on exact SHA.
+- PROPOSED, NOT IMPLEMENTED or approved changes: functional milestones and acceptance criteria, larger cohesive packages, 80/20 on missing functionality vs defects (critical overrides), quick preflight and changed-interface caller/mock inventory before full build, separate audit-only/docs triggers while preserving required security checks, parallel Android test matrix with verified artifacts and final all-green release gate, explicit current checkpoint at journal top with historic sections labeled archival. No edits to rules, workflow, architecture or source code requested in this analytical cycle. Consider real development workspace with runnable tests rather than remote-only edits. No parallel conflicting writes to shared storage/network paths.
+- Suggested next functional packages: full private storage metadata + backup/recovery; single-owner closed-WebView outbound/scheduling/notifications; two-peer profile/reaction synchronization; real KK speech recognition; Android compatibility/insets/permissions; truthful Tor status and bounded cover-traffic policy. Paused #1/#13 unchanged. User devices separate. Historical §3 and §11 contain old snapshots; only top graph and latest entries are current. Existing overall metric is an engineering judgment, not equal-weight average; recommend acceptance-based milestone weighting agreed with owner, without silently changing existing scores.
 
 ## 2026-12-03 — исправление Build-517 и защита от понижения шифрования
 
