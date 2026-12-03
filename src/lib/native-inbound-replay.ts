@@ -14,7 +14,7 @@ export class NativeInboundReplay {
   private generation = 0;
   private offset = 0;
   private flight: Promise<void> | null = null;
-  private wakeRequested = false;
+  private wakeGeneration: number | null = null;
   constructor(private readonly io: NativeInboundReplayIO) {}
 
   start(): void {
@@ -26,7 +26,7 @@ export class NativeInboundReplay {
 
   stop(): void {
     this.enabled = false;
-    this.wakeRequested = false;
+    this.wakeGeneration = null;
     this.generation++;
     this.offset = 0;
   }
@@ -52,7 +52,7 @@ export class NativeInboundReplay {
   /** Native arrival/foreground events are not lost behind an existing flight. */
   wake(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
-    if (this.flight) this.wakeRequested = true;
+    if (this.flight) this.wakeGeneration = this.generation;
     return this.run();
   }
 
@@ -60,16 +60,19 @@ export class NativeInboundReplay {
     if (!this.enabled) return Promise.resolve();
     if (this.flight) return this.flight;
     const generation = this.generation;
-    const active = () => this.enabled && this.generation === generation;
+    const drainGeneration = async (revision: number): Promise<void> => {
+      const active = () => this.enabled && this.generation === revision;
+      if (!active()) return;
+      if (this.wakeGeneration === revision) this.wakeGeneration = null;
+      await this.drain(active);
+    };
     const task = Promise.resolve().then(async () => {
-      // One bounded additional pass for a wake received during the first.
-      // Keep one tracked flight for account-wipe barriers; polling handles
-      // continued arrivals rather than spinning indefinitely.
-      for (let pass = 0; pass < 2 && active(); pass++) {
-        if (pass > 0 && !this.wakeRequested) break;
-        this.wakeRequested = false;
-        await this.drain(active);
-      }
+      // A fresh explicit wake after stop/start may follow the invalidated
+      // pass, but never overlap it or revive its old generation. Keep both
+      // passes inside the tracked flight used by account deletion.
+      await drainGeneration(generation);
+      if (this.enabled && this.wakeGeneration === this.generation)
+        await drainGeneration(this.generation);
     });
     this.flight = task;
     void task.finally(() => { if (this.flight === task) this.flight = null; }).catch(() => undefined);
@@ -77,6 +80,7 @@ export class NativeInboundReplay {
   }
 
   private async drain(active: () => boolean): Promise<void> {
+      let stalledPages = 0;
       for (let batch = 0; batch < 32 && active(); batch++) {
         const { entries } = await this.io.pending(this.offset);
         if (!active()) break;
@@ -109,7 +113,10 @@ export class NativeInboundReplay {
         // rows stay before the offset; they are revisited on the next scan.
         this.offset += failed;
         if (entries.length < 8 || this.offset >= 4096) { this.offset = 0; break; }
-        if (!progressed) break;
+        // Cross several failed pages in one wake, without unbounded scans
+        // during a global storage failure. The next poll resumes the offset.
+        stalledPages = progressed ? 0 : stalledPages + 1;
+        if (stalledPages >= 4) break;
       }
   }
 }

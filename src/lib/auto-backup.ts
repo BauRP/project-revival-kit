@@ -11,7 +11,7 @@ import { isNative } from "./platform";
 import { getTotalBlobBytes } from "./dexie-db";
 import { exportBackup } from "./backup";
 import { Filesystem, Directory } from "@capacitor/filesystem";
-import { safeAutomaticBackupsToPrune, createDatedBackupFilename, assertPublishedBackupSize } from "./backup-files";
+import { automaticBackupPruneCandidates, matchesBackupPruneCandidate, createDatedBackupFilename, assertPublishedBackupSize } from "./backup-files";
 import { backupOperationGate } from "./backup-operation-gate";
 import { MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 
@@ -157,15 +157,15 @@ export function runAutomaticBackupIfDue(): Promise<void> {
             const { state: savedState, filename: savedFilename, sizeBytes } = committedState;
             // Refuse rotation if the just-written archive vanished or was truncated.
             assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes);
-            for (const filename of safeAutomaticBackupsToPrune(files, savedFilename, MAX_BACKUP_FILE_BYTES, 7)) {
+            for (const candidate of automaticBackupPruneCandidates(files, savedFilename, MAX_BACKUP_FILE_BYTES, 7)) {
+              const filename = candidate.filename;
               if (wiping) return;
               const current = await dbGetStrict<unknown>("settings", KEY);
               if (!isAutoBackupState(current) ||
                   current.sealed !== savedState.sealed ||
                   current.lastSavedAt !== savedState.lastSavedAt) return;
               const stat = await Filesystem.stat({ path: filename, directory: Directory.Documents });
-              if (stat.type !== "file" || !Number.isSafeInteger(stat.size) ||
-                  stat.size <= 0 || stat.size > MAX_BACKUP_FILE_BYTES) continue;
+              if (!matchesBackupPruneCandidate(candidate, stat)) continue;
               if (wiping) return;
               assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes);
               if (wiping) return;

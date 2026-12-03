@@ -50,6 +50,7 @@ export interface LocalBackupEntry {
 }
 export function listLocalBackupEntries(items: readonly unknown[], maxBytes: number): LocalBackupEntry[] {
   const entries = new Map<string, LocalBackupEntry>();
+  const conflicts = new Set<string>();
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const row = item as { name?: unknown; type?: unknown; size?: unknown };
@@ -65,6 +66,14 @@ export function listLocalBackupEntries(items: readonly unknown[], maxBytes: numb
       if (!Number.isFinite(time) || new Date(time).toISOString() !== iso) continue;
       createdAt = time;
     }
+    if (conflicts.has(row.name)) continue;
+    const previous = entries.get(row.name);
+    if (previous && previous.size !== row.size) {
+      // Contradictory listings cannot authorize restoration or deletion.
+      entries.delete(row.name);
+      conflicts.add(row.name);
+      continue;
+    }
     entries.set(row.name, { filename: row.name, kind: row.name === LEGACY ? "legacy" :
       isAutomaticBackupFilename(row.name) ? "auto" : "manual", createdAt, size: row.size });
   }
@@ -78,11 +87,26 @@ export function listLocalBackupEntries(items: readonly unknown[], maxBytes: numb
 export function safeAutomaticBackupsToPrune(
   items: readonly unknown[], savedFilename: string, maxBytes: number, keep = 7,
 ): string[] {
+  return automaticBackupPruneCandidates(items, savedFilename, maxBytes, keep).map(entry => entry.filename);
+}
+
+/** Retain the listing snapshot so a changed candidate cannot be deleted on
+ * the basis of an obsolete size observation. This is not atomic with external writes. */
+export function automaticBackupPruneCandidates(
+  items: readonly unknown[], savedFilename: string, maxBytes: number, keep = 7,
+): LocalBackupEntry[] {
   if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("Invalid backup retention");
   const copies = listLocalBackupEntries(items, maxBytes).filter(entry => entry.kind === "auto");
   if (!copies.some(entry => entry.filename === savedFilename)) return [];
-  return copies.filter(entry => entry.filename !== savedFilename)
-    .slice(keep - 1).map(entry => entry.filename);
+  return copies.filter(entry => entry.filename !== savedFilename).slice(keep - 1);
+}
+
+export function matchesBackupPruneCandidate(
+  candidate: LocalBackupEntry, stat: { type?: unknown; size?: unknown },
+): boolean {
+  return candidate.kind === "auto" && isAutomaticBackupFilename(candidate.filename) &&
+    stat?.type === "file" && Number.isSafeInteger(candidate.size) &&
+    candidate.size > 0 && stat.size === candidate.size;
 }
 
 /** New V2 envelopes are ASCII JSON, so their string length is their exact

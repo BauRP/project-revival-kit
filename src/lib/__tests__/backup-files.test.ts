@@ -117,3 +117,22 @@ describe("verified encrypted archive publication",()=>{
     }
   });
 });
+
+import { automaticBackupPruneCandidates, matchesBackupPruneCandidate } from "../backup-files";
+it("does not select conflicting archive sizes for recovery or rotation",()=>{
+  const a="TrivoAutoBackup-2026-11-01T01-20-30-000Z-00000000.tvc";
+  const b="TrivoAutoBackup-2026-11-02T01-20-30-000Z-00000000.tvc";
+  const file=(name:string,size:number)=>({name,size,type:"file"});
+  const rows=[file(a,100),file(a,101),file(a,100),file(b,100)];
+  expect(listLocalBackupEntries(rows,1000).map(x=>x.filename)).toEqual([b]);
+  expect(automaticBackupPruneCandidates(rows,a,1000,1)).toEqual([]);
+});
+it("retains an old archive replaced or truncated since rotation enumeration",()=>{
+  const a="TrivoAutoBackup-2026-11-01T01-20-30-000Z-00000000.tvc";
+  const b="TrivoAutoBackup-2026-11-02T01-20-30-000Z-00000000.tvc";
+  const candidates=automaticBackupPruneCandidates([a,b].map(name=>({name,size:100,type:"file"})),b,1000,1);
+  expect(candidates.map(x=>x.filename)).toEqual([a]);
+  expect(matchesBackupPruneCandidate(candidates[0],{type:"file",size:100})).toBe(true);
+  expect(matchesBackupPruneCandidate(candidates[0],{type:"file",size:101})).toBe(false);
+  expect(matchesBackupPruneCandidate(candidates[0],{type:"directory",size:100})).toBe(false);
+});

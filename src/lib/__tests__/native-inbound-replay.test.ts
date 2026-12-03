@@ -32,8 +32,6 @@ describe("native sealed inbox replay integration",()=>{
     const {replay,io,queue,offsets}=fixture(Array.from({length:10},(_,i)=>entry(i+1)));
     io.commit.mockImplementation(async frame=>{if(Number(frame.slice(7))<=8)throw Error("storage unavailable");});
     await replay.run();
-    expect(queue).toHaveLength(10);
-    await replay.run();
     expect(offsets).toEqual([0,8]);
     expect(queue.map(x=>x.frame)).toEqual(Array.from({length:8},(_,i)=>"sealed-"+(i+1)));
   });
@@ -134,4 +132,37 @@ it("cancels a requested extra pass on stop before account deletion",async()=>{
   expect(io.commit).toHaveBeenCalledOnce();
   expect(io.acknowledge).not.toHaveBeenCalled();
   expect(queue).toHaveLength(1);
+});
+
+it("reaches healthy frames beyond consecutive failed pages in the same wake",async()=>{
+  const {replay,io,queue,offsets}=fixture(Array.from({length:26},(_,i)=>entry(i+1)));
+  io.commit.mockImplementation(async frame=>{if(Number(frame.slice(7))<=24)throw Error("unreadable");});
+  await replay.run();
+  expect(offsets).toEqual([0,8,16,24]);
+  expect(queue).toHaveLength(24);
+  expect(io.acknowledge).toHaveBeenCalledTimes(2);
+});
+it("bounds all-failed scans and resumes at the next page",async()=>{
+  const {replay,io,queue,offsets}=fixture(Array.from({length:40},(_,i)=>entry(i+1)));
+  io.commit.mockImplementation(async()=>{throw Error("storage unavailable");});
+  await replay.run();
+  expect(offsets).toEqual([0,8,16,24]);
+  expect(queue).toHaveLength(40);
+  await replay.run();
+  expect(offsets.slice(4)).toEqual([32,40]);
+  expect(io.acknowledge).not.toHaveBeenCalled();
+});
+it("honors a fresh wake after restart without reviving the old page",async()=>{
+  const {replay,io,queue}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.pending.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;return {entries:[entry(2)]};});
+  const old=replay.run();
+  await entered.promise;
+  replay.stop();
+  replay.start();
+  expect(replay.wake()).toBe(old);
+  finish.resolve();
+  await old;
+  expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
+  expect(queue).toEqual([]);
 });
