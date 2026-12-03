@@ -79,15 +79,29 @@ export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promis
   if (!validStoredBlobShape(stored)) throw new Error("Protected attachment size mismatch");
   return stored;
 }
+/** Distinguish authenticated-byte failure from unavailable storage/key
+ * or an invalid caller. Only received-cache data may be refetched. */
+export class ProtectedBlobAuthenticationError extends Error {
+  constructor() { super("Protected attachment authentication failed"); this.name="ProtectedBlobAuthenticationError"; }
+}
 async function openChunk(key: CryptoKey, row: BlobRecord, index: number): Promise<ArrayBuffer> {
   const plainLength = Math.min(PROTECTED_BLOB_CHUNK_BYTES, row.size - index * PROTECTED_BLOB_CHUNK_BYTES);
   const offset = index * (PROTECTED_BLOB_CHUNK_BYTES + OVERHEAD);
   const chunk = await row.data.slice(offset, offset + plainLength + OVERHEAD).arrayBuffer();
   const iv = new Uint8Array(chunk.slice(0, 12));
-  const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv, additionalData: aad(row, index), tagLength: 128 },
-    key, chunk.slice(12),
-  );
+  let plain:ArrayBuffer;
+  try {
+    plain=await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv, additionalData: aad(row, index), tagLength: 128 },
+      key, chunk.slice(12),
+    );
+  } catch (error) {
+    // WebCrypto reports GCM tag failure as OperationError. Other failures
+    // (key access, unsupported crypto, storage) are not repair evidence.
+    if (error instanceof Error && error.name==="OperationError")
+      throw new ProtectedBlobAuthenticationError();
+    throw error;
+  }
   if (plain.byteLength !== plainLength) {
     new Uint8Array(plain).fill(0);
     throw new Error("Protected attachment chunk length mismatch");

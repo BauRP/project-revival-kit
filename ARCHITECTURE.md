@@ -481,3 +481,8 @@ trivo-sync-elite-main/
 ## 87. Восстановление завершённых загрузок и отмена сборки (2026-12-03)
 
 - Build-510 exact CI passed. Incoming media assembly binds exact owner, invalidates damaged indices and retries full assemblies through existing serialized lane, retains durable parts after cancellation/admission failure, clears verification buffers, and rechecks durable parent/contact/consumption before final blob commit. Completed/unsafe cleanup checks active owner. No schema/wire/dependency changes; exact new CI pending. Conflicting corrupt manifest recovery remains limited; no claim of recall after commit.
+
+
+## 88. Восстановление полученных файлов с повреждённым GCM-тегом (2026-12-03)
+
+- Received-cache same-length authentication failure is distinct from missing key/shape/storage failures; read can request fresh authenticated media, keep original bytes until a replacement commits, and require exact failed generation under existing durable admission gates. No local/unknown-origin overwrite. Repair revokes cached URL without cancelling repairing flight. GCM failure alone cannot distinguish foreign key from corrupt bytes; only received cache eligible. No schema/wire/dependency changes; exact CI pending.

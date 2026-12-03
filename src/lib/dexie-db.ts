@@ -26,7 +26,7 @@ import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
 import { platform } from "./platform";
-import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration } from "./protected-blob-format";
+import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration, ProtectedBlobAuthenticationError } from "./protected-blob-format";
 import { selectRestoreMedia, prepareRestoredMedia, sameClaimedLegacyBlob, type MediaReference } from "./protected-blob-migration";
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
@@ -397,6 +397,7 @@ export async function putReceivedBlob(
   // Do not treat a same-length encrypted frame as authenticated merely
   // because it passed a structural check. Verify the duplicate outside tx.
   const priorMatching = !!prior && isMatchingReceivedCache(prior, incomingMeta);
+  let failedAuthentication=false;
   if (prior && priorMatching && isProtectedBlobRow(prior)) {
     const reader = createCompletedBlobReader(await dexieContactKey(), prior);
     try {
@@ -404,12 +405,15 @@ export async function putReceivedBlob(
       for (let start = 0; start < prior.size; start += 1024 * 1024) {
         if (!active()) return false;
         const verified = await reader.read(start, Math.min(prior.size, start + 1024 * 1024));
-        verified.fill(0); // authentication only; do not keep a second plaintext copy
+        verified.fill(0);
       }
+    } catch(error) {
+      if (!(error instanceof ProtectedBlobAuthenticationError)) throw error;
+      failedAuthentication=true;
     } finally { reader.close(); }
   }
   if (!active()) return false;
-  const prepared = priorMatching ? undefined : await prepareCompletedBlob({
+  const prepared = priorMatching && !failedAuthentication ? undefined : await prepareCompletedBlob({
     fileId, ...incomingMeta, data, storedAt: Date.now(), origin: "received",
   });
   if (!active()) return false;
@@ -440,7 +444,14 @@ export async function putReceivedBlob(
           // may reuse only the same previously validated metadata.
           if (isMatchingReceivedCache(existing, incomingMeta)) {
             if (!isProtectedBlobRow(existing)) return true;
-            return !!prior && sameProtectedBlobGeneration(prior, existing);
+            if (!prior || !sameProtectedBlobGeneration(prior,existing)) return false;
+            if (!failedAuthentication) return true;
+            // Only replace the exact failed received generation, with
+            // independently authenticated incoming data and live parent.
+            if (!prepared || !active()) return false;
+            await dxdb.blobs.put(prepared);
+            repaired=true;
+            return true;
           }
           if (!prepared || !canRepairReceivedCache(existing, incomingMeta, data)) return false;
           // Parent metadata and consumed/deleted tombstones were verified
@@ -462,8 +473,8 @@ export async function putReceivedBlob(
     // A best-effort preview side-effect must not report a durable media
     // commit as failed after the record has already been persisted.
     try {
-      const { revokeStoredMediaUrls } = await import("./media-store");
-      revokeStoredMediaUrls([fileId]);
+      const { revokeRepairedMediaPreview } = await import("./media-store");
+      revokeRepairedMediaPreview(fileId);
     } catch (error) {
       console.warn("[media] repaired attachment preview cleanup unavailable", error);
     }
@@ -488,7 +499,16 @@ async function readAvailableStoredBlob(fileId: string): Promise<BlobRecord | und
 export async function getBlob(fileId: string): Promise<BlobRecord | undefined> {
   const stored = await readAvailableStoredBlob(fileId);
   if (!stored || !isProtectedBlobRow(stored)) return stored;
-  const opened = await revealCompletedBlob(stored);
+  let opened:BlobRecord;
+  try { opened=await revealCompletedBlob(stored); }
+  catch(error) {
+    // Do not delete the only surviving copy or treat key/storage failure
+    // as missing. A received cache can be requested from its signed peer;
+    // replacement reauthenticates the exact failed generation at commit.
+    if (stored.origin==="received" && error instanceof ProtectedBlobAuthenticationError)
+      return undefined;
+    throw error;
+  }
   const current = await dxdb.transaction("r", [dxdb.lifecycle, dxdb.blobs], async () => {
     if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return undefined;
     return dxdb.blobs.get(fileId);

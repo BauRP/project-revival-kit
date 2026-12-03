@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { importLocalRecordKey } from "../local-record-crypto";
 import { sealCompletedBlob, openCompletedBlob, validStoredBlobShape, sameProtectedBlobGeneration, createCompletedBlobReader,
-  PROTECTED_BLOB_CHUNK_BYTES, PROTECTED_BLOB_MIME } from "../protected-blob-format";
+  PROTECTED_BLOB_CHUNK_BYTES, PROTECTED_BLOB_MIME, ProtectedBlobAuthenticationError } from "../protected-blob-format";
 import { verifiedBlobSize, isMatchingReceivedCache, needsReceivedCacheRepair } from "../media-cache-policy";
 import { assertExportSnapshotSafe } from "../backup-snapshot-policy";
 import type { BlobRecord } from "../dexie-db";
@@ -130,4 +130,20 @@ describe("attachment reader cancellation and bounded concurrency", () => {
       await expect(pending).rejects.toThrow(/closed/);
     }
   });
+});
+
+
+it("distinguishes same-length GCM damage from unavailable key and malformed storage",async()=>{
+  const k=await key(12);
+  const sealed=await sealCompletedBlob(k,row(new Blob(["private"])));
+  const last=new Uint8Array(await sealed.data.slice(-1).arrayBuffer());
+  last[0]^=1;
+  const corrupt={...sealed,data:new Blob([sealed.data.slice(0,-1),last],{type:PROTECTED_BLOB_MIME})};
+  expect(validStoredBlobShape(corrupt)).toBe(true);
+  await expect(openCompletedBlob(k,corrupt)).rejects.toBeInstanceOf(ProtectedBlobAuthenticationError);
+  await expect(openCompletedBlob(null,sealed)).rejects.not.toBeInstanceOf(ProtectedBlobAuthenticationError);
+  await expect(openCompletedBlob(k,{...sealed,data:sealed.data.slice(0,-1)})).rejects.not.toBeInstanceOf(ProtectedBlobAuthenticationError);
+  const repaired=await sealCompletedBlob(k,row(new Blob(["private"])));
+  expect(sameProtectedBlobGeneration(sealed,repaired)).toBe(false);
+  expect(await (await openCompletedBlob(k,repaired)).data.text()).toBe("private");
 });

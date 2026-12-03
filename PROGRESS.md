@@ -5,25 +5,25 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **87,6%**, проверенный кодовый SHA `0321dcdd8eec5d2d7e13a75ed8644850ba2abd83` (build-510 completed/success). Предварительная готовность **88,0%** (текущий пакет +0,4 п.п.; предыдущие +0,3 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
+> Подтверждённая инженерная оценка **87,6%**, проверенный кодовый SHA `0321dcdd8eec5d2d7e13a75ed8644850ba2abd83`. Предварительная готовность **88,3%** (текущий пакет +0,3 п.п.; предыдущие +0,4 ожидают точного CI). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
 
 **1. 🟢 Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,5%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,5%** · 🟩 +0,8% (предв.) · ранее +0,9% (ожидает CI)
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,6%** · 🟩 +0,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,6%** · 🟩 +0,3% (предв.) · ранее +0,4% (ожидает CI)
 
 **4. Резервные копии**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,1%** · 0
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86%** · 0 · ранее +0,2% (ожидает CI)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74%** · 🟩 +0,3% (предв.) · ранее +0,6% (ожидает CI)
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,1%** · 0
@@ -38,10 +38,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,4%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59%** · 🟩 +0,2% (предв.) · ранее +0,5% (ожидает CI)
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,5%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,5%** · 🟩 +0,4% (предв.) · ранее +0,3% (ожидает CI)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,4%** · 0
@@ -50,7 +50,7 @@
 `▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **42,3%** · 0
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **41,6%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **41,6%** · 🟩 +0,4% (предв.) · ранее +0,2% (ожидает CI)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38,1%** · 0
@@ -69,7 +69,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 6, 3, 20, 5, 17, 4, 7, 8, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 87,6% · **Предварительная готовность:** 88,0% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 87,6% · **Предварительная готовность:** 88,3% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
+
+## 2026-12-03 — восстановление полученных файлов с повреждённым GCM-тегом
+
+- Build-511 https://github.com/BauRP/project-revival-kit/actions/runs/47040446591 exact SHA de7df57d73c087f931feeedb52d8a3ff5ff90dc1: in_progress/pending. Previous +0,4 pending separately.
+- #12/#2/#6/#5/#9/#14: same-length protected received cache with failed AES-GCM authentication is eligible for refetch without deleting its old bytes. Distinguish crypto OperationError from key-unavailable, storage and shape errors. Retransmission reauthenticates prior bytes, prepares new encrypted generation before transaction, replaces only exact failed received generation under live signed parent/revocation/consumption and request checks; no local/unknown-origin overwrite. Healthy duplicates still reused. Repair invalidates cached URL without cancelling the repairing download; deletion still cancels both. One focused regression covers tag damage, missing key, malformed length and new generation. A GCM failure cannot distinguish wrong key from damage; replacement restricted to received cache, fresh authenticated source, and existing exact-generation check. No schema/wire/dependencies.
+- Current estimate #12 +0,8, #2 +0,4, #6 +0,3, #5 +0,3, #9 +0,4, #14 +0,2; overall +0,3 to 88,3% preliminary. Other directions zero. Existing push CI only, no local APK build. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged; user hardware excluded. Remaining full metadata, closed-WebView autonomous delivery and Kazakh speech.
 
 ## 2026-12-03 — восстановление завершённых загрузок и отмена сборки
 

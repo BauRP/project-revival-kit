@@ -136,18 +136,22 @@ export function registerStoredMediaUrl(fileId: string, data: Blob): string {
   return url;
 }
 
+/** A repaired received file invalidates the old cached URL, but not the
+ * download that just repaired it. Deletion/consumption still cancel both. */
+export function revokeRepairedMediaPreview(fileId:string):void {
+  const url=blobUrlCache.get(fileId);
+  if (!url) return;
+  blobUrlCache.delete(fileId);
+  URL.revokeObjectURL(url);
+  forgetTranscriptionsForAudio(url);
+}
 /** Cancel an unresolved preview as well as revoking an existing URL.
  * A delayed header read or Tor response must not recreate the revoked URL. */
 export function revokeStoredMediaUrls(fileIds: readonly string[]): void {
   for (const id of fileIds) {
     const flight = inFlight.get(id);
     if (flight) flight.cancelled = true;
-    const url = blobUrlCache.get(id);
-    if (url) {
-      blobUrlCache.delete(id);
-      URL.revokeObjectURL(url);
-      forgetTranscriptionsForAudio(url);
-    }
+    revokeRepairedMediaPreview(id);
   }
 }
 
