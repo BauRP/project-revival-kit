@@ -13,3 +13,9 @@ if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$REPOR
 adb shell am instrument -w -r -e class com.baurp.trivochat.SecureVaultIntegrationTest com.baurp.trivochat.test/androidx.test.runner.AndroidJUnitRunner | tee "$REPORT"
 grep -F 'OK (1 test)' "$REPORT"
 if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$REPORT"; then exit 1; fi
+
+# Exercise actual registered plugins through the installed WebView, not just
+# direct Java calls. Reuse the same API35 instance and instrumentation APK.
+adb shell am instrument -w -r -e class com.baurp.trivochat.NativeBridgeIntegrationTest com.baurp.trivochat.test/androidx.test.runner.AndroidJUnitRunner | tee "$REPORT"
+grep -F 'OK (1 test)' "$REPORT"
+if grep -Eq 'FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$REPORT"; then exit 1; fi

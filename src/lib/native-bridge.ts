@@ -17,6 +17,22 @@ import { Capacitor } from "@capacitor/core";
 import { isBrowser, isNative, hasNativePlugin } from "@/lib/platform";
 
 let readyPromise: Promise<void> | null = null;
+let bridgeGateSettled = false;
+
+/** The timeout and the event share one cleanup path. Native startup may
+ * omit deviceready, but a fallback must not retain a document listener. */
+function waitForDocumentEvent(event: string, timeoutMs: number): Promise<void> {
+  return new Promise(resolve => {
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = () => {
+      clearTimeout(timer);
+      document.removeEventListener(event, finish);
+      resolve();
+    };
+    timer = setTimeout(finish, timeoutMs);
+    document.addEventListener(event, finish, { once: true });
+  });
+}
 
 function waitForDomReady(): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -28,13 +44,8 @@ function waitForDomReady(): Promise<void> {
       resolve();
       return;
     }
-    const onReady = () => {
-      document.removeEventListener("DOMContentLoaded", onReady);
-      resolve();
-    };
-    document.addEventListener("DOMContentLoaded", onReady, { once: true });
     // Hard safety net: never hang the boot sequence on a missing event.
-    setTimeout(resolve, 4000);
+    void waitForDocumentEvent("DOMContentLoaded", 4000).then(resolve);
   });
 }
 
@@ -46,32 +57,28 @@ function waitForDeviceReady(): Promise<void> {
     }
     // Capacitor 8 exposes the bridge synchronously once the WebView is wired.
     try {
-      const bridged = (window as unknown as { Capacitor?: { isNative?: boolean } }).Capacitor;
-      if (bridged?.isNative) {
+      const bridged = (window as unknown as { Capacitor?: { nativePromise?: unknown } }).Capacitor;
+      if (Capacitor.isNativePlatform() && typeof bridged?.nativePromise === "function") {
         resolve();
         return;
       }
     } catch {
       /* fall through to the event path */
     }
-    const onDeviceReady = () => {
-      document.removeEventListener("deviceready", onDeviceReady);
-      resolve();
-    };
-    document.addEventListener("deviceready", onDeviceReady, { once: true });
     // Capacitor apps without Cordova plugins may never emit `deviceready`.
-    setTimeout(resolve, 3000);
+    void waitForDocumentEvent("deviceready", 3000).then(resolve);
   });
 }
 
 /** Resolves when it is safe to touch native plugins (or right away on web). */
 export function whenBridgeReady(): Promise<void> {
+  // Browser/SSR calls must not permanently cache native readiness.
+  if (!isBrowser() || !isNative()) return Promise.resolve();
   if (readyPromise) return readyPromise;
   readyPromise = (async () => {
-    if (!isBrowser()) return;
-    if (!isNative()) return;
     await waitForDomReady();
     await waitForDeviceReady();
+    bridgeGateSettled = true;
   })();
   return readyPromise;
 }
@@ -131,5 +138,5 @@ export function bridgeInfo(): { platform: string; native: boolean; pluginsReady:
   } catch {
     platform = "web";
   }
-  return { platform, native, pluginsReady: readyPromise !== null };
+  return { platform, native, pluginsReady: native && bridgeGateSettled };
 }

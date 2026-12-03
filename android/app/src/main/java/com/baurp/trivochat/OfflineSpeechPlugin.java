@@ -47,14 +47,20 @@ public final class OfflineSpeechPlugin extends Plugin {
     private void requireActive(String id) {
         if (!live(id)) throw new IllegalStateException("Speech job cancelled");
     }
+    /** A recognizer/close failure must still settle its actual bridge call.
+     * Clear only the failed session; never cancel a different active job. */
+    private void rejectJob(PluginCall call, String id, String message) {
+        active.compareAndSet(id,null);
+        try { if (id.equals(owner)) release(); }
+        catch (Throwable ignored) { /* release() clears owned state in finally */ }
+        finally { call.reject(message); }
+    }
     private void submit(PluginCall call, String id, Runnable action) {
         try {
             worker.execute(() -> {
                 try { requireActive(id); action.run(); }
                 catch (Throwable error) {
-                    active.compareAndSet(id,null);
-                    if (id.equals(owner)) release();
-                    call.reject("Offline speech processing failed");
+                    rejectJob(call,id,"Offline speech processing failed");
                 }
             });
         } catch (RejectedExecutionException error) { call.reject("Speech engine busy"); }
@@ -170,9 +176,7 @@ public final class OfflineSpeechPlugin extends Plugin {
                     recognizer=new Recognizer(model,16000f);
                     requireActive(id); call.resolve();
                 } catch (Throwable failure) {
-                    active.compareAndSet(id,null);
-                    if (id.equals(owner)) release();
-                    call.reject("Offline model unavailable");
+                    rejectJob(call,id,"Offline model unavailable");
                 }
             });
         } catch (RejectedExecutionException failure) { active.compareAndSet(id,null); call.reject("Speech engine busy"); }
@@ -193,7 +197,9 @@ public final class OfflineSpeechPlugin extends Plugin {
             byte[] bytes=Base64.decode(encoded,Base64.NO_WRAP);
             try {
                 if (!id.equals(owner) || recognizer==null || bytes.length==0 || bytes.length>MAX_CHUNK ||
-                    (bytes.length&1)!=0 || received+bytes.length>MAX_BYTES) throw new IllegalArgumentException("Invalid PCM");
+                    (bytes.length&1)!=0 || received+bytes.length>MAX_BYTES ||
+                    !Base64.encodeToString(bytes,Base64.NO_WRAP).equals(encoded))
+                    throw new IllegalArgumentException("Invalid PCM");
                 received+=bytes.length;
                 if (recognizer.acceptWaveForm(bytes,bytes.length)) appendResult(recognizer.getResult());
                 requireActive(id); call.resolve();

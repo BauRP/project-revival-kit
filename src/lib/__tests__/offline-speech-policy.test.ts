@@ -23,3 +23,10 @@ describe("offline speech input privacy and bounds",()=>{
       expect(()=>validateSpeechAudioShape(args[0],args[1],args[2],args[3])).toThrow();
   });
 });
+
+
+it("rejects inconsistent sample count even when the reported duration is short",()=>{
+  expect(()=>validateSpeechAudioShape(1,16000,1,16000)).not.toThrow();
+  expect(()=>validateSpeechAudioShape(1,16000,1,4800000)).toThrow();
+  expect(()=>validateSpeechAudioShape(300,16000,1,4800001)).toThrow();
+});

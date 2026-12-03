@@ -81,6 +81,12 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
       finally { source.disconnect();source.buffer=null; }
     }
     check(job.signal);
+    // Check the actual resampled buffer, not only the original decoder's
+    // metadata. Never submit a truncated or mismatched sample rate.
+    validateSpeechAudioShape(mono.duration,mono.sampleRate,mono.numberOfChannels,mono.length);
+    if (mono.sampleRate!==STT_RATE || mono.numberOfChannels!==1 ||
+        Math.abs(mono.duration-decoded.duration)>1/STT_RATE+1/decoded.sampleRate)
+      throw new Error("Invalid resampled voice recording");
     await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal,nativeCancel);
     const samples=mono.getChannelData(0);
     const step=STT_CHUNK_BYTES/2;

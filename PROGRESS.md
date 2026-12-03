@@ -5,28 +5,28 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **84,6%**, проверенный кодовый SHA `e153e325947ba45c4ad896d626f2ffb556549a17`. Предварительная общая готовность **85,0%** (+0,4 п.п. текущего пакета). Предыдущий +0,4 п.п. подтверждён один раз build-500. График: подтверждённая готовность, прирост текущего пакета (предв.). Нумерация 1–20, подтверждённые 100% зелёным сверху, далее по убыванию, паузы внизу. [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
+> Подтверждённая инженерная оценка **85,0%**, проверенный кодовый SHA `4c9e57c454254cb76dc378ddbdfc79df3c1765d8`. Предварительная общая готовность **85,2%** (+0,2 п.п. текущего пакета). Предыдущий +0,4 п.п. подтверждён один раз build-501. График: подтверждённая готовность, прирост текущего пакета (предв.). Нумерация 1–20, подтверждённые 100% зелёным сверху, далее по убыванию, паузы внизу. [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
 
 **1. Автоматические испытания**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 🟩 +0,3% (предв.)
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,2%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 🟩 +0,1% (предв.)
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,9%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,5%** · 0
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,1%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,4%** · 🟩 +0,1% (предв.)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **82,7%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83%** · 0
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,4%** · 0
 
 **7. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70%** · 🟩 +0,1% (предв.)
 
 **8. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65%** · 0
@@ -35,13 +35,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,3%** · 0
 
 **10. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,2%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,2%** · 🟩 +0,6% (предв.)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,3%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,6%** · 0
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,2%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,3%** · 0
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0
@@ -53,10 +53,10 @@
 `▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **40,6%** · 0
 
 **16. Статус Tor**  
-`▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38%** · 0
+`▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38%** · 🟩 +0,1% (предв.)
 
 **17. Android 7–17**  
-`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,7%** · 0
+`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,7%** · 🟩 +0,3% (предв.)
 
 **18. Маскировка трафика**  
 `▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **19%** · 0
@@ -69,7 +69,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 3, 6, 20, 5, 17, 4, 8, 7, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 84,6% · **Предварительная готовность:** 85,0% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 85,0% · **Предварительная готовность:** 85,2% · **Прирост текущего пакета:** +0,2 п.п. (предв.).
+
+## 2026-12-03 — реальная граница Android bridge и устойчивость распознавания
+
+- Build-501 (https://github.com/BauRP/project-revival-kit/actions/runs/47026212397), exact code SHA 4c9e57c454254cb76dc378ddbdfc79df3c1765d8: completed/success, previous +0,4 credited once (85,0%). Build-502 docs-only 8b563680986a06f1521965215f09efcb2f4ee008 no code credit; no duplicate manual build.
+- #18/#19: added actual installed WebView Capacitor nativePromise integration through MainActivity, with bounded test waits, Tor status and malformed offset rejection, bound SecureVault round-trip and wrong AAD rejection, FLAG_SECURE native window check and cleanup, OfflineSpeech begin/append/finish/cancel and rejected unsupported/cancelled requests. Reuses existing API35 CI and synthetic silence; previous provider/recognizer tests retained. No new dependency, device/manual task or network dependency. #18 +0,3 preliminary only, 100% green ONLY after successful exact code CI; does not imply exhaustive all-plugin coverage or network/device accuracy.
+- #7/#12/#6: validate decoded duration versus sample count and verify actual mono 16kHz resampled buffer before native handoff; reject noncanonical PCM Base64, guarantee failed native recognition/cleanup settles the PluginCall. #17/#15/#19: readiness gate cleans timeout/event listeners, avoids web/SSR cache poisoning, checks nativePromise before skipping device event and reports gate settlement rather than mere promise allocation. Not proof of permission grants. One focused JS regression and real bridge scenario.
+- Estimates: #18 +0,3, #7 +0,6, #12 +0,1, #6 +0,1, #17 +0,1, #15 +0,1, #19 +0,3; overall +0,2 to 85,2% preliminary. Other directions zero. No local full build; existing push CI only. RU/KK real speech accuracy, full history metadata protection, autonomous closed-WebView delivery remain open. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged. User hardware checks excluded.
 
 ## 2026-12-03 — сверка точки продолжения по запросу владельца
 

@@ -16,7 +16,8 @@ export function validateSpeechAudioShape(duration: number, rate: number, channel
   if (!Number.isFinite(duration) || duration <= 0 || duration > STT_MAX_SECONDS ||
       !Number.isSafeInteger(rate) || rate < 8000 || rate > 192000 ||
       !Number.isSafeInteger(channels) || channels < 1 || channels > 8 ||
-      !Number.isSafeInteger(frames) || frames <= 0 || frames * channels > STT_MAX_DECODED_SAMPLES)
+      !Number.isSafeInteger(frames) || frames <= 0 || frames * channels > STT_MAX_DECODED_SAMPLES ||
+      frames > rate * STT_MAX_SECONDS || Math.abs(duration - frames / rate) > 1 / rate)
     throw new Error("Unsupported voice duration or decoded audio size");
 }
 export function encodeSpeechPcmChunk(samples: Float32Array): Uint8Array {

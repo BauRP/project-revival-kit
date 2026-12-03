@@ -436,3 +436,8 @@ trivo-sync-elite-main/
 ## 78. Независимое восстановление вложений и безопасность архивов (2026-12-03)
 
 - Tracked media retry lane is independent of outbound message drain, selects up to four oldest active partial transfers, verifies current request and durable parent/block/revocation/consumption before retries, checks cancellation again after sealing. Existing stop barrier includes media lane. No second queue or native closed-app delivery claim. Portable backup rejects malformed privacy flags/retention and mismatched history-protection namespace/revision; missing/null legacy deadlines retained. Native recovered signing-secret bytes are cleared even on invalid length. Four focused regression cases; no schema/wire/dependency change.
+
+
+## 79. Реальная граница Android bridge и устойчивость распознавания (2026-12-03)
+
+- Existing API35 CI launches installed MainActivity and exercises actual WebView nativePromise calls, checking Tor status/invalid offset, bound vault roundtrip and wrong context rejection, native FLAG_SECURE and speech begin/append/finish/cancel with synthetic silence. Provider and English inference tests retained. Native readiness gate clears event listeners on timeout and tracks settlement. Speech validates reported duration against frames, actual resampled mono 16kHz buffer, canonical PCM, and guarantees failed call rejection even on cleanup failure. No schema/wire/dependency changes; exact CI pending. No claim of real RU/KK accuracy, all-plugin exhaustive coverage or closed-WebView delivery.
