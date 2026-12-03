@@ -3,6 +3,26 @@ export function deniedByHistoryProtection(enabled: boolean, patch: Record<string
   return enabled && ("isEdited" in patch || "editedText" in patch || "deletedForEveryone" in patch);
 }
 
+/** Shared authority check for the UI, live delivery and portable archives.
+ * Missing means no setting; malformed existing records never mean disabled. */
+export function readHistoryProtectionAuthority(
+  row: { key?: unknown; chatKey?: unknown; messageId?: unknown; updatedAt?: unknown; data?: unknown } | undefined,
+  peer: string, scope: "local" | "remote",
+): { enabled: boolean; updatedAt: number } | undefined {
+  if (!row) return undefined;
+  const data = row.data;
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Error("Invalid history protection authority");
+  const state = data as Record<string, unknown>;
+  if (row.key !== `history-protection::${scope}::${peer}` ||
+      row.chatKey !== `history-protection-${scope}` || row.messageId !== peer ||
+      typeof state.enabled !== "boolean" || typeof state.updatedAt !== "number" ||
+      !Number.isSafeInteger(state.updatedAt) || state.updatedAt <= 0 ||
+      row.updatedAt !== state.updatedAt)
+    throw new Error("Invalid history protection authority");
+  return { enabled: state.enabled, updatedAt: state.updatedAt };
+}
+
 /** Existing but corrupted per-chat protection must never silently become
  * "disabled" during an authenticated remote edit/delete delivery.
  * A missing record still means the user has not enabled protection.
@@ -11,8 +31,14 @@ export function deniedByHistoryProtection(enabled: boolean, patch: Record<string
 export function deniedByStoredHistoryProtection(
   record: { data?: unknown } | undefined,
   patch: Record<string, unknown>,
+  peer?: string,
 ): boolean {
   if (!record) return false;
+  if (peer !== undefined) {
+    try { return deniedByHistoryProtection(
+      readHistoryProtectionAuthority(record, peer, "local")!.enabled, patch); }
+    catch { return deniedByHistoryProtection(true, patch); }
+  }
   const data = record.data;
   const valid = !!data && typeof data === "object" && !Array.isArray(data) &&
     typeof (data as { enabled?: unknown }).enabled === "boolean" &&
@@ -30,12 +56,10 @@ export function isCurrentHistoryProtectionDispatch(
     data: Record<string, unknown> } | undefined,
   peer: string, enabled: unknown, updatedAt: unknown,
 ): boolean {
-  return !!row && row.chatKey === "history-protection-local" &&
-    row.messageId === peer && row.key === `history-protection::local::${peer}` &&
-    typeof enabled === "boolean" && typeof updatedAt === "number" &&
-    Number.isSafeInteger(updatedAt) && updatedAt > 0 &&
-    row.updatedAt === updatedAt && row.data?.updatedAt === updatedAt &&
-    row.data?.enabled === enabled;
+  try {
+    const state = readHistoryProtectionAuthority(row, peer, "local");
+    return !!state && state.enabled === enabled && state.updatedAt === updatedAt;
+  } catch { return false; }
 }
 
 

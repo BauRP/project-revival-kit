@@ -5,58 +5,58 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **85,0%**, проверенный кодовый SHA `4c9e57c454254cb76dc378ddbdfc79df3c1765d8`. Предварительная общая готовность **85,2%** (+0,2 п.п. текущего пакета). Предыдущий +0,4 п.п. подтверждён один раз build-501. График: подтверждённая готовность, прирост текущего пакета (предв.). Нумерация 1–20, подтверждённые 100% зелёным сверху, далее по убыванию, паузы внизу. [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
+> Подтверждённая инженерная оценка **85,0%**, проверенный кодовый SHA `4c9e57c454254cb76dc378ddbdfc79df3c1765d8`. Предварительная общая готовность **85,5%** (предыдущие +0,2 п.п. build-503 ещё не подтверждены, текущий пакет +0,3 п.п.). График: подтверждённая готовность, прирост текущего пакета (предв.), предыдущий ожидающий прирост отдельно. Нумерация 1–20; подтверждённые 100% зелёным сверху, далее по убыванию; паузы внизу.
 
 **1. Автоматические испытания**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 · ранее +0,3% (build-503 ожидает)
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 0 · ранее +0,1% (build-503 ожидает)
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,5%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,5%** · 🟩 +0,2% (предв.)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,4%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,4%** · 🟩 +0,5% (предв.) · ранее +0,1% (build-503 ожидает)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83%** · 🟩 +0,7% (предв.)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,4%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,4%** · 🟩 +0,3% (предв.)
 
 **7. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70%** · 0 · ранее +0,1% (build-503 ожидает)
 
 **8. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65%** · 🟩 +0,4% (предв.)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,3%** · 🟩 +0,6% (предв.)
 
 **10. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,2%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,2%** · 0 · ранее +0,6% (build-503 ожидает)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,6%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,6%** · 🟩 +0,1% (предв.)
 
 **12. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,3%** · 0
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 🟩 +0,1% (предв.)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **42,2%** · 0
+`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **42,2%** · 🟩 +0,1% (предв.)
 
 **15. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **40,6%** · 0
 
 **16. Статус Tor**  
-`▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38%** · 0 · ранее +0,1% (build-503 ожидает)
 
 **17. Android 7–17**  
-`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,7%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **28,7%** · 0 · ранее +0,3% (build-503 ожидает)
 
 **18. Маскировка трафика**  
 `▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **19%** · 0
@@ -69,7 +69,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 3, 6, 20, 5, 17, 4, 8, 7, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 85,0% · **Предварительная готовность:** 85,2% · **Прирост текущего пакета:** +0,2 п.п. (предв.).
+**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 85,0% · **Предварительная готовность:** 85,5% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
+
+## 2026-12-03 — единая проверка защиты истории и безопасная доставка
+
+- Build-503 (https://github.com/BauRP/project-revival-kit/actions/runs/47028345543), exact code SHA 7a977e8715c8366d45f0c405eb59b0576dd1f67c: pending at start; build-502 docs-only in_progress; confirmed build-501 success remains 85,0%. Prior +0,2 pending separately, not credited twice. #18 99,7 +0,3 pending exact native bridge CI.
+- #20/#6/#3: canonical history protection authority shared by live edit/delete enforcement, local and remote UI reads, local toggle and backup validation. A corrupt existing local row fails closed; ordinary pin unaffected. Signed newer remote updates repair damaged advisory rows without rolling back valid indexed revision, revoked contacts cannot publish new toggles. #5/#6/#11/#10: final queued frame and revocation check immediately before Tor socket, exact protection revision rechecked, deleted text denied. Removed-contact marker blocks new text commit; queued private frames retained for explicit re-add, not silently deleted. Protocol deletion/control events unaffected. No guarantee of canceling an already submitted socket.
+- #4: failure persisting one schedule's retry does not abort independent due items. #8/#14: global notification cleanup cancels pending before clearing delivered; browser alert rechecks durable eligibility after display and withdraws only its own alert on denial/read error. OS/browser may already have displayed content. Two new regressions, no dependencies/schema/wire/native queue.
+- Current estimate #20 +0,7, #6 +0,5, #3 +0,2, #5 +0,3, #4 +0,4, #8 +0,6, #14 +0,1, #11 +0,1, #10 +0,1; overall +0,3 to 85,5% preliminary including prior +0,2. Not measured coverage/security. Other directions zero. Existing push CI, no local full build. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged; manual hardware excluded. Next: verify exact bridge result, full private history metadata, closed-WebView delivery and RU/KK real speech.
 
 ## 2026-12-03 — реальная граница Android bridge и устойчивость распознавания
 

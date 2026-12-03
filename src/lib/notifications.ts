@@ -43,14 +43,16 @@ export function clearPrivateNotifications(): Promise<void> {
     if (!isNative()) return;
     // Both pending and delivered alerts can contain a previous private preview.
     // Attempt both even if one OS call fails, and report incomplete cleanup.
-    const outcomes = await Promise.allSettled([
-      (async () => {
-        const { notifications } = await LocalNotifications.getPending();
-        if (notifications.length) await LocalNotifications.cancel({ notifications });
-      })(),
-      LocalNotifications.removeAllDeliveredNotifications(),
-    ]);
-    if (outcomes.some(result => result.status === "rejected"))
+    // Cancel pending first: an alert could otherwise move to delivered
+    // after a concurrent removeAll call already emptied the tray.
+    let failed = false;
+    try {
+      const { notifications } = await LocalNotifications.getPending();
+      if (notifications.length) await LocalNotifications.cancel({ notifications });
+    } catch { failed = true; }
+    try { await LocalNotifications.removeAllDeliveredNotifications(); }
+    catch { failed = true; }
+    if (failed)
       throw new Error("Unable to clear all previous notifications");
   });
   clearingNotifications = work;
@@ -123,6 +125,14 @@ export async function notifyIncomingMessage(
             browserNotifications.delete(oldest);
             oldest.close();
           }
+        }
+      }
+      if (recheck && stillCurrent()) {
+        let allowed = false;
+        try { allowed = await allowedNow(); } catch { /* fail closed */ }
+        if (!allowed && stillCurrent() && typeof notification.close === "function") {
+          browserNotifications.delete(notification);
+          notification.close();
         }
       }
     } catch (error) {

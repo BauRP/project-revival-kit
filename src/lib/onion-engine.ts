@@ -62,7 +62,7 @@ import { validateSharedProfile, makeSharedProfile } from "./profile-wire";
 import { chooseProfileQueueAction, profileRetryDecision } from "./profile-sync-policy";
 import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
 import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
-  historyProtectionRetryDecision, chooseHistoryProtectionQueueAction } from "./history-protection-policy";
+  historyProtectionRetryDecision, chooseHistoryProtectionQueueAction, readHistoryProtectionAuthority } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
 import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch } from "./media-retry-policy";
@@ -489,6 +489,8 @@ export async function onionSendTextMessage(
     if (accountDeletionPending) throw new Error("Account deletion in progress");
     return dxdb.transaction("rw", [dxdb.messages, dxdb.outbox, dxdb.lifecycle], async () => {
       if (accountDeletionPending) throw new Error("Account deletion in progress");
+      if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(to))))
+        throw new Error("Recipient has been removed");
       const current = await dxdb.messages.get(id);
       const queued = await dxdb.outbox.get(id);
       const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
@@ -826,6 +828,25 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     });
     if (!eligible) return "skipped";
   }
+  // Last durable admission after asynchronous authentication/preference
+  // work. A removed peer must not receive old private frames. Keep the
+  // sealed queue retryable; explicit re-adding the peer may restore access.
+  // Privacy control events (deletion, acknowledgments) remain independent.
+  const currentFrame = await dxdb.transaction("r", [dxdb.outbox, dxdb.lifecycle], async () => {
+    const current = await dxdb.outbox.get(id);
+    if (!current || !sameOutboxFrameForResult(current, rec)) return false;
+    if (rec.kind === "text_message" || rec.kind === "message_reaction" ||
+        rec.kind === "profile_update" || rec.kind === "history_protection") {
+      if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(rec.peer)))) return false;
+    }
+    if (rec.kind === "history_protection")
+      return historyProtectionRetryDecision(
+        await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
+    if (rec.kind === "text_message")
+      return !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
+    return true;
+  });
+  if (!currentFrame) return "skipped";
   const ok = await ship(rec.peer, rec.frame, rec.id);
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
@@ -1300,12 +1321,21 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       const from = String(payload.from || "");
       if (typeof enabled !== "boolean" || typeof time !== "number" ||
           !Number.isSafeInteger(time) || time <= 0 || time > Date.now() + 600_000 ||
-          !(await dxdb.contacts.get(from))) {
+          !(await dxdb.contacts.get(from)) ||
+          hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(from)))) {
         rejected = true;
       } else {
         const key = `history-protection::remote::${from}`;
         const previous = await dxdb.lifecycle.get(key);
-        if (!previous || Number(previous.data.updatedAt || 0) < time) {
+        // A valid signed update may repair a damaged remote advisory row,
+        // but must not roll back its last structurally valid indexed revision.
+        let priorRevision = 0;
+        try { priorRevision = readHistoryProtectionAuthority(previous, from, "remote")?.updatedAt ?? 0; }
+        catch {
+          if (previous && Number.isSafeInteger(previous.updatedAt) && previous.updatedAt > 0)
+            priorRevision = previous.updatedAt;
+        }
+        if (time > priorRevision) {
           await dxdb.lifecycle.put({ key, chatKey: "history-protection-remote",
             messageId: from, data: { enabled, updatedAt: time }, updatedAt: time });
           fresh = true;
@@ -1330,7 +1360,7 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
         }
         const patch = patchInput as Record<string, unknown>;
         const protectedRecord = await dxdb.lifecycle.get(`history-protection::local::${sender}`);
-        if (deniedByStoredHistoryProtection(protectedRecord, patch)) {
+        if (deniedByStoredHistoryProtection(protectedRecord, patch, sender)) {
           rejected = true;
           await dxdb.inbox_raw.delete(rawId);
           return;

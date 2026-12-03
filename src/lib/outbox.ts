@@ -493,15 +493,21 @@ async function fireDue() {
       console.warn("[outbox] scheduled delivery deferred");
       // Retain the same immutable identity; never resurrect an item cancelled
       // during an async send or replace a newly scheduled item with old data.
-      await serialized(async () => {
-        if (closed) return;
-        await updateScheduledIfCurrent(item, (store, current) => {
-          const retryNow = Date.now();
-          store.put(scheduledRetentionExpired(current, retryNow)
-            ? nextScheduledExpiryRetry(current, retryNow)
-            : nextScheduledRetry(current, retryNow));
+      try {
+        await serialized(async () => {
+          if (closed) return;
+          await updateScheduledIfCurrent(item, (store, current) => {
+            const retryNow = Date.now();
+            store.put(scheduledRetentionExpired(current, retryNow)
+              ? nextScheduledExpiryRetry(current, retryNow)
+              : nextScheduledRetry(current, retryNow));
+          });
         });
-      });
+      } catch {
+        // Keep the original durable row. A failed retry write for one
+        // schedule must not prevent processing independent due items.
+        console.warn("[outbox] scheduled retry persistence deferred");
+      }
     }
   }
   } finally {

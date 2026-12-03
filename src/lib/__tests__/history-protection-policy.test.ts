@@ -86,3 +86,18 @@ describe("retry protection choice reconciliation", () => {
       .toEqual({retireIds:["old","current","legacy"]});
   });
 });
+
+
+import { readHistoryProtectionAuthority } from "../history-protection-policy";
+it("requires canonical identity and revision on the live destructive-action boundary",()=>{
+  const row={key:"history-protection::local::peer",chatKey:"history-protection-local",
+    messageId:"peer",updatedAt:10,data:{enabled:false,updatedAt:10}};
+  const patch={editedText:"changed"};
+  expect(deniedByStoredHistoryProtection(row,patch,"peer")).toBe(false);
+  for(const bad of [{...row,updatedAt:11},{...row,messageId:"other"},{...row,key:"wrong"},
+    {...row,chatKey:"history-protection-remote"}]) {
+    expect(()=>readHistoryProtectionAuthority(bad,"peer","local")).toThrow();
+    expect(deniedByStoredHistoryProtection(bad,patch,"peer")).toBe(true);
+    expect(deniedByStoredHistoryProtection(bad,{pinnedAt:10},"peer")).toBe(false);
+  }
+});

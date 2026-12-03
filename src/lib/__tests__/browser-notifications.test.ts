@@ -110,3 +110,19 @@ describe("notification privacy changes", () => {
     expect(() => saveNotificationPreference("trivo-hide-content", true)).not.toThrow();
   });
 });
+
+
+it("withdraws a browser alert when the committed message is revoked after display",async()=>{
+  const close=vi.fn();
+  vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification {
+    static permission="granted";
+    close=close;
+  }
+  vi.stubGlobal("Notification",AllowedNotification);
+  vi.stubGlobal("localStorage",{getItem:()=>null});
+  const recheck=vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+  await notifyIncomingMessage("Peer","Private",{},recheck);
+  expect(recheck).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledOnce();
+});

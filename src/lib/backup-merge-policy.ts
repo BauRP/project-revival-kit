@@ -7,6 +7,7 @@
 import { consumedMediaKey, isConsumedMediaRecord } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, isIndependentLifecycleRecord } from "./message-deletion-policy";
 import { REMOVED_CONTACT_CHAT_KEY, isRemovedContactMarker } from "./contact-removal-policy";
+import { readHistoryProtectionAuthority } from "./history-protection-policy";
 
 export interface BackupLifecycleRow {
   key: string;
@@ -75,11 +76,10 @@ export function assertPortableLifecycleAuthority(row: BackupLifecycleRow): void 
   if (key.startsWith("history-protection::") || row.chatKey.startsWith("history-protection")) {
     const scope = row.chatKey === "history-protection-local" ? "local" :
       row.chatKey === "history-protection-remote" ? "remote" : null;
-    if (!scope || key !== `history-protection::${scope}::${row.messageId}` ||
-        typeof row.data?.enabled !== "boolean" ||
-        !Number.isSafeInteger(row.data?.updatedAt) || (row.data.updatedAt as number) <= 0 ||
-        (row as BackupLifecycleRow & { updatedAt?: number }).updatedAt !== row.data.updatedAt)
-      throw new Error("Invalid backup history protection authority");
+    try {
+      if (!scope) throw new Error("Invalid scope");
+      readHistoryProtectionAuthority(row, row.messageId, scope);
+    } catch { throw new Error("Invalid backup history protection authority"); }
   }
 }
 

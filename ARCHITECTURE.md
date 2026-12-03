@@ -441,3 +441,8 @@ trivo-sync-elite-main/
 ## 79. Реальная граница Android bridge и устойчивость распознавания (2026-12-03)
 
 - Existing API35 CI launches installed MainActivity and exercises actual WebView nativePromise calls, checking Tor status/invalid offset, bound vault roundtrip and wrong context rejection, native FLAG_SECURE and speech begin/append/finish/cancel with synthetic silence. Provider and English inference tests retained. Native readiness gate clears event listeners on timeout and tracks settlement. Speech validates reported duration against frames, actual resampled mono 16kHz buffer, canonical PCM, and guarantees failed call rejection even on cleanup failure. No schema/wire/dependency changes; exact CI pending. No claim of real RU/KK accuracy, all-plugin exhaustive coverage or closed-WebView delivery.
+
+
+## 80. Единая проверка защиты истории и безопасная доставка (2026-12-03)
+
+- Shared canonical history-protection validation covers UI, live enforcement and portable archives. Invalid local choice fails closed; newer signed remote choice may repair an invalid advisory row without indexed revision rollback. Removed contacts cannot publish protection updates or receive new text commits/old private frames until explicitly restored. Final exact queue frame/authority check precedes socket; control events unchanged and in-flight socket not recallable. Notification cleanup cancels pending then delivered; browser post-display eligibility check closes only its own stale alert. Scheduled retry persistence error isolated from other due items. No schema/wire/dependency/native queue changes; two targeted regressions; CI pending.

@@ -11,6 +11,7 @@ import { isValidOnion } from "./onion-id";
 import { onionOnConnectionChange, onionRegisterIncomingListener, onionSendDispatch } from "./onion-engine";
 import { ProfileReconnectGate } from "./profile-sync-policy";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
+import { readHistoryProtectionAuthority } from "./history-protection-policy";
 
 export interface HistoryProtectionState {
   enabled: boolean;
@@ -68,15 +69,11 @@ export function parseHistoryProtectionState(data?: Record<string, unknown>): His
 }
 export async function getLocalHistoryProtection(peer: string): Promise<HistoryProtectionState> {
   const record = await dxdb.lifecycle.get(localProtectionKey(peer));
-  if (record && !record.data)
-    throw new Error("History protection record is corrupted");
-  return parseHistoryProtectionState(record?.data);
+  return readHistoryProtectionAuthority(record, peer, "local") ?? { enabled: false, updatedAt: 0 };
 }
 export async function getRemoteHistoryProtection(peer: string): Promise<HistoryProtectionState> {
   const record = await dxdb.lifecycle.get(remoteProtectionKey(peer));
-  if (record && !record.data)
-    throw new Error("History protection record is corrupted");
-  return parseHistoryProtectionState(record?.data);
+  return readHistoryProtectionAuthority(record, peer, "remote") ?? { enabled: false, updatedAt: 0 };
 }
 export async function assertRemoteHistoryAllowsChanges(peer: string): Promise<void> {
   const state = await getRemoteHistoryProtection(peer);
@@ -87,16 +84,12 @@ export async function assertRemoteHistoryAllowsChanges(peer: string): Promise<vo
 export async function setLocalHistoryProtection(
   self: string, peer: string, enabled: boolean,
 ): Promise<HistoryProtectionState> {
-  if (!isValidOnion(self) || !isValidOnion(peer) || self === peer)
+  if (typeof enabled !== "boolean" || !isValidOnion(self) || !isValidOnion(peer) || self === peer)
     throw new Error("History protection requires a valid peer chat");
   const state = await dxdb.transaction("rw", dxdb.lifecycle, async () => {
     const prev = await dxdb.lifecycle.get(localProtectionKey(peer));
     const updatedAt = nextProtectionUpdateAt(
-      (() => {
-        if (prev && !prev.data)
-          throw new Error("History protection record is corrupted");
-        return parseHistoryProtectionState(prev?.data).updatedAt;
-      })(), Date.now(),
+      readHistoryProtectionAuthority(prev, peer, "local")?.updatedAt ?? 0, Date.now(),
     );
     const record: LifecycleRecord = {
       key: localProtectionKey(peer),
