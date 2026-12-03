@@ -129,3 +129,24 @@ export async function recoverReactionBatches<T>(
   await Promise.all(Array.from({ length: Math.min(4, keys.length) }, worker));
   return recovered;
 }
+
+/** Bounded cryptographic parent checks for reaction history. Preserve input
+ * order; missing or unauthenticatable rows have no display authority. */
+export async function authenticateReactionParentBatch<T>(
+  rows: readonly (T | undefined)[],
+  authenticate: (row: T) => Promise<T | undefined>,
+): Promise<(T | undefined)[]> {
+  const result: (T | undefined)[] = new Array(rows.length).fill(undefined);
+  let next = 0;
+  const worker = async () => {
+    while (next < rows.length) {
+      const index = next++;
+      const row = rows[index];
+      if (row === undefined) continue;
+      try { result[index] = await authenticate(row); }
+      catch { /* a damaged parent is not authorization to display reactions */ }
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(8,rows.length)},worker));
+  return result;
+}

@@ -37,3 +37,13 @@ describe("current durable reaction and conversation isolation", () => {
     expect(visibleReactionActors(actors,undefined,"peer",false,true)).toBeUndefined();
   });
 });
+
+import { authenticateReactionParentBatch } from "../reaction-policy";
+it("authenticates live reaction parents independently and preserves snapshot order", async () => {
+  const first={id:"first"}, broken={id:"broken"}, last={id:"last"};
+  const result=await authenticateReactionParentBatch([first,broken,undefined,last],async row=>{
+    if(row===broken)throw new Error("Authentication failed");
+    return row;
+  });
+  expect(result).toEqual([first,undefined,undefined,last]);
+});

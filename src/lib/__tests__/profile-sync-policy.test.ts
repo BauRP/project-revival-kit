@@ -100,3 +100,39 @@ describe("coalesced profile publication", () => {
       .toEqual({reuseId:"current",retireIds:[]});
   });
 });
+
+import { publishProfilePeers, createProfileRecovery } from "../profile-sync-policy";
+
+it("keeps independent peers progressing past one slow or failing peer", async () => {
+  let release!: () => void;
+  const slow = new Promise<void>(resolve => { release = resolve; });
+  const seen: string[] = [];
+  const task = publishProfilePeers(["slow","bad","c","d","e","f"], async peer => {
+    seen.push(peer);
+    if (peer === "slow") await slow;
+    if (peer === "bad") throw new Error("unavailable");
+  });
+  for (let i=0;i<12;i++) await Promise.resolve();
+  expect(seen).toContain("f");
+  release();
+  expect(await task).toBe(1);
+});
+it("recovers one current profile per ready epoch without overlapping old work", async () => {
+  let finish!: () => void;
+  const slow = new Promise<void>(resolve => {finish=resolve;});
+  const seen: string[] = [];
+  let oldActive: (()=>boolean)|undefined;
+  const ready = createProfileRecovery(async (owner, active) => {
+    seen.push(owner);
+    if (seen.length === 1) { oldActive=active; await slow; }
+  }, () => {});
+  ready("owner");ready("owner");
+  ready(null);ready("owner");
+  expect(oldActive?.()).toBe(false);
+  expect(seen).toEqual(["owner"]);
+  finish();
+  for(let i=0;i<12;i++) await Promise.resolve();
+  expect(seen).toEqual(["owner","owner"]);
+  ready("owner");
+  expect(seen).toHaveLength(2);
+});

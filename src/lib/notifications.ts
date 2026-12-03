@@ -113,8 +113,9 @@ export async function notifyIncomingMessage(
       if (typeof window === "undefined" || !("Notification" in window) ||
           Notification.permission !== "granted") return;
       if (!await allowedNow() || !stillCurrent() || Notification.permission !== "granted") return;
+      const hidePreview = preference("trivo-hide-content", true);
       const { title: safeTitle, body: safeBody } =
-        safeNotificationText(title, body, preference("trivo-hide-content", true), currentNotificationLanguage());
+        safeNotificationText(title, body, hidePreview, currentNotificationLanguage());
       const notification = new Notification(safeTitle, { body: safeBody });
       if (typeof notification.close === "function") {
         browserNotifications.add(notification);
@@ -127,9 +128,12 @@ export async function notifyIncomingMessage(
           }
         }
       }
-      if (recheck && stillCurrent()) {
+      if (stillCurrent()) {
         let allowed = false;
-        try { allowed = await allowedNow(); } catch { /* fail closed */ }
+        try {
+          allowed = await allowedNow() && Notification.permission === "granted" &&
+            (hidePreview || !preference("trivo-hide-content", true));
+        } catch { /* fail closed */ }
         if (!allowed && stillCurrent() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
           notification.close();
@@ -148,8 +152,9 @@ export async function notifyIncomingMessage(
     // disabled alerts or hidden previews while the permission call ran.
     // Recheck both preferences immediately before scheduling private content.
     if (!await allowedNow() || !stillCurrent()) return;
+    const hidePreview = preference("trivo-hide-content", true);
     const { title: safeTitle, body: safeBody } =
-      safeNotificationText(title, body, preference("trivo-hide-content", true), currentNotificationLanguage());
+      safeNotificationText(title, body, hidePreview, currentNotificationLanguage());
     const id = nextLocalNotificationId();
     const pending = LocalNotifications.schedule({
       notifications: [
@@ -173,9 +178,13 @@ export async function notifyIncomingMessage(
     // A global privacy cleanup already owns its own tray-wide withdrawal.
     // Otherwise verify the durable state again after native scheduling.
     // A failed recheck is not permission to keep a private alert visible.
-    if (recheck && stillCurrent()) {
+    if (stillCurrent()) {
       let allowed = false;
-      try { allowed = await allowedNow(); } catch { /* fail closed */ }
+      try {
+        const permission = await LocalNotifications.checkPermissions();
+        allowed = permission.display === "granted" && await allowedNow() &&
+          (hidePreview || !preference("trivo-hide-content", true));
+      } catch { /* fail closed */ }
       if (!allowed && stillCurrent()) await withdrawNativeNotification(id);
     }
   } catch (error) {

@@ -126,3 +126,18 @@ it("withdraws a browser alert when the committed message is revoked after displa
   expect(recheck).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledOnce();
 });
+
+it("withdraws a posted browser preview after a direct privacy preference change",async()=>{
+  let hidden=false;
+  const close=vi.fn();
+  vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification {
+    static permission="granted";
+    close=close;
+    constructor(){hidden=true;}
+  }
+  vi.stubGlobal("Notification",AllowedNotification);
+  vi.stubGlobal("localStorage",{getItem:(key:string)=>key==="trivo-hide-content"?String(hidden):"true"});
+  await notifyIncomingMessage("Peer","Private");
+  expect(close).toHaveBeenCalledOnce();
+});

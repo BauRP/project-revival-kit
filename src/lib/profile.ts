@@ -16,9 +16,10 @@ import { getOrCreateIdentity } from "./crypto";
 import { onionFromPublicKey } from "./onion-id";
 import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
-import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, ensureLocalIdentity } from "./onion-engine";
+import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate, ProfileBroadcastQueue } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery } from "./profile-sync-policy";
+import { isTorServiceReady } from "./tor-status-policy";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -342,9 +343,9 @@ function releaseProfile(userId: string): void {
 const profilePublishQueue = new KeyedSerialQueue();
 const profileReconnectGate = new ProfileReconnectGate();
 
-async function publishProfileToPeer(peer: string, profile: UserProfile): Promise<void> {
+async function publishProfileToPeer(peer: string, profile: UserProfile, active: () => boolean = () => true): Promise<void> {
   await profilePublishQueue.run(peer, async () => {
-    if (!await hasActiveProfileContact(peer) ||
+    if (!active() || !await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
     // A slow earlier broadcast cannot publish a superseded local snapshot.
     const current = await exportMyProfileForBackup(profile.userId);
@@ -352,7 +353,7 @@ async function publishProfileToPeer(peer: string, profile: UserProfile): Promise
     if (await ensureLocalIdentity() !== current.userId ||
         !await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
-    if (!profileReconnectGate.begin(peer, current.updatedAt, Date.now())) return;
+    if (!active() || !profileReconnectGate.begin(peer, current.updatedAt, Date.now())) return;
     try {
       await onionSendDispatch(peer, {
         type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
@@ -384,25 +385,23 @@ const profileBroadcastQueue = new ProfileBroadcastQueue<UserProfile>(publishProf
 function publishProfileToContacts(profile: UserProfile): Promise<void> {
   return profileBroadcastQueue.run(profile);
 }
-async function publishProfilePass(profile: UserProfile): Promise<void> {
-  if (!isValidOnion(profile.userId)) return;
+async function publishProfilePass(profile: UserProfile, active: () => boolean = () => true): Promise<void> {
+  if (!active() || !isValidOnion(profile.userId)) return;
   const peers = (await getProfileSharingPeers()).filter((peer) => peer !== profile.userId);
-  const errors: unknown[] = [];
-  // Limit simultaneous encryption/sealing, IndexedDB writes and Tor dials
-  // rather than spawning thousands of outstanding promises on a large list.
-  for (let i = 0; i < peers.length; i += 4) {
-    const results = await Promise.allSettled(peers.slice(i, i + 4).map(async (peer) => {
-      // A contact blocked since the last profile update must not receive
-      // name, avatar or presence changes. Storage failure also blocks
-      // publication rather than assuming a permissive default.
-      await publishProfileToPeer(peer, profile);
-    }));
-    for (const result of results)
-      if (result.status === "rejected") errors.push(result.reason);
-  }
-  if (errors.length) throw new Error(
-    `Profile updates could not be queued for ${errors.length} contact(s)`);
+  const failed = await publishProfilePeers(peers, peer => publishProfileToPeer(peer, profile, active), active);
+  if (failed) throw new Error(`Profile updates could not be queued for ${failed} contact(s)`);
 }
+
+// A crash after saving the local profile but before the first peer queue
+// commit must not strand that revision until another manual edit. Recover
+// from the protected persisted source, not from a stale UI cache. Per-peer
+// serialization, membership checks and existing queue compaction still apply.
+const recoverProfileOnReady = createProfileRecovery(async (owner, active) => {
+  const current = await exportMyProfileForBackup(owner);
+  if (!active() || !current || current.updatedAt <= 0) return;
+  await publishProfilePass(current, active);
+}, () => console.warn("[profile] readiness synchronization deferred"));
+onionOnStatus(status => recoverProfileOnReady(isTorServiceReady(status) ? status.onion : null));
 
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "profile_update") return;

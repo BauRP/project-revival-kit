@@ -1,11 +1,12 @@
 import { readLegacyReactions } from "./legacy-reaction-migration";
-import { dxdb, type LifecycleRecord } from "./dexie-db";
+import { dxdb, type LifecycleRecord, type StoredMessage } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionRecoverReactionDispatch, ensureLocalIdentity } from "./onion-engine";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
+import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches, authenticateReactionParentBatch } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -47,21 +48,28 @@ export async function getReactions(chatId: string): Promise<ReactionMap> {
   const visible: ReactionMap = Object.create(null);
   // Read actual parent messages and tombstones in one snapshot, in bounded
   // batches. Do not surface reactions from another chat or expired history.
-  await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-    for (let start = 0; start < ids.length; start += 256) {
-      const batch = ids.slice(start, start + 256);
+  for (let start = 0; start < ids.length; start += 128) {
+    const batch = ids.slice(start, start + 128);
+    const snapshots = await dxdb.messages.bulkGet(batch);
+    // Authenticate before using the parent as authority, but never await
+    // WebCrypto inside a Dexie transaction. Bad rows cannot hide healthy
+    // neighbors or authorize their own legacy reaction preview.
+    const verified = await authenticateReactionParentBatch(snapshots, authenticateReactionParent);
+    await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
       const [parents, tombstones] = await Promise.all([
         dxdb.messages.bulkGet(batch),
         dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey)),
       ]);
       for (let index = 0; index < batch.length; index++) {
         const parent = parents[index];
+        const snapshot: StoredMessage | undefined = verified[index];
+        if (!snapshot || !sameReactionParent(snapshot, parent)) continue;
         const actors = visibleReactionActors(map[batch[index]], parent, chatId,
           hasReactionDeletionMarker(tombstones[index]), isMessageWithinRetention(parent));
         if (actors && Object.keys(actors).length) visible[batch[index]] = actors;
       }
-    }
-  });
+    });
+  }
   return visible;
 }
 
@@ -187,7 +195,8 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   if (!active() || !isValidOnion(peer)) return false;
   // Do not revive an old queued reaction on reconnect after the user blocked
   // this contact. Keep the pending marker so a later unblock can retry.
-  if (!chatAllowsOutbound(await getChatPreferences(peer))) return false;
+  if (!chatAllowsOutbound(await getChatPreferences(peer)) ||
+      hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return false;
   const key = reactionRecordKey(peer, messageId, self);
   let stored = await dxdb.lifecycle.get(key);
   if (!stored || stored.data.outboundPending !== true || !active()) return false;
@@ -206,7 +215,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
     const parentSnapshot=await authenticateReactionParent(message);
     const candidate = crypto.randomUUID();
     stored = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
-      if (!active()) return undefined;
+      if (!active() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return undefined;
       const current = await dxdb.lifecycle.get(key);
       const parent = await dxdb.messages.get(messageId);
       const marker = await dxdb.lifecycle.get(deletedMessageKey(messageId));
@@ -226,7 +235,8 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   const emoji = opened.data.emoji;
   if (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) return false;
   const eventId = stored.data.outboundEventId;
-  if (!isValidDispatchId(eventId) || !active()) return false;
+  if (!isValidDispatchId(eventId) || !active() ||
+      hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
   const payload = {

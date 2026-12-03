@@ -50,6 +50,12 @@
 - Обычный backup restore применяет более строгие portable preferences до Dexie history/contact merge, не начинает merge при отказе сохранения privacy. Cross-DB atomicity не заявляется: при более позднем сбое уже сохранённые stricter settings остаются. Fresh-device transfer по прежнему контракту останавливает Tor и проверяет pristine target до смены identity; preferences после успешной transfer, не внутри rollback. Отдельные irreversible markers и ACK прежние.
 - Офлайн-речь сохраняет local-only модель/PCM, добавляет runtime admission ru/kk/en, typed failure reason и локализованные сообщения без raw plugin paths. Не заявляет доказанное реальное KK recognition. Android/CI обязательные проверки без изменений. Build-530 подтверждён; новый пакет ждёт exact CI.
 
+### Синхронизация профиля, реакции и отзыв уведомлений (2026-12-03, CI ожидается)
+
+- Profile recovery запускает один проход при каждом переходе в подтверждённую готовность Tor, читает защищённую актуальную версию из storage, bounded workers=4 и per-peer serial admission. Не создаёт новый durable outbox; existing signed dispatch/compaction, identity/membership/block проверяются. Отозванный readiness epoch прекращает дальнейший scan; already queued frames принадлежат Dexie.
+- Reaction hydration: authenticate parent outside transaction в bounded batches, re-read exact snapshot and deletion marker inside transaction; damaged parent cannot authorize preview. Revoked contact pending reaction retained, not dispatched on recovery. No schema/wire changes.
+- Native notifications recheck OS permission and current preview eligibility after scheduling; browser after construction. Only affected alert withdrawn, no changes to message commit/ACK. OS race cannot guarantee zero transient exposure; closed-WebView native notification delivery remains separate. Existing mandatory CI unchanged.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 

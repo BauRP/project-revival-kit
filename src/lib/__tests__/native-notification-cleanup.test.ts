@@ -107,3 +107,19 @@ it("withdraws its own alert after native scheduling rejection",async()=>{
     expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
   } finally {warn.mockRestore();}
 });
+
+it("withdraws a posted preview if Android permission or preview privacy changes", async () => {
+  let hidden=false;
+  vi.stubGlobal("localStorage",{getItem:(key:string)=>key==="trivo-hide-content"?String(hidden):"true"});
+  calls.checkPermissions.mockResolvedValueOnce({display:"granted"}).mockResolvedValueOnce({display:"denied"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+  calls.cancel.mockResolvedValue(undefined);
+  await notifyIncomingMessage("Peer","Private");
+  expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id:calls.schedule.mock.calls[0][0].notifications[0].id}]});
+  calls.cancel.mockClear();
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockImplementation(async()=>{hidden=true;});
+  await notifyIncomingMessage("Peer","Private");
+  expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id:calls.schedule.mock.calls[1][0].notifications[0].id}]});
+});

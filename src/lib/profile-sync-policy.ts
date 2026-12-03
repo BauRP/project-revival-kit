@@ -113,3 +113,55 @@ export class ProfileBroadcastQueue<T extends ProfileRevision> {
     }
   }
 }
+
+/** Unlike fixed groups of four, a slow peer occupies just one worker.
+ * Independent authorized contacts continue to receive the latest revision. */
+export async function publishProfilePeers(
+  peers: readonly string[], publish: (peer: string) => Promise<void>,
+  active: () => boolean = () => true,
+): Promise<number> {
+  let next = 0, failed = 0;
+  const worker = async () => {
+    while (active() && next < peers.length) {
+      const peer = peers[next++];
+      try { await publish(peer); }
+      catch { failed++; }
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(4, peers.length)},worker));
+  return failed;
+}
+
+/** Recover a committed local profile once on each verified readiness epoch,
+ * including a restart before its initial broadcast reached the outbox.
+ * Coalesce status updates; cancel an old scan when transport is revoked. */
+export function createProfileRecovery(
+  recover: (owner: string, active: () => boolean) => Promise<void>,
+  onError: () => void,
+) {
+  let owner: string | null = null;
+  let generation = 0;
+  let running = false;
+  let pending = false;
+  const drain = async () => {
+    if (running) return;
+    running = true;
+    try {
+      while (pending && owner !== null) {
+        pending = false;
+        const expected = owner;
+        const revision = generation;
+        const active = () => owner === expected && generation === revision;
+        try { await recover(expected, active); }
+        catch { if (active()) onError(); }
+      }
+    } finally { running = false; }
+  };
+  return (readyOwner: string | null) => {
+    if (owner === readyOwner) return;
+    owner = readyOwner;
+    generation++;
+    pending = owner !== null;
+    if (pending) void drain();
+  };
+}
