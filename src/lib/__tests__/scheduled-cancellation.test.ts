@@ -45,3 +45,12 @@ describe("scheduled cancellation durable admission",()=>{
     await expect(reserveScheduledCancellation("schedule",()=>false)).rejects.toThrow("interrupted");
   });
 });
+
+it("does not reserve an expired/cancelled ID after another window already committed it",async()=>{
+  db.message.mockResolvedValueOnce({id:"expired",status:"delivered"});
+  expect(await reserveScheduledCancellation("expired",()=>true)).toBe("handed-off");
+  expect(db.add).not.toHaveBeenCalled();
+  db.marker.mockResolvedValueOnce({data:{deleted:true}});
+  expect(await reserveScheduledCancellation("expired",()=>true)).toBe("cancelled");
+  expect(db.add).not.toHaveBeenCalled();
+});

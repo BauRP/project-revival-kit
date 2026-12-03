@@ -14,6 +14,7 @@ import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarke
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
+import { assertTextHandoffAllowed } from "./dispatch-commit";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { mergeConversationRows } from "./conversation-index-policy";
 import {
@@ -118,7 +119,7 @@ export async function sendP2PMessage(toOnion: string, message: P2PMessage, queue
   if (!isCanonicalFriendOnion(toOnion)) {
     if (!isLocalSupportPeer(toOnion))
       throw new Error("Message not sent: recipient must have a valid Tor .onion address");
-    await saveLocalMessage({ ...stored, status: "delivered" });
+    await saveLocalMessage({ ...stored, status: "delivered" }, beforeCommit);
     return false;
   }
   const { url: _u, ...mediaNoUrl } = stored.media || ({} as NonNullable<P2PMessage["media"]>);
@@ -135,12 +136,15 @@ export function connectToPeer(onion: string): void {
 
 // ─── Local persistence (Dexie) ───────────────────────────────
 
-export async function saveLocalMessage(msg: P2PMessage): Promise<void> {
+export async function saveLocalMessage(msg: P2PMessage, beforeCommit?: () => Promise<boolean>): Promise<void> {
   const prepared = await prepareMessageBody(msg as unknown as StoredMessage);
+  await assertTextHandoffAllowed(beforeCommit);
   // Legacy/local-only callers must obey the same deletion tombstones as the
   // authenticated Tor ingress. A delayed save cannot resurrect erased data.
   await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
     const erased = await dxdb.lifecycle.get(deletedMessageKey(msg.id));
+    if (beforeCommit && !isMessageWithinRetention(msg))
+      throw new Error("Scheduled message expired before local commit");
     if (hasStoredDeletedMessageMarker(erased))
       throw new Error("Cannot save a locally deleted message");
     const previous = await dxdb.messages.get(msg.id);

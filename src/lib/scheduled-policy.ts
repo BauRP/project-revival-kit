@@ -41,10 +41,15 @@ export function scheduledMaintenanceWakeAt(item: ScheduledRetryState, now = Date
   }
   return Math.min(delivery, item.deleteAt);
 }
-export function nextScheduledExpiryRetry<T extends ScheduledRetryState>(item: T, now: number): T {
-  if (!Number.isSafeInteger(now) || now <= 0 || !scheduledRetentionExpired(item, now) ||
-      !Number.isSafeInteger(now + 60_000)) throw new Error("Invalid scheduled cleanup retry");
-  return { ...item, expiryRetryAt: now + 60_000 };
+export function nextScheduledExpiryRetry<T extends ScheduledRetryState>(item: T, now: number,
+  authenticatedExpiry = false): T {
+  if (!Number.isSafeInteger(now) || now <= 0 ||
+      (!scheduledExpiryObserved(item, now) && !authenticatedExpiry) ||
+      !Number.isSafeInteger(item.deleteAt) || item.deleteAt! <= item.scheduledAt)
+    throw new Error("Invalid scheduled cleanup retry");
+  const expiryRetryAt = Math.max(item.deleteAt!, now + 60_000);
+  if (!Number.isSafeInteger(expiryRetryAt)) throw new Error("Invalid scheduled cleanup retry");
+  return { ...item, expiryRetryAt };
 }
 
 /** Keep only the earliest due schedules while scanning IndexedDB.
@@ -270,6 +275,14 @@ export function matchesScheduledSelection(expected: ScheduledListEntry, value: u
 export function scheduledRetentionExpired(item: ScheduledRetryState, now = Date.now()): boolean {
   return item.deleteAt !== undefined && Number.isSafeInteger(item.deleteAt) &&
     item.deleteAt > item.scheduledAt && Number.isSafeInteger(now) && now >= item.deleteAt;
+}
+
+/** A recorded cleanup attempt is monotonic: a wall-clock correction must
+ * never make an authenticated expired schedule sendable again. */
+export function scheduledExpiryObserved(item: ScheduledRetryState, now = Date.now()): boolean {
+  return scheduledRetentionExpired(item, now) ||
+    (Number.isSafeInteger(item.deleteAt) && item.deleteAt! > item.scheduledAt &&
+      Number.isSafeInteger(item.expiryRetryAt) && item.expiryRetryAt! >= item.deleteAt!);
 }
 
 /** A metadata-only user-facing state, not an assertion of network delivery.

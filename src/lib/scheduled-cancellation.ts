@@ -3,7 +3,7 @@ import { deletedMessageKey, LOCAL_DELETED_CHAT_KEY } from "./message-deletion-po
 import { scheduledCancellationDisposition } from "./scheduled-policy";
 
 /** Called only after authenticating the current scheduled row. Serialize
- * cancellation with the existing atomic outgoing text commit. This is a
+ * cancellation or expiry retirement with the existing outgoing text commit. This is a
  * deletion marker, not a second queue or permission to recall delivered data. */
 export async function reserveScheduledCancellation(
   id: string, active: () => boolean,

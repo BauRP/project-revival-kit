@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Scheduled expiry arbitration и local support handoff (2026-12-03)
+
+- Authenticated expiry reserves existing deletion tombstone in Dexie before CAS cleanup of the separate schedule store. Already committed history/outbox preserved; observed expiry survives clock rollback through retry metadata when cleanup fails. Declined local sender pauses unchanged row without charging network attempts.
+- Local support uses the same post-encryption admission callback and transactional retention/deletion check; ready cancellation also reserves marker. No second durable owner or cross-store atomicity claim; normal local bot path unchanged.
+
 ### Profile edit recovery, late dispatch admission и BMFF (2026-12-03)
 
 - Profile recovery receives an owner-scoped retry request after failed edit/republish/reconnect publication, coalesces with existing running scan and respects retry timer. Pass reopens current protected profile; epoch guard reaches queueDispatch and is checked after lookup/compaction before insertion. Profile replacement on retry captures network epoch. Final durable outbox read includes contacts and current membership, with a preceding late block preference check. No competing queue or atomic claim across protected preference storage/Dexie/network.

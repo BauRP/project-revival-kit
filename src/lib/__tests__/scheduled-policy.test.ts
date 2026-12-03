@@ -413,3 +413,17 @@ describe("durable cancellation arbitration",()=>{
     expect(scheduledCancellationDisposition({}, {}, {data:{deleted:true}})).toBe("cancelled");
   });
 });
+
+
+import { scheduledExpiryObserved } from "../scheduled-policy";
+it("retains authenticated expiry across a clock rollback during a failed cleanup",()=>{
+  const row={scheduledAt:100,deleteAt:200,attempts:2,nextAttemptAt:1000};
+  expect(scheduledExpiryObserved(row,199)).toBe(false);
+  expect(scheduledExpiryObserved(row,200)).toBe(true);
+  const retry=nextScheduledExpiryRetry(row,150,true);
+  expect(retry.expiryRetryAt).toBe(60150);
+  expect(scheduledExpiryObserved(retry,150)).toBe(true);
+  expect(scheduledMaintenanceWakeAt(retry,150)).toBe(200);
+  expect(retry.attempts).toBe(2);
+  expect(()=>nextScheduledExpiryRetry(row,150)).toThrow();
+});

@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired, ScheduledWriteCooldown, scheduledHandoffDisposition } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired, scheduledExpiryObserved, ScheduledWriteCooldown, scheduledHandoffDisposition } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -476,6 +476,7 @@ async function fireDue() {
     if (scheduledMaintenanceWakeAt(item, now) > now) break;
     // A backwards clock adjustment during a long batch must not release future items.
     if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
+    let authenticatedExpiry = false;
     try {
       await serialized(async () => {
         if (closed) return;
@@ -497,11 +498,13 @@ async function fireDue() {
         // Never delete based solely on unauthenticated expiry metadata.
         // A bound row must first authenticate; corrupt rows remain recoverable.
         const retireExpired = async (): Promise<boolean> => {
-          if (!scheduledRetentionExpired(dispatch)) {
-            // A backwards clock correction cannot authorize a row whose
-            // expiry cleanup already failed. Wait for the deadline again.
-            return dispatch.expiryRetryAt !== undefined;
-          }
+          if (!scheduledExpiryObserved(dispatch)) return false;
+          authenticatedExpiry = true;
+          if (closed) return true;
+          // Reserve the existing canonical tombstone BEFORE removing an
+          // authenticated expired schedule. A concurrent late handoff may
+          // already own history; never erase that history here.
+          await reserveScheduledCancellation(current.id, () => !closed);
           if (!closed) await updateScheduledIfCurrent(current, store => { store.delete(current.id); });
           return true;
         };
@@ -544,7 +547,14 @@ async function fireDue() {
         if (!await stillAllowed()) return;
         const sender = senders.get(current.chatId);
         if (sender) {
-          if (await sender(dispatch, stillAllowed) === false) return;
+          if (await sender(dispatch, stillAllowed) === false) {
+            // An unchanged row with a declined local admission must not
+            // spin a zero-delay timer. Preserve attempts and immutable time.
+            if (!closed) await updateScheduledIfCurrent(current, (store, row) => {
+              store.put(nextBlockedScheduledCheck(row, Date.now()));
+            });
+            return;
+          }
         } else {
           // The scheduled message must not depend on the chat screen being open.
           // The onion outbox becomes the durable owner after sendP2PMessage.
@@ -580,8 +590,8 @@ async function fireDue() {
           if (closed) return;
           await updateScheduledIfCurrent(item, (store, current) => {
             const retryNow = Date.now();
-            store.put(scheduledRetentionExpired(current, retryNow)
-              ? nextScheduledExpiryRetry(current, retryNow)
+            store.put(authenticatedExpiry || scheduledExpiryObserved(current, retryNow)
+              ? nextScheduledExpiryRetry(current, retryNow, authenticatedExpiry)
               : nextScheduledRetry(current, retryNow));
           });
         });
@@ -757,7 +767,7 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
       return false;
     }
     if (closed) return false;
-    if (ready && !isLocalSupportPeer(row.chatId)) {
+    if (ready) {
       // Authenticate the selected schedule BEFORE creating any durable marker.
       // The marker and outgoing message/frame admission share the same Dexie
       // transaction scope, even when another WebView is firing this schedule.

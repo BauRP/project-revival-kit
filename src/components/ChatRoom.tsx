@@ -848,6 +848,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     messageId?: string;
     scheduledTimestamp?: number;
     scheduledDeleteAt?: number;
+    scheduledAdmission?: () => Promise<boolean>;
   }) => {
     const sourceText = override?.text ?? input;
     const isSilent = override?.silent ?? silent;
@@ -945,7 +946,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     try {
       // Persisted sealed in the Dexie outbox; status advances via
       // onDeliveryUpdate (sent → delivered on the peer's ACK).
-      await sendP2PMessage(peerId, msg);
+      if (override?.scheduledAdmission)
+        await sendP2PMessage(peerId, msg, true, override.scheduledAdmission);
+      else await sendP2PMessage(peerId, msg);
     } catch (e) {
       console.error("Ошибка отправки:", e);
       // No message/queue was committed. Roll back the optimistic bubble
@@ -1581,6 +1584,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         await sendMessageRef.current({
           text: item.text, silent: item.silent, skipClear: true,
           messageId: item.id, scheduledTimestamp: item.scheduledAt, scheduledDeleteAt: item.deleteAt,
+          scheduledAdmission: stillAllowed,
         });
       }
     });
