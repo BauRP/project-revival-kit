@@ -461,3 +461,8 @@ trivo-sync-elite-main/
 ## 83. Отложенные сообщения, отзыв уведомлений и исправление CI (2026-12-03)
 
 - Scheduled admission and Tor retries honor durable removed-contact authority; encrypted pending schedules retain identity and attempt count, privacy control events remain eligible. Final text socket gate includes current retention and delivery state. Native scheduling rejection triggers targeted withdrawal. Build-505 unsupported Android ICU regex replaced with exact Russian count-word token check; build-506 large blob timeout addressed through length/all-byte comparison rather than generic deep equality, same full data checked. Two focused regressions; exact CI pending, no schema/wire/dependency changes.
+
+
+## 84. Поколение speech session, восстановление очереди и ключей (2026-12-03)
+
+- Build-507 exact code green including actual native bridge and Russian synthetic count recognition. Automation direction completed within agreed scope. Native jobs capture unique generation objects instead of string-based cleanup; scheduled retry-write failure cooldown is bounded, per-ID/creation time, monotonic and RAM-only. Partial chunk inventory treats damaged marker as protected; protected-row existence queries stop at first match. No new schema/wire/dependencies; exact new CI pending. Remaining full metadata encryption, closed-WebView delivery and actual Kazakh speech open.

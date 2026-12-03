@@ -16,6 +16,14 @@ import { mayUpgradeLegacyChunk } from "./legacy-chunk-migration";
 export const MAX_DECRYPTED_CHUNK_BYTES = 48 * 1024;
 const MAX_ENCRYPTED_CHUNK_BYTES = 100 * 1024;
 /** Keystore failures on Android must never silently fall back to plaintext. */
+/** A damaged or unsupported protected marker is still evidence of an
+ * existing key. Never interpret it as a new plaintext installation. */
+export function hasProtectedPartialChunkMarker(row: unknown): boolean {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const value=row as Record<string,unknown>;
+  return "encrypted" in value || "plaintextSize" in value ||
+    (value.data instanceof Blob && value.data.type===ENCRYPTED_CHUNK_MIME);
+}
 export function shouldEncryptPartialChunks(): boolean {
   return platform() === "android";
 }
@@ -75,7 +83,7 @@ export async function openPartialChunkBytes(
   key?: CryptoKey,
 ): Promise<Uint8Array> {
   if (row.encrypted === undefined) {
-    if (row.data.type === ENCRYPTED_CHUNK_MIME)
+    if (row.data.type === ENCRYPTED_CHUNK_MIME || row.plaintextSize !== undefined)
       throw new Error("Missing encrypted Tor chunk marker");
     if (row.data.size > MAX_DECRYPTED_CHUNK_BYTES)
       throw new Error("Oversized legacy Tor chunk");
@@ -104,7 +112,7 @@ export function persistedChunkPlainSize(
   row: Pick<PartialBlobChunkRecord, "data" | "encrypted" | "plaintextSize">,
 ): number {
   if (row.encrypted === undefined) {
-    if (row.data.type === ENCRYPTED_CHUNK_MIME) return -1;
+    if (row.data.type === ENCRYPTED_CHUNK_MIME || row.plaintextSize !== undefined) return -1;
     return row.data.size;
   }
   return row.encrypted === 1 && Number.isSafeInteger(row.plaintextSize)

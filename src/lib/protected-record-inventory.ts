@@ -15,6 +15,7 @@ import { hasProtectedMessageBody } from "./protected-message-body";
 import { ORGANIZATION_KEYS, isProtectedOrganizationRecord } from "./organization-record-policy";
 import { hasSealedLegacyReactions } from "./protected-legacy-reactions";
 import { hasProtectedReaction } from "./protected-reaction";
+import { hasProtectedPartialChunkMarker } from "./partial-chunk-vault";
 
 export const LOCAL_PROFILE_LEGACY_ID = "my-profile-v1";
 export const LOCAL_PROFILE_ENCRYPTED_ID = "my-profile-sealed-v1";
@@ -42,19 +43,18 @@ export async function protectedStorageHasNoCiphertext(): Promise<boolean> {
     sealedMessages, sealedLifecycle, sealedChatPreferences, sealedCompletedBlobs, organization, sealedLegacyReactions,
   ] = await Promise.all([
     dbGetStrict<unknown>("settings", LOCAL_PROFILE_ENCRYPTED_ID),
-    dxdb.partial_chunks.filter((row) =>
-      row.encrypted === 1 || row.data.type === ENCRYPTED_CHUNK_MIME).count(),
+    dxdb.partial_chunks.filter(hasProtectedPartialChunkMarker).limit(1).count(),
     dbSomeStrict<unknown>("contacts", isProtectedLegacyContactRow),
     // Also detect damaged/unsupported encrypted names before key bootstrap.
-    dxdb.contacts.filter(hasProtectedDexieContactName).count(),
-    dxdb.lifecycle.filter(hasEncryptedRemoteProfileRow).count(),
+    dxdb.contacts.filter(hasProtectedDexieContactName).limit(1).count(),
+    dxdb.lifecycle.filter(hasEncryptedRemoteProfileRow).limit(1).count(),
     // A missing wrapper must not bootstrap a different key even when a
     // future partial migration left a single authenticated history row.
-    dxdb.messages.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)).count(),
-    dxdb.lifecycle.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row)).count(),
+    dxdb.messages.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedMessageBody(row)).limit(1).count(),
+    dxdb.lifecycle.filter(row => looksLikeProtectedHistoryRow(row) || hasProtectedEditRow(row) || hasProtectedReaction(row)).limit(1).count(),
     // Even a damaged protected chat record blocks key regeneration.
     dbHasKeyPrefixStrict("settings", "chat-preferences-sealed-"),
-    dxdb.blobs.filter(isProtectedBlobRow).count(),
+    dxdb.blobs.filter(isProtectedBlobRow).limit(1).count(),
     Promise.all(ORGANIZATION_KEYS.map(id => dbGetStrict<unknown>("settings", id))),
     dbSomeStrict<unknown>("settings", hasSealedLegacyReactions),
   ]);

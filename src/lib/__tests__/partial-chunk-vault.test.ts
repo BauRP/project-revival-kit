@@ -57,3 +57,14 @@ describe("partial Tor media encrypted with Android Keystore-backed data key", ()
       .rejects.toThrow();
   });
 });
+
+
+import { hasProtectedPartialChunkMarker } from "../partial-chunk-vault";
+it("treats damaged partial encryption markers as protected and never as plaintext",()=>{
+  const legacy={key:"a",data:new Blob(["private"])};
+  expect(hasProtectedPartialChunkMarker(legacy)).toBe(false);
+  for(const row of [{...legacy,encrypted:99},{...legacy,plaintextSize:7},{...legacy,encrypted:null}]) {
+    expect(hasProtectedPartialChunkMarker(row)).toBe(true);
+  }
+  expect(persistedChunkPlainSize({...legacy,plaintextSize:7})).toBe(-1);
+});

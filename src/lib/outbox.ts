@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledRetentionExpired, ScheduledWriteCooldown } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -35,6 +35,7 @@ export interface ScheduledItem {
 // false means admission changed before durable handoff; retain the schedule.
 type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>) => Promise<void | boolean> | void | boolean;
 
+const writeCooldown = new ScheduledWriteCooldown();
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -122,7 +123,8 @@ async function nextScheduledWake(): Promise<number | null> {
       try {
         const item = cursor.value as ScheduledItem;
         if (classifyScheduledRow(item, isNative()) === "ready")
-          earliest = Math.min(earliest, scheduledMaintenanceWakeAt(item));
+          earliest = Math.min(earliest, Math.max(scheduledMaintenanceWakeAt(item),
+            Date.now() + writeCooldown.remaining(item, performance.now())));
         cursor.continue();
       } catch (error) {
         validationError = error;
@@ -315,7 +317,8 @@ async function dueScheduledBatch(now: number, limit = 64): Promise<ScheduledItem
       if (!cursor) return;
       try {
         const item = cursor.value as ScheduledItem;
-        if (classifyScheduledRow(item, isNative()) === "ready")
+        if (classifyScheduledRow(item, isNative()) === "ready" &&
+            writeCooldown.remaining(item, performance.now()) === 0)
           retainDueScheduled(due, item, now, limit);
         cursor.continue();
       } catch (error) {
@@ -516,6 +519,7 @@ async function fireDue() {
       } catch {
         // Keep the original durable row. A failed retry write for one
         // schedule must not prevent processing independent due items.
+        writeCooldown.defer(item, performance.now());
         console.warn("[outbox] scheduled retry persistence deferred");
       }
     }
@@ -559,6 +563,7 @@ export async function closeScheduledOutbox(): Promise<void> {
     foregroundHandler = null;
   }
   senders.clear();
+  writeCooldown.clear();
   scheduleListeners.clear();
   // All in-flight sends and retries finish before the connection is closed.
   await mutationTail;

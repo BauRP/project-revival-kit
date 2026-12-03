@@ -30,7 +30,14 @@ public final class OfflineSpeechPlugin extends Plugin {
     private static final int MAX_BYTES = 16000 * 2 * 300;
     private static final int MAX_CHUNK = 32768;
     private static final long MAX_MODEL_BYTES = 200L * 1024 * 1024;
-    private final AtomicReference<String> active = new AtomicReference<>();
+    /** Identity belongs to the generation, not the caller's string.
+     * A queued callback from a cancelled job cannot clear a new job even
+     * if a caller deliberately reuses its external ID. */
+    private static final class Session {
+        final String id;
+        Session(String id) { this.id=id; }
+    }
+    private final AtomicReference<Session> active = new AtomicReference<>();
     private volatile boolean destroyed;
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1,1,0L,TimeUnit.MILLISECONDS,
         new ArrayBlockingQueue<>(4)) {
@@ -39,7 +46,7 @@ public final class OfflineSpeechPlugin extends Plugin {
         }
     };
     // Worker thread owns all recognizer/model objects.
-    private String owner;
+    private Session owner;
     private Model model;
     private Recognizer recognizer;
     private int received;
@@ -50,35 +57,28 @@ public final class OfflineSpeechPlugin extends Plugin {
         if (id == null || !id.matches("[a-zA-Z0-9-]{1,64}")) throw new IllegalArgumentException("Invalid speech job");
         return id;
     }
-    private boolean live(String id) { return !destroyed && id.equals(active.get()); }
-    /** PluginCall reconstructs the job ID string for each JS call. Compare
-     * its value first, then CAS the exact reference currently in the slot.
-     * AtomicReference.compareAndSet(id,null) compares object identity, so
-     * finish/cancel previously failed for separately deserialized IDs. */
-    static boolean clearMatchingJob(AtomicReference<String> slot,String id) {
-        for (;;) {
-            String current=slot.get();
-            if (current==null || !current.equals(id)) return false;
-            if (slot.compareAndSet(current,null)) return true;
-        }
+    private Session currentSession(PluginCall call) {
+        String id=job(call);
+        Session session=active.get();
+        if (destroyed || session==null || !session.id.equals(id))
+            throw new IllegalStateException("Speech job cancelled");
+        return session;
     }
-    private void requireActive(String id) {
-        if (!live(id)) throw new IllegalStateException("Speech job cancelled");
+    private void requireActive(Session session) {
+        if (destroyed || active.get()!=session) throw new IllegalStateException("Speech job cancelled");
     }
-    /** A recognizer/close failure must still settle its actual bridge call.
-     * Clear only the failed session; never cancel a different active job. */
-    private void rejectJob(PluginCall call, String id, String message) {
-        clearMatchingJob(active,id);
-        try { if (id.equals(owner)) release(); }
-        catch (Throwable ignored) { /* release() clears owned state in finally */ }
+    private void rejectJob(PluginCall call, Session session, String message) {
+        active.compareAndSet(session,null);
+        try { if (session==owner) release(); }
+        catch (Throwable ignored) { /* release clears state in finally */ }
         finally { call.reject(message); }
     }
-    private void submit(PluginCall call, String id, Runnable action) {
+    private void submit(PluginCall call, Session session, Runnable action) {
         try {
             worker.execute(() -> {
-                try { requireActive(id); action.run(); }
+                try { requireActive(session); action.run(); }
                 catch (Throwable error) {
-                    rejectJob(call,id,"Offline speech processing failed");
+                    rejectJob(call,session,"Offline speech processing failed");
                 }
             });
         } catch (RejectedExecutionException error) { call.reject("Speech engine busy"); }
@@ -267,23 +267,24 @@ public final class OfflineSpeechPlugin extends Plugin {
         try { id=job(call); } catch (Exception e) { call.reject("Invalid speech job"); return; }
         String language=call.getString("language");
         if (!"en".equals(language) && !"ru".equals(language) && !"kk".equals(language)) { call.reject("Offline language not installed"); return; }
-        if (destroyed || !active.compareAndSet(null,id)) { call.reject("Speech engine busy"); return; }
+        final Session session=new Session(id);
+        if (destroyed || !active.compareAndSet(null,session)) { call.reject("Speech engine busy"); return; }
         try {
             worker.execute(()->{
                 try {
-                    requireActive(id);
-                    release(); owner=id;
-                    File path=installModel(getContext(),language,()->requireActive(id));
+                    requireActive(session);
+                    release(); owner=session;
+                    File path=installModel(getContext(),language,()->requireActive(session));
                     LibVosk.vosk_set_log_level(-1);
                     model=new Model(path.getAbsolutePath());
-                    requireActive(id);
+                    requireActive(session);
                     recognizer=new Recognizer(model,16000f);
-                    requireActive(id); call.resolve();
+                    requireActive(session); call.resolve();
                 } catch (Throwable failure) {
-                    rejectJob(call,id,"Offline model unavailable");
+                    rejectJob(call,session,"Offline model unavailable");
                 }
             });
-        } catch (RejectedExecutionException failure) { clearMatchingJob(active,id); call.reject("Speech engine busy"); }
+        } catch (RejectedExecutionException failure) { active.compareAndSet(session,null); call.reject("Speech engine busy"); }
     }
     private void appendResult(String result) throws Exception {
         String part=new JSONObject(result).optString("text","").trim();
@@ -293,35 +294,35 @@ public final class OfflineSpeechPlugin extends Plugin {
         text.append(part);
     }
     @PluginMethod public void append(PluginCall call) {
-        final String id;
-        try { id=job(call); } catch (Exception e) { call.reject("Invalid speech job"); return; }
+        final Session session;
+        try { session=currentSession(call); } catch (Exception e) { call.reject("Invalid or cancelled speech job"); return; }
         final String encoded=call.getString("pcm");
         if (encoded==null || encoded.isEmpty() || encoded.length()>4*((MAX_CHUNK+2)/3)) {call.reject("Invalid audio chunk");return;}
-        submit(call,id,()->{
+        submit(call,session,()->{
             byte[] bytes=Base64.decode(encoded,Base64.NO_WRAP);
             try {
-                if (!id.equals(owner) || recognizer==null || bytes.length==0 || bytes.length>MAX_CHUNK ||
+                if (session!=owner || recognizer==null || bytes.length==0 || bytes.length>MAX_CHUNK ||
                     (bytes.length&1)!=0 || received+bytes.length>MAX_BYTES ||
                     !Base64.encodeToString(bytes,Base64.NO_WRAP).equals(encoded))
                     throw new IllegalArgumentException("Invalid PCM");
                 received+=bytes.length;
                 if (recognizer.acceptWaveForm(bytes,bytes.length)) appendResult(recognizer.getResult());
-                requireActive(id); call.resolve();
+                requireActive(session); call.resolve();
             } catch (Exception error) { throw new IllegalStateException("Recognition failed"); }
             finally {Arrays.fill(bytes,(byte)0);}
         });
     }
     @PluginMethod public void finish(PluginCall call) {
-        final String id;
-        try { id=job(call); } catch (Exception e) { call.reject("Invalid speech job"); return; }
-        submit(call,id,()->{
+        final Session session;
+        try { session=currentSession(call); } catch (Exception e) { call.reject("Invalid or cancelled speech job"); return; }
+        submit(call,session,()->{
             try {
-                if (!id.equals(owner) || recognizer==null || received==0) throw new IllegalStateException("Empty speech job");
+                if (session!=owner || recognizer==null || received==0) throw new IllegalStateException("Empty speech job");
                 appendResult(recognizer.getFinalResult());
-                requireActive(id);
+                requireActive(session);
                 JSObject result=new JSObject(); result.put("text",text.toString());
                 release();
-                if (!clearMatchingJob(active,id)) throw new IllegalStateException("Speech job cancelled");
+                if (!active.compareAndSet(session,null)) throw new IllegalStateException("Speech job cancelled");
                 call.resolve(result);
             } catch (Exception failure) { throw new IllegalStateException("Recognition failed"); }
         });
@@ -329,8 +330,14 @@ public final class OfflineSpeechPlugin extends Plugin {
     @PluginMethod public void cancel(PluginCall call) {
         final String id;
         try { id=job(call); } catch (Exception e) {call.reject("Invalid speech job");return;}
-        clearMatchingJob(active,id);
-        try { worker.execute(()->{if (id.equals(owner)) release();}); } catch (RejectedExecutionException ignored) {}
+        Session session=active.get();
+        if (session!=null && session.id.equals(id) && active.compareAndSet(session,null)) {
+            try { worker.execute(()->{if (session==owner) release();}); }
+            catch (RejectedExecutionException ignored) {
+                // A full queue has work for this generation; its cancelled
+                // callbacks release the owner on the worker, never UI/JNI.
+            }
+        }
         call.resolve();
     }
     @Override protected void handleOnDestroy() {

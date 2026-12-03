@@ -348,3 +348,18 @@ it("does not display a schedule with an expiry-cleanup retry as sendable after c
     deleteAt:200,expiryRetryAt:60200,silent:false};
   expect(describeScheduledEntry(row,peer,false,150)?.state).toBe("expired");
 });
+
+
+import { ScheduledWriteCooldown } from "../scheduled-policy";
+it("isolates a failed retry write without blocking independent schedules or a new generation",()=>{
+  const cooldown=new ScheduledWriteCooldown(2,30000);
+  const item={id:"a",createdAt:1}, other={id:"b",createdAt:2};
+  cooldown.defer(item,100);
+  expect(cooldown.remaining(item,110)).toBe(29990);
+  expect(cooldown.remaining(other,110)).toBe(0);
+  expect(cooldown.remaining({...item,createdAt:3},110)).toBe(0);
+  expect(cooldown.remaining(item,30100)).toBe(0);
+  cooldown.defer(item,30200);
+  cooldown.clear();
+  expect(cooldown.remaining(item,30201)).toBe(0);
+});

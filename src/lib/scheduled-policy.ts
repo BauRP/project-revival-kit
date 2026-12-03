@@ -276,3 +276,32 @@ export function describeScheduledEntry(value: unknown, chatId: string, native: b
   if (wake > now) return { ...entry, state: (row.attempts ?? 0) > 0 ? "retry" : "waiting", retryAt: wake };
   return { ...entry, state: "due" };
 }
+
+
+/** Temporary local storage-error cooldown, not a second outgoing queue.
+ * Monotonic time protects against system clock adjustments. No private
+ * message text or ciphertext is retained; bounded entries expire. */
+export class ScheduledWriteCooldown {
+  private readonly until = new Map<string, number>();
+  constructor(private readonly limit=1024, private readonly delay=30_000) {}
+  private key(item: { id:string; createdAt:number }): string {
+    return JSON.stringify([item.id,item.createdAt]);
+  }
+  remaining(item: { id:string; createdAt:number }, now: number): number {
+    const key=this.key(item), until=this.until.get(key);
+    if (until===undefined) return 0;
+    if (until<=now) { this.until.delete(key); return 0; }
+    return until-now;
+  }
+  defer(item: { id:string; createdAt:number }, now:number):void {
+    for (const [key,until] of this.until) if(until<=now) this.until.delete(key);
+    const key=this.key(item);
+    this.until.delete(key);
+    if(this.until.size>=this.limit) {
+      const oldest=this.until.keys().next().value;
+      if(oldest!==undefined)this.until.delete(oldest);
+    }
+    this.until.set(key,now+this.delay);
+  }
+  clear():void { this.until.clear(); }
+}
