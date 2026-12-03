@@ -30,8 +30,7 @@ import net.freehaven.tor.control.TorControlConnection;
 import org.torproject.jni.TorService;
 
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
+ import java.net.ServerSocket;
 import java.net.Socket;
 import java.util.HashMap;
 import java.util.Locale;
@@ -124,6 +123,7 @@ public class TorOnionService extends Service {
     private final AtomicBoolean onionProvisioning = new AtomicBoolean(false);
 
     private volatile ServerSocket serverSocket;
+    private static final String LISTENER_RECOVERY_ERROR = "Tor local listener recovering";
     private TorControlConnection control;
     private PowerManager.WakeLock wakeLock;
     private String requestedSecretKey = null;
@@ -600,7 +600,8 @@ public class TorOnionService extends Service {
             // Duplicate STATUS_ON broadcasts are common during reconnect.
             // Rebinding the listener can otherwise race with an older accept
             // loop and strand the hidden service on a closed local socket.
-            if (onionAddress != null && isInboundListenerActive())
+            if (onionAddress != null && (isInboundListenerActive() ||
+                    LISTENER_RECOVERY_ERROR.equals(lastError)))
                 return;
             if (torServiceInstance != null) {
                 control = torServiceInstance.getTorControlConnection();
@@ -699,15 +700,63 @@ public class TorOnionService extends Service {
 
     // ── Inbound listener ────────────────────────────────────────
 
-    private void openLocalListener() throws IOException {
+    private synchronized void openLocalListener() throws IOException {
         if (serverSocket != null && !serverSocket.isClosed() && listenerLoopRunning.get())
             return;
+        if (shuttingDown || !bootstrapped) throw new IOException("Tor listener unavailable");
         closeServerSocket();
-        final ServerSocket active = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+        installLocalListener(0);
+    }
+
+    // Caller holds the service monitor. Preserve the published port on repair;
+    // ADD_ONION already maps the stable onion to this loopback endpoint.
+    private void installLocalListener(int port) throws IOException {
+        final ServerSocket active = TorLocalListener.bind(port);
+        ServerSocket previous = serverSocket;
         serverSocket = active;
         localServicePort = active.getLocalPort();
         listenerLoopRunning.set(true);
-        workers.execute(() -> acceptLoop(active));
+        try {
+            workers.execute(() -> acceptLoop(active));
+        } catch (RejectedExecutionException stopped) {
+            listenerLoopRunning.set(false);
+            serverSocket = previous;
+            try { active.close(); } catch (IOException ignored) { }
+            throw new IOException("Tor listener worker unavailable", stopped);
+        }
+    }
+
+    private synchronized void listenerFailed(ServerSocket failed) {
+        if (serverSocket != failed || shuttingDown) return;
+        listenerLoopRunning.set(false);
+        outboundSockets.invalidate();
+        closeAckSockets();
+        try { failed.close(); } catch (IOException ignored) { }
+        if (running && bootstrapped && onionAddress != null && localServicePort > 0) {
+            lastError = LISTENER_RECOVERY_ERROR;
+            // Keep failed socket as the generation token until replacement.
+            reconnectHandler.postDelayed(() -> restoreLocalListener(failed, 1),
+                    TorReconnectPolicy.delayMs(1));
+        }
+        publishStatus();
+    }
+
+    private synchronized void restoreLocalListener(ServerSocket failed, int attempt) {
+        if (serverSocket != failed || shuttingDown || !running || !bootstrapped ||
+                onionAddress == null || !LISTENER_RECOVERY_ERROR.equals(lastError)) return;
+        try {
+            installLocalListener(localServicePort);
+            lastError = null;
+            publishStatus();
+        } catch (IOException failure) {
+            long delay = TorReconnectPolicy.delayMs(attempt + 1);
+            if (delay < 0) {
+                // Escalate to existing identity-preserving daemon recovery.
+                scheduleTorRecovery("Tor local listener recovery exhausted");
+            } else {
+                reconnectHandler.postDelayed(() -> restoreLocalListener(failed, attempt + 1), delay);
+            }
+        }
     }
 
     /** Local liveness only, not proof that a remote peer can reach the onion. */
@@ -717,7 +766,7 @@ public class TorOnionService extends Service {
                 && active != null && active.isBound() && !active.isClosed();
     }
 
-    private void closeServerSocket() {
+    private synchronized void closeServerSocket() {
         listenerLoopRunning.set(false);
         outboundSockets.invalidate();
         closeAckSockets();
@@ -733,8 +782,13 @@ public class TorOnionService extends Service {
         while (listenerLoopRunning.get() && serverSocket == active && !active.isClosed()) {
             try {
                 final Socket client = active.accept();
-                client.setSoTimeout(120_000);
-                if (shuttingDown || !inboundSlots.tryAcquire()) {
+                try { client.setSoTimeout(120_000); }
+                catch (IOException failure) {
+                    Socks5Client.closeQuietly(client);
+                    continue;
+                }
+                if (shuttingDown || serverSocket != active || !listenerLoopRunning.get() ||
+                        !inboundSlots.tryAcquire()) {
                     // No durable write, therefore no delivery ACK: the
                     // sending peer must retry when capacity is available.
                     Socks5Client.closeQuietly(client);
@@ -757,19 +811,13 @@ public class TorOnionService extends Service {
                     Log.w(TAG, "Inbound worker unavailable, sender will retry", rejected);
                 }
             } catch (IOException e) {
-                if (listenerLoopRunning.get()) {
-                    Log.w(TAG, "accept failed: " + e.getMessage());
-                }
+                if (listenerLoopRunning.get() && serverSocket == active)
+                    Log.w(TAG, "Tor local accept failed; recovering listener");
+                // A persistent IOException must not spin the worker.
+                break;
             }
         }
-        // A stale worker may exit after a replacement listener starts.
-        // Only the current socket may reset the global running marker.
-        if (serverSocket == active) {
-            listenerLoopRunning.set(false);
-            outboundSockets.invalidate();
-            closeAckSockets();
-            publishStatus();
-        }
+        listenerFailed(active);
     }
 
     private void handleInbound(Socket client) {

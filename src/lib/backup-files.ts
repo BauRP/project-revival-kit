@@ -54,9 +54,15 @@ export function listLocalBackupEntries(items: readonly unknown[], maxBytes: numb
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const row = item as { name?: unknown; type?: unknown; size?: unknown };
-    if (row.type !== "file" || typeof row.name !== "string" || !isSafeBackupFilename(row.name) ||
-        typeof row.size !== "number" || !Number.isSafeInteger(row.size) ||
-        row.size <= 0 || row.size > maxBytes) continue;
+    if (typeof row.name !== "string" || !isSafeBackupFilename(row.name)) continue;
+    if (row.type !== "file" || typeof row.size !== "number" || !Number.isSafeInteger(row.size) ||
+        row.size <= 0 || row.size > maxBytes) {
+      // A contradictory directory/invalid size for a canonical filename
+      // is not proof that its valid-looking duplicate can be used safely.
+      entries.delete(row.name);
+      conflicts.add(row.name);
+      continue;
+    }
     const match = NAME.exec(row.name);
     const stamp = match?.[2];
     let createdAt: number | null = null;

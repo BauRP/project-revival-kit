@@ -136,3 +136,13 @@ it("retains an old archive replaced or truncated since rotation enumeration",()=
   expect(matchesBackupPruneCandidate(candidates[0],{type:"file",size:101})).toBe(false);
   expect(matchesBackupPruneCandidate(candidates[0],{type:"directory",size:100})).toBe(false);
 });
+
+it("does not restore or rotate a filename with contradictory type or invalid size metadata",()=>{
+  const name="TrivoAutoBackup-2026-11-01T01-20-30-000Z-00000000.tvc";
+  const valid={name,type:"file",size:100};
+  for(const bad of [{...valid,type:"directory"},{...valid,size:0},{...valid,size:1001}]){
+    expect(listLocalBackupEntries([valid,bad,valid],1000)).toEqual([]);
+    expect(listLocalBackupEntries([bad,valid],1000)).toEqual([]);
+    expect(automaticBackupPruneCandidates([valid,bad],name,1000,1)).toEqual([]);
+  }
+});

@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Native listener same-port recovery и конфликтные backup metadata (2026-12-03)
+
+- Tor local listener uses loopback-only bind with SO_REUSEADDR before bind. On current accept failure invalidate outbound/ACK sockets, close failed listener and publish unavailable. Main-handler bounded 3/6/12s retry uses failed socket identity as guard, reopens published port without ADD_ONION; exhaustion escalates to existing original-key daemon recovery. Synchronized listener install/close/repair prevents stale workers changing replacement. No autonomous user outbound or proof of remote reachability.
+- Backup directory snapshot rejects canonical filenames with conflicting invalid type/size metadata regardless of ordering. Existing authenticated restore and rotation stat checks remain; no external atomicity claim.
+
 ### Recovery native inbox при read failure и изоляция реакций (2026-12-03)
 
 - NativeInboundReplay preserves queued wake after rejected pending page, including new generation; still one flight with at most two bounded passes; failure without queued wake propagates. ACK after durable commit unchanged.
