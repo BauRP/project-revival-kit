@@ -154,7 +154,13 @@ export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
 }
 export function useAuthenticatedBody(current: StoredMessage, snapshot: StoredMessage | undefined,
   opened: StoredMessage | undefined): StoredMessage {
-  if (!hasProtectedMessageBody(current)) return current;
+  if (!hasProtectedMessageBody(current)) {
+    // A concurrent plaintext replacement must not bypass authentication
+    // of a protected row that existed when this dispatch began.
+    if (snapshot && hasProtectedMessageBody(snapshot))
+      throw new Error("Message protection changed during authentication; retry");
+    return current;
+  }
   if (!snapshot || !opened || !sameMessageBody(current, snapshot))
     throw new Error("Message changed during authentication; retry");
   const { [FIELD]: _sealed, ...rest } = current;

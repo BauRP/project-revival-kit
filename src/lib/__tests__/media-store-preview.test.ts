@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({
-  getBlob: vi.fn(), hasBlob: vi.fn(), getMarker: vi.fn(), request: vi.fn(),
+  getBlobWithSnapshot: vi.fn(), isCurrentBlobSnapshot: vi.fn(),
+  hasBlob: vi.fn(), getMarker: vi.fn(), request: vi.fn(),
   transaction: vi.fn(), getMessage: vi.fn(), putMarker: vi.fn(),
   updateMessage: vi.fn(), deleteBlob: vi.fn(), deleteChunks: vi.fn(),
 }));
 vi.mock("../dexie-db", () => ({
-  getBlob: calls.getBlob, hasBlob: calls.hasBlob, putBlob: vi.fn(), discardUnreferencedUpload: vi.fn(),
+  getBlobWithSnapshot: calls.getBlobWithSnapshot,
+  isCurrentBlobSnapshot: calls.isCurrentBlobSnapshot,
+  hasBlob: calls.hasBlob, putBlob: vi.fn(), discardUnreferencedUpload: vi.fn(),
   dxdb: {
     transaction: calls.transaction,
     messages: { get: calls.getMessage, update: calls.updateMessage },
@@ -19,7 +22,8 @@ import { downloadFromTrivo, ensureMediaUrl, registerStoredMediaUrl, revokeStored
 const record = { fileId:"preview-test", name:"note.txt", mimeType:"text/plain", data:new Blob(["hello"]), size:5, storedAt:10 };
 beforeEach(() => {
   vi.resetAllMocks();
-  calls.getBlob.mockResolvedValue(record);
+  calls.getBlobWithSnapshot.mockResolvedValue({ record, stored: record });
+  calls.isCurrentBlobSnapshot.mockResolvedValue(true);
   calls.hasBlob.mockResolvedValue(true);
   calls.getMarker.mockResolvedValue(undefined);
 });
@@ -39,16 +43,16 @@ describe("media preview integration with real Blob inspection", () => {
     expect(await downloadFromTrivo(record.fileId)).not.toBe(sender);
   });
   it("does not recreate a preview after revocation during a delayed read", async () => {
-    let finish!: (value: typeof record) => void;
+    let finish!: (value: { record: typeof record; stored: typeof record }) => void;
     const started = new Promise<void>(resolve => {
-      calls.getBlob.mockImplementationOnce(() => new Promise(done => {finish=done;resolve();}));
+      calls.getBlobWithSnapshot.mockImplementationOnce(() => new Promise(done => {finish=done;resolve();}));
     });
     const create = vi.spyOn(URL,"createObjectURL");
     const pending = downloadFromTrivo(record.fileId);
     const rejected = expect(pending).rejects.toThrow("revoked");
     await started;
     revokeStoredMediaUrls([record.fileId]);
-    finish(record);
+    finish({ record, stored: record });
     await rejected;
     expect(create).not.toHaveBeenCalled();
   });
@@ -62,9 +66,21 @@ describe("media preview integration with real Blob inspection", () => {
     expect(media.url).toBeUndefined();
   });
   it("does not expose a missing file after a delayed successful read", async () => {
-    calls.hasBlob.mockResolvedValue(false);
+    calls.isCurrentBlobSnapshot.mockResolvedValue(false);
     const create = vi.spyOn(URL,"createObjectURL");
     await expect(downloadFromTrivo(record.fileId)).rejects.toThrow("removed");
+    expect(calls.isCurrentBlobSnapshot).toHaveBeenCalledWith(record);
     expect(create).not.toHaveBeenCalled();
   });
+});
+
+it("passes the original stored snapshot, not the opened bytes, into the final preview guard", async () => {
+  const stored = { ...record, encrypted: 1, storageId: "old-generation",
+    data: new Blob(["encrypted bytes"]) };
+  calls.getBlobWithSnapshot.mockResolvedValue({ record, stored });
+  calls.isCurrentBlobSnapshot.mockResolvedValue(false);
+  const create = vi.spyOn(URL, "createObjectURL");
+  await expect(downloadFromTrivo(record.fileId)).rejects.toThrow("changed");
+  expect(calls.isCurrentBlobSnapshot).toHaveBeenCalledWith(stored);
+  expect(create).not.toHaveBeenCalled();
 });

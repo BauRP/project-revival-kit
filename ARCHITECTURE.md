@@ -506,3 +506,8 @@ trivo-sync-elite-main/
 ## 92. Отмена чтения и проверка поколения вложения перед просмотром (2026-12-03)
 
 - Completed blob decryption observes cancellation before and after each bounded crypto read. Readable snapshot carries original stored generation and revealed Blob; media safety scan then repeats snapshot check, one-time consumption compares it inside the existing tombstone transaction. Streaming transfer also rejects normal legacy replacement/claim change. Legacy metadata cannot prove same-content identity; protected generation remains authoritative for normal writers. No schema/wire/dependency change; exact CI pending.
+
+
+## 93. Защита от понижения шифрования между проверкой и отправкой (2026-12-03)
+
+- Build-516 exact CI success. Build-517 failed 4/848 tests in media-store-preview because its old Dexie mock lacked getBlobWithSnapshot/isCurrentBlobSnapshot; updated the fixture and retained all four assertions, added explicit stored-snapshot guard regression. Dispatch commit rejects a plaintext replacement after an authenticated protected snapshot rather than bypassing crypto. Legacy plaintext without prior protected snapshot and legitimate ACK updates remain supported. No schema/wire/dependencies. Exact new CI pending; memory/media remains preliminary until green.

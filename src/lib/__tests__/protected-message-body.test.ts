@@ -97,3 +97,14 @@ it("authenticates a legacy body before upgrading and rejects forged format hints
   await expect(prepareProtectedBodyUpgrade(row,async()=>await key(10))).rejects.toThrow();
   expect(await prepareProtectedBodyUpgrade(updated,async()=>k)).toBeUndefined();
 });
+
+it("rejects a plaintext downgrade between protected authentication and dispatch commit", async () => {
+  const k = await key(11);
+  const protectedRow = await prepareMessageBody(msg, async () => k);
+  const opened = await openMessageBody(protectedRow, async () => k);
+  expect(() => useAuthenticatedBody(msg, protectedRow, opened)).toThrow(/protection changed/);
+  expect(() => useAuthenticatedBody({ ...msg, text: "replacement" }, protectedRow, opened)).toThrow(/protection changed/);
+  expect(useAuthenticatedBody(msg, msg, msg)).toBe(msg);
+  expect(useAuthenticatedBody(msg, undefined, undefined)).toBe(msg);
+  expect(useAuthenticatedBody({ ...protectedRow, status: "read" }, protectedRow, opened).status).toBe("read");
+});
