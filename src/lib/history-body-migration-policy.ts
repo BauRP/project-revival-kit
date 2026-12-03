@@ -3,7 +3,7 @@
  * always supplies mutable flags, delivery state and attachment metadata.
  */
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
-import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, needsProtectedBodyUpgrade } from "./protected-message-body";
+import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sameMessageMediaTransition, needsProtectedBodyUpgrade } from "./protected-message-body";
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
@@ -24,7 +24,7 @@ export function migratedMessageBody(
       !sameMessageBody(snapshot, current) || !hasProtectedMessageBody(prepared) ||
       prepared.id !== snapshot.id || prepared.from !== snapshot.from ||
       prepared.to !== snapshot.to || prepared.timestamp !== snapshot.timestamp ||
-      !sameMessagePrivacyBinding(prepared,current) ||
+      !sameMessagePrivacyBinding(prepared,current) || !sameMessageMediaTransition(prepared,current) ||
       prepared.text !== "" || "caption" in prepared) return undefined;
   const { caption: _caption, ...rest } = current;
   return { ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody };
@@ -39,7 +39,7 @@ export function migratedProtectedBody(
       !hasProtectedMessageBody(prepared) || needsProtectedBodyUpgrade(prepared) ||
       prepared.id!==snapshot.id || prepared.from!==snapshot.from ||
       prepared.to!==snapshot.to || prepared.timestamp!==snapshot.timestamp ||
-      !sameMessagePrivacyBinding(prepared,current) ||
+      !sameMessagePrivacyBinding(prepared,current) || !sameMessageMediaTransition(prepared,current) ||
       prepared.text!=="" || "caption" in prepared) return undefined;
   return {...current,sealedMessageBody:prepared.sealedMessageBody};
 }

@@ -522,3 +522,8 @@ trivo-sync-elite-main/
 ## 94. Согласованное ускорение разработки и параллельный CI (2026-12-03)
 
 - See current architecture summary and AGENTS2 fast contract. No product source/schema/wire/dependency changes. All required checks preserved; exact immutable APK bundle and source SHA verified before each smoke and publication. New CI pending. Prior Build-518 remains verified baseline.
+
+
+## 95. Аутентификация описания вложения в локальной истории (2026-12-03)
+
+- Format 3 extends authenticated message-body payload to seven fields with SHA-256 of bounded fileId/id/name/size/mimeType/type (not URL) and initial consumption state. Formats 1/2 remain readable and existing bounded Keystore sweep upgrades validated legacy metadata after authentication. Snapshot-to-current checks reject substitutions and consumption rollback, allow irreversible removal and preserve ACK; both migration CAS paths and authenticated dispatch/UI reads use the guard. Portable backup strips local envelope and restores through existing preparation, including consumed tombstones. No wire/schema-index/dependency change; older APK cannot read new local format. Metadata still visible for query/transaction use; direct metadata-only authority paths not fully authenticated, legacy binding cannot retrospectively prove origin, no claim of full rollback resistance. CI pending.

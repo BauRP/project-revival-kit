@@ -8,13 +8,13 @@ import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
 const TABLE = "history_message_body";
 const FIELD = "sealedMessageBody";
-const BODY_FORMAT = 2;
+const BODY_FORMAT = 3;
 type BodyEnvelope = SealedLocalRecord & { bodyFormat?: number };
 /** Migration hint only; actual opens verify authenticated payload too. */
 export function needsProtectedBodyUpgrade(row: StoredMessage): boolean {
   const envelope=row[FIELD] as Partial<BodyEnvelope> | null | undefined;
   return hasProtectedMessageBody(row) && !!envelope &&
-    envelope.bodyFormat===undefined && envelope.version===1 &&
+    (envelope.bodyFormat===undefined || envelope.bodyFormat===2) && envelope.version===1 &&
     envelope.algorithm==="AES-256-GCM" && typeof envelope.ciphertext==="string";
 }
 export function protectedBodyMigrationCost(row: StoredMessage): number {
@@ -67,6 +67,66 @@ export function sameMessagePrivacyBinding(a: StoredMessage,b: StoredMessage): bo
   try { return privacyBinding(a)===privacyBinding(b); }
   catch { return false; }
 }
+/** Bind the six portable attachment identity fields, not ephemeral URLs.
+ * Older incomplete descriptors remain readable if present fields are
+ * bounded scalars; never manufacture missing legacy metadata. */
+function attachmentDescriptor(row: StoredMessage): string | null {
+  const media=row.media;
+  if (media==null) return null;
+  if (typeof media!=="object" || Array.isArray(media)) throw new Error("Invalid protected attachment descriptor");
+  const m=media as Record<string,unknown>;
+  const values=["fileId","id","name","size","mimeType","type"].map(field=>{
+    const value=m[field];
+    if (value==null) return null;
+    if (field==="size") {
+      if (typeof value!=="number" || !Number.isSafeInteger(value) || value<0 || value>1024*1024*1024)
+        throw new Error("Invalid protected attachment size");
+    } else if (typeof value!=="string" || value.length>1024) {
+      throw new Error("Invalid protected attachment metadata");
+    }
+    return value;
+  });
+  return JSON.stringify(values);
+}
+function consumedFlag(row: StoredMessage): boolean {
+  if (row.oneTimeConsumed!==undefined && typeof row.oneTimeConsumed!=="boolean")
+    throw new Error("Invalid protected attachment consumption");
+  return row.oneTimeConsumed===true;
+}
+async function attachmentDigest(row: StoredMessage): Promise<string|null> {
+  const descriptor=attachmentDescriptor(row);
+  if (descriptor===null) return null;
+  const bytes=new TextEncoder().encode(descriptor);
+  try {
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),
+      b=>b.toString(16).padStart(2,"0")).join("");
+  } finally { bytes.fill(0); }
+}
+async function attachmentBinding(row: StoredMessage): Promise<[string|null,boolean]> {
+  return [await attachmentDigest(row),consumedFlag(row)];
+}
+/** Directional snapshot check. A shared consumed-file tombstone may clear
+ * media on other messages too, but cannot restore a previously cleared file. */
+export function sameMessageMediaTransition(previous: StoredMessage,current: StoredMessage): boolean {
+  try {
+    const before=consumedFlag(previous), after=consumedFlag(current);
+    const a=attachmentDescriptor(previous), b=attachmentDescriptor(current);
+    if (before && !after) return false;
+    if (after && b===null) return true;
+    return before===after && a===b;
+  } catch { return false; }
+}
+async function verifyAttachmentBinding(row: StoredMessage,value: unknown): Promise<void> {
+  if (!Array.isArray(value) || value.length!==2 ||
+      !(value[0]===null || (typeof value[0]==="string" && /^[a-f0-9]{64}$/.test(value[0]))) ||
+      typeof value[1]!=="boolean")
+    throw new Error("Invalid authenticated attachment binding");
+  const [digest,consumed]=await attachmentBinding(row);
+  if ((value[1] && !consumed) ||
+      (!(consumed && digest===null) && (value[0]!==digest || value[1]!==consumed)))
+    throw new Error("Protected message attachment metadata mismatch");
+}
+
 export async function prepareMessageBody(
   row: StoredMessage, acquire = bodyKey,
 ): Promise<StoredMessage> {
@@ -83,7 +143,7 @@ export async function prepareMessageBody(
   if (!key) return row;
   const payload = JSON.stringify([row.from, row.to, row.timestamp,
     encodeText(row.text), row.caption === undefined ? null : encodeText(row.caption as string),
-    privacyBinding(row)]);
+    privacyBinding(row), await attachmentBinding(row)]);
   const sealed = await sealLocalRecord(key, TABLE, row.id, payload);
   if (await openLocalRecord(key, TABLE, row.id, sealed) !== payload)
     throw new Error("Message body round-trip failed");
@@ -94,15 +154,16 @@ async function readProtectedBody(row: StoredMessage,key: CryptoKey): Promise<unk
   if (row.text !== "" || "caption" in row) throw new Error("Ambiguous protected message body");
   const envelope=row[FIELD] as BodyEnvelope;
   const payload: unknown = JSON.parse(await openLocalRecord(key, TABLE, row.id,envelope));
-  // Existing five-element ciphertext is intentionally readable. New
-  // six-element envelopes also bind the privacy fields; changing the outer
-  // metadata cannot change the authenticated original choice.
-  if (!Array.isArray(payload) || (payload.length !== 5 && payload.length !== 6) ||
+  // Formats 1/2 remain readable; format 3 binds attachment identity.
+  if (!Array.isArray(payload) || ![5,6,7].includes(payload.length) ||
       payload[0] !== row.from || payload[1] !== row.to || payload[2] !== row.timestamp)
     throw new Error("Protected message identity mismatch");
-  if ((envelope.bodyFormat!==undefined && (envelope.bodyFormat!==BODY_FORMAT || payload.length!==6)) ||
-      (payload.length===6 && payload[5]!==privacyBinding(row)))
+  if ((envelope.bodyFormat!==undefined &&
+      !((envelope.bodyFormat===2 && payload.length===6) ||
+        (envelope.bodyFormat===BODY_FORMAT && payload.length===7))) ||
+      (payload.length>=6 && payload[5]!==privacyBinding(row)))
     throw new Error("Protected message privacy metadata mismatch");
+  if (payload.length===7) await verifyAttachmentBinding(row,payload[6]);
   return payload;
 }
 export async function openMessageBody(
@@ -130,21 +191,21 @@ export async function prepareProtectedBodyUpgrade(
   if (payload[4]!==null) decodeText(payload[4],10_000);
   const binding=privacyBinding(row);
   let envelope=row[FIELD] as BodyEnvelope;
-  if (payload.length===5) {
-    const next=JSON.stringify([...payload,binding]);
+  if (payload.length<7) {
+    const next=JSON.stringify([...payload.slice(0,5),binding,await attachmentBinding(row)]);
     envelope=await sealLocalRecord(key,TABLE,row.id,next);
     if (await openLocalRecord(key,TABLE,row.id,envelope)!==next)
       throw new Error("Message privacy upgrade round-trip failed");
   }
   return {...row,[FIELD]:{...envelope,bodyFormat:BODY_FORMAT}};
 }
-/** Compare the immutable private-body version, not mutable ACK or media
- * state. Only the exact pre-authenticated envelope may be reused inside tx.
+/** Compare snapshot to current, allowing ACK and monotonic consumed removal.
+ * Only the exact pre-authenticated envelope may be reused inside tx.
  */
 export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
   if (a.id !== b.id || a.from !== b.from || a.to !== b.to || a.timestamp !== b.timestamp ||
       a.text !== b.text || a.caption !== b.caption ||
-      !sameMessagePrivacyBinding(a,b) ||
+      !sameMessagePrivacyBinding(a,b) || !sameMessageMediaTransition(a,b) ||
       hasProtectedMessageBody(a) !== hasProtectedMessageBody(b)) return false;
   if (!hasProtectedMessageBody(a)) return true;
   const x = a[FIELD] as Partial<BodyEnvelope> | null;
@@ -161,7 +222,7 @@ export function useAuthenticatedBody(current: StoredMessage, snapshot: StoredMes
       throw new Error("Message protection changed during authentication; retry");
     return current;
   }
-  if (!snapshot || !opened || !sameMessageBody(current, snapshot))
+  if (!snapshot || !opened || !sameMessageBody(snapshot, current))
     throw new Error("Message changed during authentication; retry");
   const { [FIELD]: _sealed, ...rest } = current;
   return { ...rest, text: opened.text,

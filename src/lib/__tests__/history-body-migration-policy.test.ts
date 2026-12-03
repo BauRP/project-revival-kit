@@ -78,3 +78,21 @@ it("upgrades legacy ciphertext without resurrecting removed media or rolling bac
   expect(migratedProtectedBody(snapshot,prepared,{...current,oneTimeView:false},false)).toBeUndefined();
   expect(migratedProtectedBody(snapshot,prepared,updated,false)).toBeUndefined();
 });
+
+
+it("does not commit migration over concurrent attachment substitution or consumption rollback",async()=>{
+  const k=await key();
+  const prepared=await prepareMessageBody(message,async()=>k);
+  expect(migratedMessageBody(message,prepared,{...message,media:{fileId:"replacement"}},false)).toBeUndefined();
+  const consumed:StoredMessage={...message,media:undefined,oneTimeConsumed:true};
+  const consumedPrepared=await prepareMessageBody(consumed,async()=>k);
+  expect(migratedMessageBody(consumed,consumedPrepared,message,false)).toBeUndefined();
+  const old=await sealLocalRecord(k,"history_message_body","m",JSON.stringify(["a","b",100,"QQA=",null,JSON.stringify([null,false,false,false])]));
+  const snapshot:StoredMessage={...message,text:"",sealedMessageBody:{...old,bodyFormat:2}};
+  delete snapshot.caption;
+  const upgraded=(await prepareProtectedBodyUpgrade(snapshot,async()=>k))!;
+  expect(migratedProtectedBody(snapshot,upgraded,{...snapshot,media:{fileId:"replacement"}},false)).toBeUndefined();
+  const live={...snapshot,status:"read" as const,media:undefined,oneTimeConsumed:true};
+  const next=migratedProtectedBody(snapshot,upgraded,live,false)!;
+  expect((await openMessageBody(next,async()=>k)).oneTimeConsumed).toBe(true);
+});

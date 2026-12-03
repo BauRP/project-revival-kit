@@ -108,3 +108,48 @@ it("rejects a plaintext downgrade between protected authentication and dispatch 
   expect(useAuthenticatedBody(msg, undefined, undefined)).toBe(msg);
   expect(useAuthenticatedBody({ ...protectedRow, status: "read" }, protectedRow, opened).status).toBe("read");
 });
+
+
+it("authenticates attachment identity and permits consumed removal without restoring media", async () => {
+  const k=await key(12);
+  const media={fileId:"f",id:"m1",name:"private.txt",size:8,mimeType:"text/plain",type:"file",url:"blob:old"};
+  const original:StoredMessage={...msg,media,oneTimeView:true};
+  const sealed=await prepareMessageBody(original,async()=>k);
+  const opened=await openMessageBody(sealed,async()=>k);
+  for(const patch of [{fileId:"other"},{id:"other"},{name:"renamed.txt"},{size:9},{mimeType:"image/png"},{type:"image"}]) {
+    const changed={...sealed,media:{...media,...patch}};
+    await expect(openMessageBody(changed,async()=>k)).rejects.toThrow(/attachment metadata/);
+    expect(sameMessageBody(sealed,changed)).toBe(false);
+    expect(()=>useAuthenticatedBody(changed,sealed,opened)).toThrow();
+  }
+  const refreshed={...sealed,media:{...media,url:""}};
+  expect((await openMessageBody(refreshed,async()=>k)).media).toEqual(refreshed.media);
+  expect(sameMessageBody(sealed,refreshed)).toBe(true);
+  await expect(openMessageBody({...sealed,media:undefined},async()=>k)).rejects.toThrow(/attachment metadata/);
+  const consumed={...sealed,media:undefined,oneTimeConsumed:true,status:"read" as const};
+  expect((await openMessageBody(consumed,async()=>k)).media).toBeUndefined();
+  expect(sameMessageBody(sealed,consumed)).toBe(true);
+  expect(sameMessageBody(consumed,sealed)).toBe(false);
+  expect(()=>useAuthenticatedBody(sealed,consumed,opened)).toThrow();
+  const alreadyConsumed=await prepareMessageBody({...original,media:undefined,oneTimeConsumed:true},async()=>k);
+  await expect(openMessageBody({...alreadyConsumed,oneTimeConsumed:false},async()=>k)).rejects.toThrow(/attachment metadata/);
+  const portable=await decodePortableHistory([consumed],[],async()=>k);
+  expect(portable.messages[0].media).toBeUndefined();
+  expect(portable.messages[0].oneTimeConsumed).toBe(true);
+  expect(hasProtectedMessageBody(portable.messages[0])).toBe(false);
+});
+
+it("upgrades existing format 2 ciphertext and rejects forged format 3 hints", async()=>{
+  const k=await key(13);
+  const source:StoredMessage={id:"v2",from:"a",to:"b",timestamp:100,text:"",status:"delivered",media:{fileId:"f"}};
+  const legacy=await sealLocalRecord(k,"history_message_body",source.id,
+    JSON.stringify(["a","b",100,"QQA=",null,JSON.stringify([null,false,false,false])]));
+  const old={...source,sealedMessageBody:{...legacy,bodyFormat:2}};
+  expect(needsProtectedBodyUpgrade(old)).toBe(true);
+  expect((await openMessageBody(old,async()=>k)).text).toBe("A");
+  const next=(await prepareProtectedBodyUpgrade(old,async()=>k))!;
+  expect(needsProtectedBodyUpgrade(next)).toBe(false);
+  expect((await openMessageBody(next,async()=>k)).text).toBe("A");
+  await expect(openMessageBody({...next,media:{fileId:"different"}},async()=>k)).rejects.toThrow(/attachment metadata/);
+  await expect(openMessageBody({...old,sealedMessageBody:{...legacy,bodyFormat:3}},async()=>k)).rejects.toThrow(/privacy/);
+});
