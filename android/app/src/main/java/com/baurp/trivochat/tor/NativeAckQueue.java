@@ -185,6 +185,19 @@ public final class NativeAckQueue {
         if (!closed) flush();
     }
 
+    /** A reservation revoked before any socket attempt is not a network
+     * failure. Restore its original attempt budget with a short pause.
+     * A crash before this durable update still consumes the reservation,
+     * as required by the existing journal's conservative restart policy. */
+    public synchronized void deferBeforeSend(Entry e, long now) {
+        if (e == null || inFlight.remove(e) == null) return;
+        if (!closed && !expired(e, now)) {
+            e.due = now + 2000L;
+            pending.addLast(e);
+        }
+        if (!closed) flush();
+    }
+
     public synchronized void close() {
         // The durable snapshot already includes any reserved attempt.
         // Never erase it on an ordinary service stop.

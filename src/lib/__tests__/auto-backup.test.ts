@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTO_BACKUP_INTERVAL_MS, shouldRunAutomaticBackup, shouldDelayAutomaticBackupRetry } from "../auto-backup";
+import { AUTO_BACKUP_INTERVAL_MS, shouldRunAutomaticBackup, shouldDelayAutomaticBackupRetry, automaticBackupRetryDelay } from "../auto-backup";
 
 describe("opt-in local backup schedule", () => {
   it("never performs repeated expensive exports before the daily interval", () => {
@@ -33,4 +33,15 @@ describe("automatic backup failure retry after clock changes", () => {
     expect(shouldDelayAutomaticBackupRetry(now+24*60*60_000,now)).toBe(false);
     expect(shouldDelayAutomaticBackupRetry(NaN,now)).toBe(false);
   });
+});
+
+
+it("plans a real retry at the remaining cooldown rather than the hourly scan",()=>{
+  const failed=1_800_000_000_000;
+  expect(automaticBackupRetryDelay(failed,failed)).toBe(900000);
+  expect(automaticBackupRetryDelay(failed,failed+120000)).toBe(780000);
+  expect(automaticBackupRetryDelay(failed,failed+899999)).toBe(1);
+  expect(automaticBackupRetryDelay(failed,failed+900000)).toBeNull();
+  expect(automaticBackupRetryDelay(failed,failed-1)).toBeNull();
+  expect(automaticBackupRetryDelay(0,failed)).toBeNull();
 });

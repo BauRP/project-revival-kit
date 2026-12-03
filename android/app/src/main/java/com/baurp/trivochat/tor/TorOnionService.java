@@ -885,6 +885,7 @@ public class TorOnionService extends Service {
         NativeAckQueue.Entry entry = queue.take(onionAddress, System.currentTimeMillis());
         if (entry == null) return;
         boolean accepted = false;
+        boolean admitted = false;
         Socket socket = new Socket();
         try {
             synchronized (ackSocketLock) {
@@ -892,6 +893,11 @@ public class TorOnionService extends Service {
                         || !entry.owner.equals(onionAddress)) return;
                 ackSockets.add(socket);
             }
+            // The local listener can be replaced after reserving the ACK.
+            // Do not spend its retry budget unless a socket attempt begins.
+            if (!networkReady() || !outboundSockets.current(generation) ||
+                    !entry.owner.equals(onionAddress)) return;
+            admitted = true;
             accepted = Socks5Client.sendFrame(socket, socksPort, entry.peer, VIRTUAL_PORT,
                     entry.frame, 20_000);
         } catch (RuntimeException failure) {
@@ -901,7 +907,12 @@ public class TorOnionService extends Service {
             synchronized (ackSocketLock) {
                 ackSockets.remove(socket);
             }
-            queue.finish(entry, accepted && outboundSockets.current(generation) && networkReady(), System.currentTimeMillis());
+            final long now = System.currentTimeMillis();
+            if (admitted) {
+                queue.finish(entry, accepted && outboundSockets.current(generation) && networkReady(), now);
+            } else {
+                queue.deferBeforeSend(entry, now);
+            }
         }
     }
 

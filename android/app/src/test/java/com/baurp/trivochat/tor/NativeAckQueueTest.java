@@ -153,6 +153,44 @@ public final class NativeAckQueueTest {
         assertEquals(0, NativeAckQueue.storedCount(store));
     }
 
+    @Test public void revokedAdmissionPreservesAttemptBudgetAcrossRestart() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store, 3);
+        assertTrue(q.offer(owner, peer, "ack", 100));
+        long now = 100;
+        for (int i = 0; i < 8; i++) {
+            NativeAckQueue.Entry e = q.take(owner, now);
+            assertNotNull(e);
+            assertEquals(0, e.attempts);
+            q.deferBeforeSend(e, now);
+            assertNull(q.take(owner, now));
+            now += 2000;
+        }
+        q.close();
+        NativeAckQueue restarted = new NativeAckQueue(store);
+        NativeAckQueue.Entry next = restarted.take(owner, now);
+        assertNotNull(next);
+        assertEquals(0, next.attempts);
+        restarted.finish(next, false, now);
+        assertEquals(1, restarted.take(owner, now + 2000).attempts);
+    }
+
+    @Test public void deferredReservationDoesNotDisturbOtherFlightsOrReviveExpiredAck() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store, 3);
+        assertTrue(q.offer(owner, peer, "a", 100));
+        assertTrue(q.offer(owner, onion('c'), "b", 100));
+        NativeAckQueue.Entry a = q.take(owner, 100), b = q.take(owner, 100);
+        q.deferBeforeSend(a, 101);
+        q.finish(b, true, 102);
+        assertEquals(1, NativeAckQueue.storedCount(store));
+        NativeAckQueue.Entry later = q.take(owner, 2101);
+        assertSame(a, later);
+        q.deferBeforeSend(later, 600100);
+        assertEquals(0, NativeAckQueue.storedCount(store));
+        assertNull(q.take(owner, 600101));
+    }
+
     @Test public void rejectsBadRoutesAndNeverRestartsClosedWork() {
         NativeAckQueue q = new NativeAckQueue();
         assertFalse(q.offer(owner, "example.com", "one", 0));

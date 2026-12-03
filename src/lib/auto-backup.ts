@@ -48,13 +48,17 @@ export function shouldRunAutomaticBackup(lastSavedAt: number, now = Date.now()):
   return now >= lastSavedAt + AUTO_BACKUP_INTERVAL_MS;
 }
 /** Backwards system-clock corrections must not suppress backups forever. */
+export function automaticBackupRetryDelay(lastFailedAt: number, now: number): number | null {
+  if (!Number.isSafeInteger(lastFailedAt) || lastFailedAt <= 0 ||
+      !Number.isSafeInteger(now) || now < lastFailedAt ||
+      now - lastFailedAt >= RETRY_WAIT_MS) return null;
+  return RETRY_WAIT_MS - (now - lastFailedAt);
+}
 export function shouldDelayAutomaticBackupRetry(
   lastFailedAt: number,
   now: number,
 ): boolean {
-  return Number.isSafeInteger(lastFailedAt) &&
-    lastFailedAt > 0 && Number.isSafeInteger(now) &&
-    now >= lastFailedAt && now - lastFailedAt < RETRY_WAIT_MS;
+  return automaticBackupRetryDelay(lastFailedAt, now) !== null;
 }
 export async function isAutomaticBackupEnabled(): Promise<boolean> {
   if (!isNative()) return false;
@@ -114,9 +118,9 @@ export function runAutomaticBackupIfDue(): Promise<void> {
     if (wiping || !isNative() || typeof document === "undefined" || document.hidden) return;
     const now = Date.now();
     if (shouldDelayAutomaticBackupRetry(lastFailedAt, now)) return;
-    const state = await dbGetStrict<unknown>("settings", KEY);
-    if (!isAutoBackupState(state) || !shouldRunAutomaticBackup(state.lastSavedAt, now)) return;
     try {
+      const state = await dbGetStrict<unknown>("settings", KEY);
+      if (!isAutoBackupState(state) || !shouldRunAutomaticBackup(state.lastSavedAt, now)) return;
       // Read only the tiny sealed credential, not cleartext from settings.
       const { plaintext } = await vault.openIdentity({ sealed: state.sealed });
       if (plaintext.trim().length < 12 || plaintext.length > 1024)
@@ -188,12 +192,34 @@ export function runAutomaticBackupIfDue(): Promise<void> {
 
 export function startAutomaticBackupMonitor(): () => void {
   if (wiping || !isNative() || typeof window === "undefined") return () => {};
-  const run = () => { void runAutomaticBackupIfDue().catch((error) =>
-    console.warn("[backup] unable to check snapshot schedule", error)); };
+  let active = true;
+  let revision = 0;
+  let retryTimer: number | undefined;
+  const clearRetry = () => {
+    if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+    retryTimer = undefined;
+  };
+  const run = () => {
+    const generation = ++revision;
+    clearRetry();
+    if (!active || wiping || document.hidden) return;
+    void runAutomaticBackupIfDue().catch(() => {
+      console.warn("[backup] unable to check snapshot schedule");
+    }).finally(() => {
+      if (!active || wiping || document.hidden || generation !== revision) return;
+      // The existing 15-minute cooldown becomes a real wake, rather than
+      // waiting for the next hourly scan or a user foreground transition.
+      const delay = automaticBackupRetryDelay(lastFailedAt, Date.now());
+      if (delay !== null) retryTimer = window.setTimeout(run, delay);
+    });
+  };
   const initial = window.setTimeout(run, 12_000);
   const timer = window.setInterval(run, 60 * 60 * 1000);
   document.addEventListener("visibilitychange", run);
   const stop = () => {
+    active = false;
+    revision++;
+    clearRetry();
     window.clearTimeout(initial);
     window.clearInterval(timer);
     document.removeEventListener("visibilitychange", run);

@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Native ACK pre-admission deferral и auto-backup retry wake (2026-12-03)
+
+- Native committed ACK reservation can be durably deferred before socket admission without consuming retry budget; 2s pause, original TTL and journal format retained. A real/uncertain socket attempt or process crash remains conservatively charged. Existing three independent peer lanes, generation fencing and single durable user outbox unchanged.
+- Visible Android auto-backup monitor schedules remaining failure cooldown (15min), including settings read failure; revision guard coalesces timer planning and visibility/wipe stop cancels timer. Existing single-flight export and privacy/rotation gates unchanged. Neither feature claims autonomous outbound or backups with destroyed WebView.
+
 ### Private notification tray recovery и ordinary media block guard (2026-12-03)
 
 - Signed-in incoming-notification monitor owns cleanup recovery listener + 30s timer; visible-only and only after failed native cleanup. Teardown cancels timer/listener. A pending alert still owns targeted withdrawal when another alert fails, unless global cleanup superseded the revision. No durable native tray recovery after WebView destruction; OS refusal remains observable.
