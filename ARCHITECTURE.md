@@ -547,3 +547,8 @@ trivo-sync-elite-main/
 ## 99. Надёжная синхронизация профилей и реакций (2026-12-03)
 
 - Profile publication uses queue-only durable handoff so unreachable peers cannot hold contact-list broadcast batches on remote socket I/O. Reaction local toggle, sealed handoff, outbound retry and inbound commit use authenticated parent snapshots; final socket admission checks exact current intent/parent/deletion. Prior inbound reaction and remote-profile revision verified before monotonic update, concurrent changes abort and retain raw frame. Legacy compatibility retained; damaged protected records fail closed, not automatically repaired. No changes to identity, transport, DB schema, backup format or dependencies. Two focused regressions; exact CI pending.
+
+
+## 100. Жизненный цикл Android Tor bridge и восстановление сборки (2026-12-03)
+
+- Build-524 failed TypeScript because generic overloaded Dexie get ReturnType inferred {}; use explicit LifecycleRecord | undefined, preserving reaction authentication. Legacy pending reaction event-ID repair authenticates intent and parent before comparing snapshots in write transaction. Native plugin owns listener registration and compare-and-clear prevents an old Activity destroy detaching a replacement; destroyed callbacks and stale status ignored. Startup uses monotonic elapsed deadline and exits if an observed service stops; RTT uses elapsed time and old-service probe result cannot claim success. No new queue, permissions, schema or wire format. Full closed-WebView outbound not implemented. New CI pending; no local execution.

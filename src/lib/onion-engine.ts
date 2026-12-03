@@ -39,6 +39,7 @@ import {
   type OutboxKind,
   type OutboxRecord,
   type StoredMessage,
+  type LifecycleRecord,
 } from "./dexie-db";
 import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation, revokedContactDispatchShouldWait } from "./contact-removal-policy";
@@ -837,7 +838,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     });
     if (!eligible) return "skipped";
   }
-  let verifiedReaction: Awaited<ReturnType<typeof dxdb.lifecycle.get>>;
+  let verifiedReaction: LifecycleRecord | undefined;
   let verifiedReactionParent: StoredMessage | undefined;
   if (rec.kind === "message_reaction") {
     // Resolve the current immutable event through the peer's reaction rows.

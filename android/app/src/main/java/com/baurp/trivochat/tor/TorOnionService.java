@@ -87,8 +87,13 @@ public class TorOnionService extends Service {
         return instance;
     }
 
-    public static void setListener(Listener l) {
+    public static synchronized void setListener(Listener l) {
         listener = l;
+    }
+
+    /** A late Activity/bridge teardown must not detach its replacement. */
+    public static synchronized void clearListener(Listener expected) {
+        if (listener == expected) listener = null;
     }
 
     // ── Published state (read by the Capacitor plugin) ──────────

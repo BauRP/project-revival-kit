@@ -197,16 +197,22 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   ]);
   if (hasReactionDeletionMarker(erased) ||
       !canReactToVisibleMessage(message, peer, self, erased?.data)) return false;
-  // Older pending rows may lack a dispatch ID. Allocate it once durably,
-  // never generate a new ID on every retry. Do not repair corrupt IDs.
+  // Older pending rows may lack a dispatch ID. Authenticate both the
+  // intent and its parent before allocating that ID, then compare the
+  // exact snapshots in the write transaction. Never repair corrupt IDs.
   if (stored.data.outboundEventId === undefined) {
+    const intentSnapshot=stored;
+    await openStoredReaction(intentSnapshot);
+    const parentSnapshot=await authenticateReactionParent(message);
     const candidate = crypto.randomUUID();
     stored = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
       if (!active()) return undefined;
       const current = await dxdb.lifecycle.get(key);
       const parent = await dxdb.messages.get(messageId);
       const marker = await dxdb.lifecycle.get(deletedMessageKey(messageId));
-      if (!current || current.data.reactorId !== self || current.data.outboundPending !== true ||
+      if (!current || !sameReactionSnapshot(current,intentSnapshot) ||
+          !sameReactionParent(parentSnapshot,parent) ||
+          current.data.reactorId !== self || current.data.outboundPending !== true ||
           hasReactionDeletionMarker(marker) || !canReactToVisibleMessage(parent, peer, self, marker?.data))
         return undefined;
       if (current.data.outboundEventId !== undefined) return current;

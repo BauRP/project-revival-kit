@@ -27,12 +27,14 @@ public class TorTransportPlugin extends Plugin {
     private static final String TAG = "TorTransportPlugin";
 
     private final ExecutorService io = Executors.newCachedThreadPool();
+    private volatile TorOnionService.Listener ownedListener;
 
     @Override
     public void load() {
-        TorOnionService.setListener(new TorOnionService.Listener() {
+        TorOnionService.Listener registration = new TorOnionService.Listener() {
             @Override
             public void onFrame(String frame) {
+                if (ownedListener != this) return;
                 JSObject evt = new JSObject();
                 evt.put("frame", frame);
                 evt.put("receivedAt", System.currentTimeMillis());
@@ -41,9 +43,12 @@ public class TorTransportPlugin extends Plugin {
 
             @Override
             public void onStatus(TorOnionService service) {
+                if (ownedListener != this || service != TorOnionService.get()) return;
                 notifyListeners("onionStatus", statusOf(service));
             }
-        });
+        };
+        ownedListener = registration;
+        TorOnionService.setListener(registration);
     }
 
     private JSObject statusOf(TorOnionService s) {
@@ -189,10 +194,15 @@ public class TorTransportPlugin extends Plugin {
 
         io.execute(() -> {
             // Wait (bounded) for tor to bootstrap and publish the onion service.
-            long deadline = System.currentTimeMillis() + 180_000L;
+            long deadline = android.os.SystemClock.elapsedRealtime() + 180_000L;
             TorOnionService svc = TorOnionService.get();
-            while (System.currentTimeMillis() < deadline) {
+            boolean observedService = svc != null;
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
                 svc = TorOnionService.get();
+                // Once a service has appeared and stopped, do not leave
+                // the UI waiting for the full three-minute startup timeout.
+                if (svc == null && observedService) break;
+                if (svc != null) observedService = true;
                 if (svc != null && svc.onionAddress != null && svc.isInboundListenerActive()) break;
                 try {
                     Thread.sleep(500);
@@ -286,18 +296,20 @@ public class TorTransportPlugin extends Plugin {
         final String onion = call.getString("onion", "");
         final TorOnionService svc = TorOnionService.get();
         io.execute(() -> {
-            long started = System.currentTimeMillis();
+            long started = android.os.SystemClock.elapsedRealtime();
             boolean reachable = svc != null && svc == TorOnionService.get() && onion != null && svc.probe(onion);
             JSObject res = new JSObject();
-            res.put("reachable", reachable);
-            res.put("rttMs", System.currentTimeMillis() - started);
+            res.put("reachable", reachable && svc == TorOnionService.get());
+            res.put("rttMs", android.os.SystemClock.elapsedRealtime() - started);
             call.resolve(res);
         });
     }
 
     @Override
     protected void handleOnDestroy() {
-        TorOnionService.setListener(null);
+        TorOnionService.Listener registration = ownedListener;
+        ownedListener = null;
+        if (registration != null) TorOnionService.clearListener(registration);
         io.shutdownNow();
         super.handleOnDestroy();
     }
