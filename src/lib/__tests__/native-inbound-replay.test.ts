@@ -105,3 +105,33 @@ describe("native sealed inbox replay integration",()=>{
     } finally {vi.useRealTimers();}
   });
 });
+
+it("honors an arrival wake while processing a short final page",async()=>{
+  const {replay,io,queue,offsets}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.commit.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;});
+  const flight=replay.run();
+  await entered.promise;
+  queue.push(entry(2));
+  expect(replay.wake()).toBe(flight);
+  expect(replay.wake()).toBe(flight);
+  finish.resolve();
+  await flight;
+  expect(queue).toEqual([]);
+  expect(offsets).toEqual([0,0]);
+});
+it("cancels a requested extra pass on stop before account deletion",async()=>{
+  const {replay,io,queue}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.commit.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;});
+  const flight=replay.run();
+  await entered.promise;
+  replay.wake();
+  replay.stop();
+  finish.resolve();
+  await replay.waitForIdle();
+  await flight;
+  expect(io.commit).toHaveBeenCalledOnce();
+  expect(io.acknowledge).not.toHaveBeenCalled();
+  expect(queue).toHaveLength(1);
+});

@@ -1,6 +1,11 @@
 package com.baurp.trivochat.tor;
 
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 import org.junit.Test;
 
@@ -37,5 +42,23 @@ public final class NativeInboundQueueFilesTest {
                 NativeInboundQueueFiles.candidateBaseNames(new String[] {
                         A + ".bak", A + ".bak", A + ".new"
                 }));
+    }
+
+    private static String hash(byte[] bytes) throws Exception {
+        StringBuilder hex = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes))
+            hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+        return hex.toString();
+    }
+
+    @Test public void verifiesExactBytesAndStrictUtf8() throws Exception {
+        byte[] valid = "{\"message\":\"Привет\"}".getBytes(StandardCharsets.UTF_8);
+        assertEquals("{\"message\":\"Привет\"}", NativeInboundQueueFiles.decodeVerifiedFrame(valid, hash(valid)));
+        byte[] invalid = {(byte) 0xc0, (byte) 0x80};
+        String invalidHash = hash(invalid);
+        assertThrows(IOException.class, () -> NativeInboundQueueFiles.decodeVerifiedFrame(invalid, invalidHash));
+        String validHash = hash(valid);
+        valid[0] ^= 1;
+        assertThrows(IOException.class, () -> NativeInboundQueueFiles.decodeVerifiedFrame(valid, validHash));
     }
 }

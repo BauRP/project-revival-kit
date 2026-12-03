@@ -51,3 +51,24 @@ export function isTorServiceReady(status: TorStatus): boolean {
     status.servicePort > 0 && status.servicePort <= 65535 &&
     (status.lastError === undefined || status.lastError === null || status.lastError === "");
 }
+
+/** A failed native count is unknown, never an empty queue. Counts represent
+ * stored sealed frames/ACK records (including damaged inbound entries),
+ * not individual messages or proof of delivery. */
+export interface TorQueueSnapshot {
+  inbound: number | null;
+  committedAcks: number | null;
+}
+export async function readTorQueueSnapshot(
+  readInbound: () => Promise<{count:number}>,
+  readAcks: () => Promise<{count:number}>,
+): Promise<TorQueueSnapshot> {
+  const read = async (count: () => Promise<{count:number}>) => {
+    try {
+      const result = await count();
+      return result && Number.isSafeInteger(result.count) && result.count >= 0 ? result.count : null;
+    } catch { return null; }
+  };
+  const [inbound,committedAcks] = await Promise.all([read(readInbound),read(readAcks)]);
+  return {inbound,committedAcks};
+}

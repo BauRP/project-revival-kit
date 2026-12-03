@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { onionCurrentStatus, onionOnStatus, onionInit } from "@/lib/onion-engine";
-import { isTorServiceReady } from "@/lib/tor-status-policy";
+import { isTorServiceReady, readTorQueueSnapshot, type TorQueueSnapshot } from "@/lib/tor-status-policy";
+import { isTorNativeAvailable, TorTransport } from "@/lib/tor-native";
 import { motion } from "framer-motion";
 import { useIdentity } from "@/contexts/IdentityContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -29,6 +30,8 @@ const SecurityDashboard = () => {
   const [torState, setTorState] = useState(() => onionCurrentStatus());
   const [reconnecting, setReconnecting] = useState(false);
   const [torRetryError, setTorRetryError] = useState<string | null>(null);
+  const [queueSnapshot,setQueueSnapshot] = useState<TorQueueSnapshot | null>(null);
+  const [readingQueues,setReadingQueues] = useState(false);
   useEffect(() => onionOnStatus(setTorState), []);
   const torConnected = isTorServiceReady(torState);
   const torCopy = language === "kk"
@@ -40,6 +43,21 @@ const SecurityDashboard = () => {
     ? torCopy.unverified : torState.running && torState.bootstrapped
       ? torCopy.waiting : torState.running
         ? `${torCopy.connecting}: ${torState.bootstrapPercent}%` : torCopy.off;
+
+  const queueCopy = language === "kk"
+    ? {refresh:"Кезектерді тексеру", inbound:"Сақталған кіріс кадрлары", acks:"Жіберілмеген растаулар", unknown:"Белгісіз", note:"Соңғы тексеру. Бұл хабарламалар саны немесе жеткізу дәлелі емес."}
+    : language === "en"
+      ? {refresh:"Check local queues", inbound:"Stored inbound frames", acks:"Pending acknowledgements", unknown:"Unknown", note:"Last check. These are not message counts or proof of delivery."}
+      : {refresh:"Проверить локальные очереди", inbound:"Сохранённые входящие кадры", acks:"Ожидающие подтверждения", unknown:"Неизвестно", note:"Последняя проверка. Это не число сообщений и не подтверждение доставки."};
+  const refreshQueues = async () => {
+    if (readingQueues || !isTorNativeAvailable()) return;
+    setReadingQueues(true);
+    setQueueSnapshot(null);
+    try {
+      setQueueSnapshot(await readTorQueueSnapshot(
+        () => TorTransport.inboundCount(), () => TorTransport.committedAckCount()));
+    } finally { setReadingQueues(false); }
+  };
 
   const statusItems = [
     {
@@ -126,6 +144,23 @@ const SecurityDashboard = () => {
                 <p className={`text-xs mt-1 ${torConnected ? "text-primary" : "text-muted-foreground"}`} role="status" aria-live="polite">{torStatusText}</p>
                 {(torRetryError || torState.lastError) && (
                   <p className="text-xs text-destructive mt-1 break-words">{torRetryError || torState.lastError}</p>
+                )}
+                {isTorNativeAvailable() && (
+                  <div className="mt-2 space-y-1">
+                    <button type="button" disabled={readingQueues}
+                      className="inline-flex items-center gap-1 text-xs text-primary disabled:opacity-50"
+                      onClick={() => { void refreshQueues(); }}>
+                      <RefreshCw size={12} className={readingQueues ? "animate-spin" : ""} />
+                      {queueCopy.refresh}
+                    </button>
+                    {queueSnapshot && (
+                      <div className="text-xs text-muted-foreground space-y-1" role="status">
+                        <p>{queueCopy.inbound}: {queueSnapshot.inbound ?? queueCopy.unknown}</p>
+                        <p>{queueCopy.acks}: {queueSnapshot.committedAcks ?? queueCopy.unknown}</p>
+                        <p>{queueCopy.note}</p>
+                      </div>
+                    )}
+                  </div>
                 )}
                 {!torConnected && (
                   <button

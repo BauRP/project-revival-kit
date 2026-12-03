@@ -78,3 +78,15 @@ it("rejects malformed native bridge fields before publishing status to UI", () =
   const stopped = {...ready,running:false,bootstrapped:false,bootstrapPercent:0,onion:null,socksPort:0,servicePort:0,inboundListening:false};
   expect(verifyLocalTorStatus(stopped,ready.onion)).toEqual(stopped);
 });
+
+import { readTorQueueSnapshot } from "../tor-status-policy";
+it("reports native queue counts separately and never substitutes zero for a failed read",async()=>{
+  expect(await readTorQueueSnapshot(async()=>({count:0}),async()=>({count:7})))
+    .toEqual({inbound:0,committedAcks:7});
+  expect(await readTorQueueSnapshot(async()=>{throw new Error("disk unavailable");},
+    async()=>({count:3}))).toEqual({inbound:null,committedAcks:3});
+  for(const count of [-1,0.5,NaN,Infinity]) {
+    expect(await readTorQueueSnapshot(async()=>({count}),async()=>({count:0})))
+      .toEqual({inbound:null,committedAcks:0});
+  }
+});

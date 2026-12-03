@@ -66,6 +66,11 @@
 - При проверенной готовности собственного Tor восстанавливается последняя локальная версия per-chat history protection независимо от mounted ChatRoom. Indexed key-range pages 32 по history-protection::local::, canonical authority, изоляция повреждённых записей, block/revocation, per-peer serial queue и существующая durable compaction. Готовность другого epoch прекращает дальнейший scan; начатые/закоммиченные кадры остаются под existing final dispatch guards. В enqueue transaction отдельно проверяется revoked contact. Настройки не перезаписываются recovery, формат/wire/keys неизменны.
 - Cover traffic захватывает исходный observation epoch и повторяет authority check после queue-idle read, затем последний synchronous permit/reachability до резерва бюджета. Не утверждать атомарность нескольких БД и сокета. Настоящий трафик не ограничивается optional budget. Закрытый WebView outbound не завершён. CI обязательный.
 
+### Native inbox event recovery и диагностика (2026-12-03)
+
+- NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
+- NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 

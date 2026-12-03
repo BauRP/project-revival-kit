@@ -217,17 +217,20 @@ public final class NativeInboundQueue {
                         if (n <= 0) throw new IOException("Unexpected end of inbound frame");
                         pos += n;
                     }
+                    if (in.read() != -1) throw new IOException("Inbound frame length changed");
                 } catch (IOException readError) {
                     // Never let one truncated/corrupted file stall every
                     // later inbound message after a crash or storage error.
                     Log.e(TAG, "Skipping unreadable Tor queue entry: " + file.getName(), readError);
                     continue;
                 }
-                String frame = new String(bytes, StandardCharsets.UTF_8);
-                // Reject corrupted on-disk entries without stopping the replay
-                // of unrelated sealed messages; retain the entry for diagnostics.
-                if (!hash(frame).equals(file.getName().replace(".frame", ""))) {
-                    Log.e(TAG, "Persisted Tor frame failed SHA-256 verification: " + file.getName());
+                String frame;
+                try {
+                    frame = NativeInboundQueueFiles.decodeVerifiedFrame(bytes,
+                            file.getName().replace(".frame", ""));
+                } catch (IOException damaged) {
+                    // Retain damaged files; do not acknowledge or discard.
+                    Log.e(TAG, "Persisted Tor frame failed verification: " + file.getName());
                     continue;
                 }
                 // Page through valid frames so one persistently unprocessable

@@ -333,8 +333,8 @@ const nativeReplay = new NativeInboundReplay({
 
 /** Native removal follows durable Dexie commit; late native notifications
  * cannot restart a replay after polling has been stopped. */
-export function replayNativeInbound(): Promise<void> {
-  return isTorNativeAvailable() ? nativeReplay.run() : Promise.resolve();
+export function replayNativeInbound(wake = false): Promise<void> {
+  return isTorNativeAvailable() ? (wake ? nativeReplay.wake() : nativeReplay.run()) : Promise.resolve();
 }
 
 async function bindNativeListeners(): Promise<void> {
@@ -342,7 +342,7 @@ async function bindNativeListeners(): Promise<void> {
   // Registration is a two-step native operation. If either listener fails,
   // remove any partial registration and allow the next startup to retry.
   const message = await TorTransport.addListener("onionMessage", () => {
-    void replayNativeInbound().catch((error) =>
+    void replayNativeInbound(true).catch((error) =>
       console.warn("[onion] native notification replay failed", error));
   });
   try {
@@ -2279,6 +2279,9 @@ export function startPolling(): void {
     foregroundWake = () => {
       if (document.hidden || stopping || accountDeletionPending ||
           !pollLanes.running || !isTorNativeAvailable()) return;
+      // Receiving already durable native frames does not depend on Tor
+      // status I/O. Resume the tracked replay immediately on foreground.
+      void replayNativeInbound(true).catch(() => console.warn("[onion] foreground inbox replay deferred"));
       pollLanes.wake("status", async active => {
         const revision = torStatusRevision;
         const status = await TorTransport.getStatus().catch(() =>

@@ -14,6 +14,7 @@ export class NativeInboundReplay {
   private generation = 0;
   private offset = 0;
   private flight: Promise<void> | null = null;
+  private wakeRequested = false;
   constructor(private readonly io: NativeInboundReplayIO) {}
 
   start(): void {
@@ -25,6 +26,7 @@ export class NativeInboundReplay {
 
   stop(): void {
     this.enabled = false;
+    this.wakeRequested = false;
     this.generation++;
     this.offset = 0;
   }
@@ -47,12 +49,34 @@ export class NativeInboundReplay {
     }
   }
 
+  /** Native arrival/foreground events are not lost behind an existing flight. */
+  wake(): Promise<void> {
+    if (!this.enabled) return Promise.resolve();
+    if (this.flight) this.wakeRequested = true;
+    return this.run();
+  }
+
   run(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
     if (this.flight) return this.flight;
     const generation = this.generation;
     const active = () => this.enabled && this.generation === generation;
     const task = Promise.resolve().then(async () => {
+      // One bounded additional pass for a wake received during the first.
+      // Keep one tracked flight for account-wipe barriers; polling handles
+      // continued arrivals rather than spinning indefinitely.
+      for (let pass = 0; pass < 2 && active(); pass++) {
+        if (pass > 0 && !this.wakeRequested) break;
+        this.wakeRequested = false;
+        await this.drain(active);
+      }
+    });
+    this.flight = task;
+    void task.finally(() => { if (this.flight === task) this.flight = null; }).catch(() => undefined);
+    return task;
+  }
+
+  private async drain(active: () => boolean): Promise<void> {
       for (let batch = 0; batch < 32 && active(); batch++) {
         const { entries } = await this.io.pending(this.offset);
         if (!active()) break;
@@ -87,9 +111,5 @@ export class NativeInboundReplay {
         if (entries.length < 8 || this.offset >= 4096) { this.offset = 0; break; }
         if (!progressed) break;
       }
-    });
-    this.flight = task;
-    void task.finally(() => { if (this.flight === task) this.flight = null; }).catch(() => undefined);
-    return task;
   }
 }

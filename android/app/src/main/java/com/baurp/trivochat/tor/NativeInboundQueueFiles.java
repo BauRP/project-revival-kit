@@ -1,5 +1,11 @@
 package com.baurp.trivochat.tor;
 
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -10,6 +16,27 @@ import java.util.Set;
  */
 final class NativeInboundQueueFiles {
     private NativeInboundQueueFiles() {}
+
+    /** Verify the exact persisted bytes, not a string with replacement characters. */
+    static String decodeVerifiedFrame(byte[] bytes, String id) throws IOException {
+        if (bytes == null || bytes.length == 0 || id == null || !id.matches("[a-f0-9]{64}"))
+            throw new IOException("Invalid inbound frame identity");
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : digest) {
+                hex.append(Character.forDigit((b >>> 4) & 15, 16));
+                hex.append(Character.forDigit(b & 15, 16));
+            }
+            if (!id.contentEquals(hex)) throw new IOException("Inbound frame hash mismatch");
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (NoSuchAlgorithmException error) {
+            throw new IOException("SHA-256 unavailable", error);
+        }
+    }
 
     static String[] candidateBaseNames(String[] names) {
         Set<String> found = new HashSet<>();
