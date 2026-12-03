@@ -62,7 +62,7 @@ import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeV
   shouldEncryptPartialChunks, hasProtectedPartialChunkMarker } from "./partial-chunk-vault";
 import { validateSharedProfile, makeSharedProfile } from "./profile-wire";
 import { chooseProfileQueueAction, profileRetryDecision } from "./profile-sync-policy";
-import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
+import { remoteProfileDataKey, sealRemoteProfile, openRemoteProfile, sameRemoteProfileRow } from "./protected-remote-profile";
 import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
   historyProtectionRetryDecision, chooseHistoryProtectionQueueAction, readHistoryProtectionAuthority } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
@@ -75,7 +75,7 @@ import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
 import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
-import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
+import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, isExpectedIncomingAttachment, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
@@ -588,6 +588,8 @@ async function queueDispatch(
     const reactionSnapshot = kind === "message_reaction" && selfOnion && typeof payload.messageId === "string"
       ? await dxdb.lifecycle.get(JSON.stringify(["reaction",to,payload.messageId,selfOnion])) : undefined;
     const openedReaction = reactionSnapshot ? await openStoredReaction(reactionSnapshot) : undefined;
+    const reactionParent = kind === "message_reaction" && typeof payload.messageId === "string"
+      ? await authenticateReactionParent(await dxdb.messages.get(payload.messageId)) : undefined;
     // Sealing is asynchronous. A user may delete the original message while
     // this frame is being encrypted; atomically check its tombstone BEFORE
     // the sealed frame can enter the outbound queue.
@@ -618,6 +620,7 @@ async function queueDispatch(
         if (typeof mid !== "string" || !mid || mid.length > 128)
           throw new Error("Invalid queued reaction message ID");
         const parent = await dxdb.messages.get(mid);
+        if (!sameReactionParent(reactionParent,parent)) throw new Error("Reaction parent changed during enqueue");
         const erased = await dxdb.lifecycle.get(deletedMessageKey(mid));
         if (!selfOnion || hasStoredDeletedMessageMarker(erased) ||
             !canReactToVisibleMessage(parent, to, selfOnion, erased?.data))
@@ -834,6 +837,8 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     });
     if (!eligible) return "skipped";
   }
+  let verifiedReaction: Awaited<ReturnType<typeof dxdb.lifecycle.get>>;
+  let verifiedReactionParent: StoredMessage | undefined;
   if (rec.kind === "message_reaction") {
     // Resolve the current immutable event through the peer's reaction rows.
     // This also covers retries after restart and toggles during permission
@@ -844,6 +849,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       .filter(candidate => candidate.data?.reactorId === owner && candidate.data?.outboundEventId === id).first();
     const snapshot = await findIntent();
     const opened = snapshot ? await openStoredReaction(snapshot) : undefined;
+    const parentSnapshot = snapshot ? await authenticateReactionParent(await dxdb.messages.get(snapshot.messageId)) : undefined;
     const eligible = await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.lifecycle], async () => {
       const current = await dxdb.outbox.get(id);
       if (!current || !sameOutboxFrameForResult(current, rec)) return false;
@@ -852,6 +858,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       if (!sameReactionSnapshot(row,snapshot)) throw new Error("Reaction changed during retry authentication");
       if (row && opened && isCurrentQueuedReaction(opened,rec.peer,owner,id)) {
         const parent = await dxdb.messages.get(row.messageId);
+        if (!sameReactionParent(parentSnapshot,parent)) throw new Error("Reaction parent changed during retry");
         const erased = await dxdb.lifecycle.get(deletedMessageKey(row.messageId));
         if (!hasStoredDeletedMessageMarker(erased) &&
             canReactToVisibleMessage(parent, rec.peer, owner, erased?.data)) return true;
@@ -860,6 +867,8 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       return false;
     });
     if (!eligible) return "skipped";
+    verifiedReaction=snapshot;
+    verifiedReactionParent=parentSnapshot;
   }
   // Last durable admission after asynchronous authentication/preference
   // work. A removed peer must not receive old private frames. Keep the
@@ -873,6 +882,16 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     if (rec.kind === "history_protection")
       return historyProtectionRetryDecision(
         await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
+    if (rec.kind === "message_reaction") {
+      if (!verifiedReaction || !verifiedReactionParent || !selfOnion) return false;
+      const row=await dxdb.lifecycle.get(verifiedReaction.key);
+      const parent=await dxdb.messages.get(verifiedReaction.messageId);
+      const erased=await dxdb.lifecycle.get(deletedMessageKey(verifiedReaction.messageId));
+      return sameReactionSnapshot(row,verifiedReaction) &&
+        sameReactionParent(verifiedReactionParent,parent) &&
+        !hasReactionDeletionMarker(erased) &&
+        canReactToVisibleMessage(parent,rec.peer,selfOnion,erased?.data);
+    }
     if (rec.kind === "text_message") {
       const message=await dxdb.messages.get(id);
       if (!message || !textSnapshot || !sameMessageBody(textSnapshot,message)) return false;
@@ -1261,6 +1280,19 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       chatKey:"reaction::"+payload.from,messageId:reactionMid,updatedAt:reactionAt,
       data:{reactorId:payload.from,emoji:reactionEmoji},
     }) : undefined;
+  const incomingReactionParent=preparedReaction && reactionMid
+    ? await authenticateReactionParent(await dxdb.messages.get(reactionMid)) : undefined;
+  const previousReaction=preparedReaction ? await dxdb.lifecycle.get(preparedReaction.key) : undefined;
+  if (previousReaction) await openStoredReaction(previousReaction);
+  const previousProfile=incomingRemoteProfile
+    ? await dxdb.lifecycle.get(`profile::${incomingRemoteProfile.userId}`) : undefined;
+  if (previousProfile && incomingRemoteProfile) {
+    if (previousProfile.chatKey!=="remote-profile" || previousProfile.messageId!==incomingRemoteProfile.userId)
+      throw new Error("Remote profile identity mismatch");
+    const decoded=await openRemoteProfile(profileKey,incomingRemoteProfile.userId,previousProfile.data);
+    if (decoded.updatedAt!==previousProfile.updatedAt)
+      throw new Error("Remote profile revision authentication mismatch");
+  }
   await dxdb.transaction("rw", [
     dxdb.messages, dxdb.inbox_raw, dxdb.lifecycle, dxdb.contacts,
     dxdb.blobs, dxdb.partial_chunks, dxdb.outbox,
@@ -1322,6 +1354,9 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       }
       const timestamp = incomingAt;
       const previous = await dxdb.lifecycle.get(key);
+      if (!sameReactionParent(incomingReactionParent,original) ||
+          !sameReactionSnapshot(previousReaction,previous))
+        throw new Error("Reaction state changed during inbound authentication");
       if (shouldApplyRemoteReaction(previous?.updatedAt, timestamp)) {
         if (!preparedReaction || preparedReaction.key !== key ||
             preparedReaction.updatedAt !== timestamp) {
@@ -1346,6 +1381,8 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
       }
       const key = `profile::${sender}`;
       const previous = await dxdb.lifecycle.get(key);
+      if (!sameRemoteProfileRow(previous,previousProfile))
+        throw new Error("Profile changed during inbound authentication");
       // The encrypted row retains its indexed timestamp, not plaintext data.
       if (!previous || previous.updatedAt < profile.updatedAt) {
         await dxdb.lifecycle.put({

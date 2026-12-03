@@ -356,7 +356,7 @@ async function publishProfileToPeer(peer: string, profile: UserProfile): Promise
     try {
       await onionSendDispatch(peer, {
         type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
-      });
+      }, true);
     } catch (error) {
       profileReconnectGate.failed(peer, current.updatedAt);
       throw error;

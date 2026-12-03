@@ -8,7 +8,7 @@ import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-
 import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
-import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
+import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
 
 /** Reactions are durable Dexie records, with tombstones for removals. */
 export type ReactionMap = Record<string, Record<string, string>>;
@@ -87,6 +87,7 @@ export async function toggleReaction(
   const key = reactionRecordKey(chatId,messageId,reactorId);
   let committed = false;
   for (let attempt = 0; attempt < 6 && !committed; attempt++) {
+    const parentSnapshot=await authenticateReactionParent(await dxdb.messages.get(messageId));
     const snapshot = await dxdb.lifecycle.get(key);
     const opened = snapshot ? await openStoredReaction(snapshot) : undefined;
     const oldEmoji = opened ? opened.data.emoji : legacy?.[messageId]?.[reactorId];
@@ -100,6 +101,7 @@ export async function toggleReaction(
     // A deleted message stays deleted even when the UI still displays its
     // redacted placeholder or an event races the user's Delete action.
     const stored = await dxdb.messages.get(messageId);
+    if (!sameReactionParent(parentSnapshot,stored)) return false;
     const erased = await dxdb.lifecycle.get(deletedMessageKey(messageId));
     if (hasReactionDeletionMarker(erased) ||
         !canReactToVisibleMessage(stored, chatId, reactorId, erased?.data))

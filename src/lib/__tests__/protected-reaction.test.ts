@@ -47,3 +47,24 @@ describe("authenticated reaction content at rest",()=>{
     expect(sameReactionSnapshot(undefined,undefined)).toBe(true);
   });
 });
+
+
+import { authenticateReactionParent, sameReactionParent } from "../protected-reaction";
+import { prepareMessageBody, openMessageBody } from "../protected-message-body";
+import type { StoredMessage } from "../dexie-db";
+it("authenticates reaction parents and refuses concurrent identity or body replacement",async()=>{
+  const k=await key(10);
+  const parent:StoredMessage={id:"m",from:"alice",to:"bob",text:"hello",timestamp:2,status:"sent"};
+  const sealed=await prepareMessageBody(parent,async()=>k);
+  const verified=await authenticateReactionParent(sealed,row=>openMessageBody(row,async()=>k));
+  expect(sameReactionParent(verified,{...sealed,status:"read"})).toBe(true);
+  expect(sameReactionParent(verified,{...sealed,to:"other"})).toBe(false);
+  expect(sameReactionParent(verified,parent)).toBe(false);
+  expect(sameReactionParent(verified,undefined)).toBe(false);
+  await expect(authenticateReactionParent({...sealed,to:"other"},row=>openMessageBody(row,async()=>k))).rejects.toThrow();
+});
+it("does not grant a stale reaction authority when the message arrives during authentication",async()=>{
+  const parent:StoredMessage={id:"m",from:"alice",to:"bob",text:"hello",timestamp:2,status:"sent"};
+  expect(sameReactionParent(await authenticateReactionParent(undefined),parent)).toBe(false);
+  expect(sameReactionParent(undefined,undefined)).toBe(true);
+});

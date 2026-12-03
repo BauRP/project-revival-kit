@@ -1,6 +1,7 @@
 /** Seal only private reaction content. Identity, revision and dispatch
  * bookkeeping remain readable for deletion, retry and atomic handoff. */
-import type { LifecycleRecord } from "./dexie-db";
+import type { LifecycleRecord, StoredMessage } from "./dexie-db";
+import { openMessageBody, sameMessageBody } from "./protected-message-body";
 import { platform } from "./platform";
 import { openLocalRecord, sealLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
 import { sameHistoryJson } from "./history-json-snapshot";
@@ -61,4 +62,20 @@ export function sameReactionSnapshot(a: LifecycleRecord | undefined,b: Lifecycle
 export function needsReactionProtection(row: LifecycleRecord): boolean {
   if (hasProtectedReaction(row) || !row.chatKey.startsWith("reaction::") || !validEmoji(row.data?.emoji)) return false;
   try { assertIdentity(row); return true; } catch { return false; }
+}
+
+
+/** Authenticate the current parent outside IndexedDB. A changed parent must
+ * retry, not authorize an unrelated reaction or retire its pending frame. */
+export async function authenticateReactionParent(
+  row: StoredMessage | undefined, open: (row: StoredMessage)=>Promise<StoredMessage> = openMessageBody,
+): Promise<StoredMessage | undefined> {
+  if (row) await open(row);
+  return row;
+}
+export function sameReactionParent(
+  snapshot: StoredMessage | undefined,current: StoredMessage | undefined,
+): boolean {
+  return snapshot === undefined || current === undefined ? snapshot === current :
+    sameMessageBody(snapshot,current);
 }
