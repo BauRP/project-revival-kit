@@ -4,7 +4,8 @@
 //  over the sealed Tor blob protocol (onion-engine.ts).
 // ============================================================================
 
-import { dxdb, getBlob, hasBlob, putBlob, discardUnreferencedUpload, type BlobRecord } from "./dexie-db";
+import { dxdb, getBlobWithSnapshot, isCurrentBlobSnapshot, hasBlob, putBlob, discardUnreferencedUpload, type ReadableBlobSnapshot } from "./dexie-db";
+import { sameReadableBlobSnapshot } from "./protected-blob-format";
 import { forgetTranscriptionsForAudio } from "./stt-cache";
 import { validBlobFileId } from "./blob-request-policy";
 import { onionRequestBlob } from "./onion-engine";
@@ -162,27 +163,27 @@ async function assertSafeToOpen(record: { name: string; mimeType: string; data: 
 
 /** Load authenticated bytes without creating an ordinary object URL.
  * Single-use viewing uses this path directly, before its consume transaction. */
-async function loadAttachment(fileId: string, peer?: string, assertActive: () => void = () => {}): Promise<BlobRecord> {
+async function loadAttachment(fileId: string, peer?: string, assertActive: () => void = () => {}): Promise<ReadableBlobSnapshot> {
+  const active = () => { assertActive(); return true; };
   if (!validBlobFileId(fileId)) throw new Error("Invalid attachment ID");
   assertActive();
   await assertNotConsumed(fileId);
   assertActive();
-  let record = await getBlob(fileId);
+  let snapshot = await getBlobWithSnapshot(fileId, active);
   assertActive();
-  if (!record) {
+  if (!snapshot) {
     if (!peer || !await onionRequestBlob(fileId, peer).catch(() => false))
       throw new Error("Attachment is unavailable");
     assertActive();
     await assertNotConsumed(fileId);
-    record = await getBlob(fileId);
+    snapshot = await getBlobWithSnapshot(fileId, active);
   }
-  if (!record) throw new Error("Attachment is unavailable");
-  await assertSafeToOpen(record);
+  if (!snapshot) throw new Error("Attachment is unavailable");
+  await assertSafeToOpen(snapshot.record);
   assertActive();
-  await assertNotConsumed(fileId);
-  if (!await hasBlob(fileId)) throw new Error("Attachment was removed");
+  if (!await isCurrentBlobSnapshot(snapshot.stored)) throw new Error("Attachment was removed or changed");
   assertActive();
-  return record;
+  return snapshot;
 }
 
 /** Resolve a stable attachment ID through local Dexie or authenticated Tor.
@@ -196,9 +197,9 @@ export function downloadFromTrivo(fileId: string, peer?: string): Promise<string
     if (flight.cancelled) throw new Error("Attachment preview revoked");
   };
   const task = Promise.resolve().then(async () => {
-    const record = await loadAttachment(fileId, peer, assertActive);
+    const snapshot = await loadAttachment(fileId, peer, assertActive);
     assertActive();
-    return registerStoredMediaUrl(fileId, record.data);
+    return registerStoredMediaUrl(fileId, snapshot.record.data);
   }).catch(error => {
     revokeStoredMediaUrls([fileId]);
     throw error;
@@ -281,7 +282,7 @@ export async function consumeOneTimeMediaForViewing(
   await openMessageBody(snapshot);
   assertActive();
   revokeStoredMediaUrls([fileId]);
-  const record = await loadAttachment(fileId, peer, assertActive);
+  const attachment = await loadAttachment(fileId, peer, assertActive);
   assertActive();
   await dxdb.transaction("rw", [
       dxdb.messages, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks,
@@ -293,6 +294,8 @@ export async function consumeOneTimeMediaForViewing(
         throw new Error("One-time attachment was already opened or changed");
       if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
         throw new Error("One-time attachment already viewed");
+      if (!sameReadableBlobSnapshot(attachment.stored, await dxdb.blobs.get(fileId)))
+        throw new Error("One-time attachment was removed or changed");
       assertActive();
       const now = Date.now();
       await dxdb.lifecycle.put({
@@ -307,5 +310,5 @@ export async function consumeOneTimeMediaForViewing(
   // Only after durable consume may the viewer acquire an isolated URL.
   // If the session was cancelled after commit, keep the tombstone and do not reveal.
   assertActive();
-  return URL.createObjectURL(record.data);
+  return URL.createObjectURL(attachment.record.data);
 }

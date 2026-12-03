@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { importLocalRecordKey } from "../local-record-crypto";
 import { sealCompletedBlob, openCompletedBlob, validStoredBlobShape, sameProtectedBlobGeneration, createCompletedBlobReader,
-  PROTECTED_BLOB_CHUNK_BYTES, PROTECTED_BLOB_MIME, ProtectedBlobAuthenticationError } from "../protected-blob-format";
+  PROTECTED_BLOB_CHUNK_BYTES, PROTECTED_BLOB_MIME, ProtectedBlobAuthenticationError, sameReadableBlobSnapshot } from "../protected-blob-format";
 import { verifiedBlobSize, isMatchingReceivedCache, needsReceivedCacheRepair } from "../media-cache-policy";
 import { assertExportSnapshotSafe } from "../backup-snapshot-policy";
 import type { BlobRecord } from "../dexie-db";
@@ -159,4 +159,27 @@ it("cancels completed attachment encryption mid-chunk and preserves the original
   expect(new Uint8Array(await source.data.slice(-1).arrayBuffer())[0]).toBe(7);
   const sealed = await sealCompletedBlob(k, source);
   expect(validStoredBlobShape(sealed)).toBe(true);
+});
+
+it("stops cancelled decryption without releasing an opened attachment", async () => {
+  const k = await key(14);
+  const input = row(new Blob([new Uint8Array(PROTECTED_BLOB_CHUNK_BYTES + 1).fill(9)]));
+  const sealed = await sealCompletedBlob(k, input);
+  let checks = 0;
+  await expect(openCompletedBlob(k, sealed, () => ++checks < 3)).rejects.toThrow(/cancelled/);
+  expect(checks).toBe(3);
+  expect(validStoredBlobShape(sealed)).toBe(true);
+  expect((await openCompletedBlob(k, sealed)).data.size).toBe(input.size);
+});
+it("invalidates opened snapshots on replacement, deletion or legacy migration", async () => {
+  const k = await key(15);
+  const legacy = row(new Blob(["abc"]));
+  const sealed = await sealCompletedBlob(k, legacy);
+  expect(sameReadableBlobSnapshot(sealed, { ...sealed })).toBe(true);
+  expect(sameReadableBlobSnapshot(sealed, await sealCompletedBlob(k, legacy))).toBe(false);
+  expect(sameReadableBlobSnapshot(sealed, undefined)).toBe(false);
+  expect(sameReadableBlobSnapshot(legacy, { ...legacy })).toBe(true);
+  expect(sameReadableBlobSnapshot(legacy, { ...legacy, storedAt: 101 })).toBe(false);
+  expect(sameReadableBlobSnapshot(legacy, { ...legacy, legacyMigrationToken: "claim" })).toBe(false);
+  expect(sameReadableBlobSnapshot(legacy, sealed)).toBe(false);
 });

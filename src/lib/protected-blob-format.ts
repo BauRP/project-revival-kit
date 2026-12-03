@@ -126,15 +126,25 @@ function validateReadableBlob(key: CryptoKey | null, row: BlobRecord): void {
     if (!key) throw new Error("Protected attachment requires original local key");
   }
 }
-export async function openCompletedBlob(key: CryptoKey | null, row: BlobRecord): Promise<BlobRecord> {
+export async function openCompletedBlob(
+  key: CryptoKey | null, row: BlobRecord, active: () => boolean = () => true,
+): Promise<BlobRecord> {
+  const check = () => {
+    if (!active()) throw new Error("Attachment read cancelled");
+  };
+  check();
   validateReadableBlob(key, row);
   if (!isProtectedBlobRow(row)) return row;
   const parts: Blob[] = [];
   for (let index = 0; index < count(row.size); index++) {
+    check();
     const bytes = new Uint8Array(await openChunk(key!, row, index));
-    try { parts.push(new Blob([bytes])); }
-    finally { bytes.fill(0); }
+    try {
+      check();
+      parts.push(new Blob([bytes]));
+    } finally { bytes.fill(0); }
   }
+  check();
   const { encrypted: _encrypted, storageId: _storageId, ...metadataFields } = row;
   return { ...metadataFields, data: new Blob(parts, { type: row.mimeType }) };
 }
@@ -208,4 +218,20 @@ export function sameProtectedBlobGeneration(a: BlobRecord, b: BlobRecord | undef
     a.storageId === b.storageId && a.fileId === b.fileId && a.size === b.size &&
     a.name === b.name && a.mimeType === b.mimeType && a.storedAt === b.storedAt &&
     a.origin === b.origin && a.data.size === b.data.size;
+}
+
+/** Protected generations are unique; legacy rows have only metadata and
+ * a migration claim. This rejects normal replacement/migration/deletion,
+ * not adversarial same-metadata replacement of an old plaintext Blob. */
+export function sameReadableBlobSnapshot(
+  source: BlobRecord, current: BlobRecord | undefined,
+): boolean {
+  if (isProtectedBlobRow(source)) return sameProtectedBlobGeneration(source, current);
+  return !!current && !isProtectedBlobRow(current) &&
+    validStoredBlobShape(source) && validStoredBlobShape(current) &&
+    source.fileId === current.fileId && source.name === current.name &&
+    source.mimeType === current.mimeType && source.size === current.size &&
+    source.storedAt === current.storedAt && source.origin === current.origin &&
+    source.legacyMigrationToken === current.legacyMigrationToken &&
+    source.data.type === current.data.type;
 }

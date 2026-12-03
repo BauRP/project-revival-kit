@@ -501,3 +501,8 @@ trivo-sync-elite-main/
 ## 91. Отмена шифрования медиа и изоляция повреждённых записей кэша (2026-12-03)
 
 - Build-515 exact CI success. Completed-blob sealing accepts bounded cancellation checks around read/encrypt/verify operations, clears mutable plaintext buffers and denies cancelled output. Upload, received transfer and legacy migration propagate their own admission/epoch; local commit checks cancellation in the same transaction. Cache sweep counts actual Blob bytes despite damaged metadata, excludes malformed victims and continues healthy received-cache eviction. Strict size validation remains on ordinary reads/export; non-Blob damage remains preserved, not counted as a known binary size. No schema/wire/dependency change; exact new CI pending.
+
+
+## 92. Отмена чтения и проверка поколения вложения перед просмотром (2026-12-03)
+
+- Completed blob decryption observes cancellation before and after each bounded crypto read. Readable snapshot carries original stored generation and revealed Blob; media safety scan then repeats snapshot check, one-time consumption compares it inside the existing tombstone transaction. Streaming transfer also rejects normal legacy replacement/claim change. Legacy metadata cannot prove same-content identity; protected generation remains authoritative for normal writers. No schema/wire/dependency change; exact CI pending.

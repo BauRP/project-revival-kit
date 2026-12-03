@@ -26,7 +26,7 @@ import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting } from "./media-cache-policy";
 import { platform } from "./platform";
-import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration, ProtectedBlobAuthenticationError } from "./protected-blob-format";
+import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration, ProtectedBlobAuthenticationError, sameReadableBlobSnapshot } from "./protected-blob-format";
 import { selectRestoreMedia, prepareRestoredMedia, sameClaimedLegacyBlob, type MediaReference } from "./protected-blob-migration";
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
@@ -357,8 +357,10 @@ async function prepareCompletedBlob(
   if (!active()) throw new Error("Attachment preparation cancelled");
   return key ? sealCompletedBlob(key, row, active) : row;
 }
-async function revealCompletedBlob(row: BlobRecord): Promise<BlobRecord> {
-  return openCompletedBlob(isProtectedBlobRow(row) ? await dexieContactKey() : null, row);
+async function revealCompletedBlob(
+  row: BlobRecord, active: () => boolean = () => true,
+): Promise<BlobRecord> {
+  return openCompletedBlob(isProtectedBlobRow(row) ? await dexieContactKey() : null, row, active);
 }
 
 export async function putBlob(
@@ -502,24 +504,36 @@ async function readAvailableStoredBlob(fileId: string): Promise<BlobRecord | und
   });
 }
 
-export async function getBlob(fileId: string): Promise<BlobRecord | undefined> {
+export interface ReadableBlobSnapshot {
+  record: BlobRecord;
+  stored: BlobRecord;
+}
+export async function isCurrentBlobSnapshot(stored: BlobRecord): Promise<boolean> {
+  const current = await readAvailableStoredBlob(stored.fileId);
+  return sameReadableBlobSnapshot(stored, current);
+}
+export async function getBlobWithSnapshot(
+  fileId: string, active: () => boolean = () => true,
+): Promise<ReadableBlobSnapshot | undefined> {
+  if (!active()) throw new Error("Attachment read cancelled");
   const stored = await readAvailableStoredBlob(fileId);
-  if (!stored || !isProtectedBlobRow(stored)) return stored;
-  let opened:BlobRecord;
-  try { opened=await revealCompletedBlob(stored); }
-  catch(error) {
-    // Do not delete the only surviving copy or treat key/storage failure
-    // as missing. A received cache can be requested from its signed peer;
-    // replacement reauthenticates the exact failed generation at commit.
-    if (stored.origin==="received" && error instanceof ProtectedBlobAuthenticationError)
+  if (!active()) throw new Error("Attachment read cancelled");
+  if (!stored) return undefined;
+  let opened: BlobRecord;
+  try { opened = await revealCompletedBlob(stored, active); }
+  catch (error) {
+    if (!active()) throw new Error("Attachment read cancelled");
+    // Keep damaged received data until an authenticated replacement commits.
+    if (stored.origin === "received" && error instanceof ProtectedBlobAuthenticationError)
       return undefined;
     throw error;
   }
-  const current = await dxdb.transaction("r", [dxdb.lifecycle, dxdb.blobs], async () => {
-    if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return undefined;
-    return dxdb.blobs.get(fileId);
-  });
-  return sameProtectedBlobGeneration(stored, current) ? opened : undefined;
+  const current = await isCurrentBlobSnapshot(stored);
+  if (!active()) throw new Error("Attachment read cancelled");
+  return current ? { record: opened, stored } : undefined;
+}
+export async function getBlob(fileId: string): Promise<BlobRecord | undefined> {
+  return (await getBlobWithSnapshot(fileId))?.record;
 }
 
 /** Metadata-only lookup for transfer negotiation; actual reads authenticate
@@ -542,7 +556,7 @@ export async function getBlobTransferSource(fileId: string) {
       let accepted = false;
       try {
         const current = await readAvailableStoredBlob(fileId);
-        if (closed || !current || (protectedRow && !sameProtectedBlobGeneration(stored, current)))
+        if (closed || !sameReadableBlobSnapshot(stored, current))
           return undefined;
         accepted = true;
         return bytes;
