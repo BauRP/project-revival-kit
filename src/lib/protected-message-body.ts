@@ -8,6 +8,19 @@ import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
 const TABLE = "history_message_body";
 const FIELD = "sealedMessageBody";
+const BODY_FORMAT = 2;
+type BodyEnvelope = SealedLocalRecord & { bodyFormat?: number };
+/** Migration hint only; actual opens verify authenticated payload too. */
+export function needsProtectedBodyUpgrade(row: StoredMessage): boolean {
+  const envelope=row[FIELD] as Partial<BodyEnvelope> | null | undefined;
+  return hasProtectedMessageBody(row) && !!envelope &&
+    envelope.bodyFormat===undefined && envelope.version===1 &&
+    envelope.algorithm==="AES-256-GCM" && typeof envelope.ciphertext==="string";
+}
+export function protectedBodyMigrationCost(row: StoredMessage): number {
+  const envelope=row[FIELD] as Partial<BodyEnvelope> | null | undefined;
+  return typeof envelope?.ciphertext==="string" ? envelope.ciphertext.length : 0;
+}
 export function hasProtectedMessageBody(row: unknown): boolean {
   return !!row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, FIELD);
 }
@@ -75,29 +88,55 @@ export async function prepareMessageBody(
   if (await openLocalRecord(key, TABLE, row.id, sealed) !== payload)
     throw new Error("Message body round-trip failed");
   const { caption: _caption, ...rest } = row;
-  return { ...rest, text: "", [FIELD]: sealed };
+  return { ...rest, text: "", [FIELD]: { ...sealed, bodyFormat: BODY_FORMAT } };
 }
-export async function openMessageBody(
-  row: StoredMessage, acquire = bodyKey,
-): Promise<StoredMessage> {
-  if (!hasProtectedMessageBody(row)) return row;
+async function readProtectedBody(row: StoredMessage,key: CryptoKey): Promise<unknown[]> {
   if (row.text !== "" || "caption" in row) throw new Error("Ambiguous protected message body");
-  const key = await acquire();
-  if (!key) throw new Error("Protected message requires original local key");
-  const payload: unknown = JSON.parse(await openLocalRecord(key, TABLE, row.id,
-    row[FIELD] as SealedLocalRecord));
+  const envelope=row[FIELD] as BodyEnvelope;
+  const payload: unknown = JSON.parse(await openLocalRecord(key, TABLE, row.id,envelope));
   // Existing five-element ciphertext is intentionally readable. New
   // six-element envelopes also bind the privacy fields; changing the outer
   // metadata cannot change the authenticated original choice.
   if (!Array.isArray(payload) || (payload.length !== 5 && payload.length !== 6) ||
       payload[0] !== row.from || payload[1] !== row.to || payload[2] !== row.timestamp)
     throw new Error("Protected message identity mismatch");
-  if (payload.length===6 && payload[5]!==privacyBinding(row))
+  if ((envelope.bodyFormat!==undefined && (envelope.bodyFormat!==BODY_FORMAT || payload.length!==6)) ||
+      (payload.length===6 && payload[5]!==privacyBinding(row)))
     throw new Error("Protected message privacy metadata mismatch");
+  return payload;
+}
+export async function openMessageBody(
+  row: StoredMessage, acquire = bodyKey,
+): Promise<StoredMessage> {
+  if (!hasProtectedMessageBody(row)) return row;
+  const key = await acquire();
+  if (!key) throw new Error("Protected message requires original local key");
+  const payload=await readProtectedBody(row,key);
   const text = decodeText(payload[3], 200_000);
   const caption = payload[4] === null ? undefined : decodeText(payload[4], 10_000);
   const { [FIELD]: _sealed, ...rest } = row;
   return { ...rest, text, ...(caption === undefined ? {} : { caption }) };
+}
+/** Authenticate legacy ciphertext before upgrading. Old unbound privacy
+ * settings cannot be retrospectively proven; bind their validated values. */
+export async function prepareProtectedBodyUpgrade(
+  row: StoredMessage, acquire=bodyKey,
+): Promise<StoredMessage | undefined> {
+  if (!needsProtectedBodyUpgrade(row)) return undefined;
+  const key=await acquire();
+  if (!key) throw new Error("Protected message requires original local key");
+  const payload=await readProtectedBody(row,key);
+  decodeText(payload[3],200_000);
+  if (payload[4]!==null) decodeText(payload[4],10_000);
+  const binding=privacyBinding(row);
+  let envelope=row[FIELD] as BodyEnvelope;
+  if (payload.length===5) {
+    const next=JSON.stringify([...payload,binding]);
+    envelope=await sealLocalRecord(key,TABLE,row.id,next);
+    if (await openLocalRecord(key,TABLE,row.id,envelope)!==next)
+      throw new Error("Message privacy upgrade round-trip failed");
+  }
+  return {...row,[FIELD]:{...envelope,bodyFormat:BODY_FORMAT}};
 }
 /** Compare the immutable private-body version, not mutable ACK or media
  * state. Only the exact pre-authenticated envelope may be reused inside tx.
@@ -108,10 +147,10 @@ export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
       !sameMessagePrivacyBinding(a,b) ||
       hasProtectedMessageBody(a) !== hasProtectedMessageBody(b)) return false;
   if (!hasProtectedMessageBody(a)) return true;
-  const x = a[FIELD] as Partial<SealedLocalRecord> | null;
-  const y = b[FIELD] as Partial<SealedLocalRecord> | null;
+  const x = a[FIELD] as Partial<BodyEnvelope> | null;
+  const y = b[FIELD] as Partial<BodyEnvelope> | null;
   return !!x && !!y && x.version === y.version && x.algorithm === y.algorithm &&
-    x.nonce === y.nonce && x.ciphertext === y.ciphertext;
+    x.nonce === y.nonce && x.ciphertext === y.ciphertext && x.bodyFormat === y.bodyFormat;
 }
 export function useAuthenticatedBody(current: StoredMessage, snapshot: StoredMessage | undefined,
   opened: StoredMessage | undefined): StoredMessage {

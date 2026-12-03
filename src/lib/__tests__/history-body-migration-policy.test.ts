@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { importLocalRecordKey } from "../local-record-crypto";
-import { prepareMessageBody, openMessageBody } from "../protected-message-body";
+import { importLocalRecordKey, sealLocalRecord } from "../local-record-crypto";
+import { prepareMessageBody, openMessageBody, prepareProtectedBodyUpgrade } from "../protected-message-body";
 import { prepareEditPatch, openStoredEdit } from "../protected-edit-text";
-import { needsMessageBodyMigration, migratedMessageBody, needsEditMigration, migratedEdit } from "../history-body-migration-policy";
+import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "../history-body-migration-policy";
 import type { StoredMessage, LifecycleRecord } from "../dexie-db";
 
 const message: StoredMessage = {id:"m",from:"a",to:"b",timestamp:100,status:"pending",text:"secret",caption:"caption",media:{fileId:"f"}};
@@ -59,4 +59,22 @@ it("retains malformed or oversized legacy bodies without admitting them to migra
   expect(needsMessageBodyMigration({...message,caption:"a".repeat(10001)})).toBe(false);
   expect(needsEditMigration({...edit,data:{...edit.data,editedText:"a".repeat(200001)}})).toBe(false);
   expect(needsMessageBodyMigration(message)).toBe(true);
+});
+
+
+it("upgrades legacy ciphertext without resurrecting removed media or rolling back delivery",async()=>{
+  const k=await key();
+  const old=await sealLocalRecord(k,"history_message_body","m",JSON.stringify(["a","b",100,"QQA=",null]));
+  const snapshot:StoredMessage={...message,text:"",sealedMessageBody:old,oneTimeView:true};
+  delete snapshot.caption;
+  const prepared=(await prepareProtectedBodyUpgrade(snapshot,async()=>k))!;
+  const current:StoredMessage={...snapshot,status:"read",media:undefined,oneTimeConsumed:true};
+  const updated=migratedProtectedBody(snapshot,prepared,current,false)!;
+  expect(updated.status).toBe("read");
+  expect(updated.media).toBeUndefined();
+  expect(updated.oneTimeConsumed).toBe(true);
+  expect((await openMessageBody(updated,async()=>k)).text).toBe("A");
+  expect(migratedProtectedBody(snapshot,prepared,current,true)).toBeUndefined();
+  expect(migratedProtectedBody(snapshot,prepared,{...current,oneTimeView:false},false)).toBeUndefined();
+  expect(migratedProtectedBody(snapshot,prepared,updated,false)).toBeUndefined();
 });

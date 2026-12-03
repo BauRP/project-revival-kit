@@ -19,8 +19,9 @@ import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
-import { prepareMessageBody, hasProtectedMessageBody } from "./protected-message-body";
-import { needsMessageBodyMigration, migratedMessageBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
+import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade } from "./protected-message-body";
+import { isMessageWithinRetention } from "./message-retention";
+import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
@@ -768,16 +769,20 @@ async function migratePrivateHistoryBatch(): Promise<void> {
     for (const id of messageKeys) {
       if (!active()) return;
       const row = await dxdb.messages.get(id);
-      if (row && needsMessageBodyMigration(row)) {
-        const size = row.text.length + (typeof row.caption === "string" ? row.caption.length : 0);
+      if (row && (needsMessageBodyMigration(row) ||
+          (isMessageWithinRetention(row) && needsProtectedBodyUpgrade(row)))) {
+        const upgrade=needsProtectedBodyUpgrade(row);
+        const size = upgrade ? protectedBodyMigrationCost(row) :
+          row.text.length + (typeof row.caption === "string" ? row.caption.length : 0);
         if (converted >= 16 || (converted > 0 && codeUnits + size > 256_000)) break;
         try {
-          const prepared = await prepareMessageBody(row);
-          await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
+          const prepared = upgrade ? await prepareProtectedBodyUpgrade(row) : await prepareMessageBody(row);
+          if (prepared) await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle], async () => {
             const current = await dxdb.messages.get(id);
             const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
             if (!active()) return;
-            const next = migratedMessageBody(row, prepared, current, deleted);
+            const next = upgrade ? migratedProtectedBody(row,prepared,current,deleted) :
+              migratedMessageBody(row, prepared, current, deleted);
             if (next) await dxdb.messages.put(next);
           });
         } catch {

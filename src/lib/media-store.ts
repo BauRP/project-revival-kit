@@ -11,6 +11,7 @@ import { onionRequestBlob } from "./onion-engine";
 import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { mayConsumeOneTimeMedia, deletedMessageKey } from "./message-deletion-policy";
+import { openMessageBody, sameMessageBody } from "./protected-message-body";
 
 export const TRIVO_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB ceiling
 
@@ -265,13 +266,15 @@ export async function consumeOneTimeMediaForViewing(
   if (!messageId || !validBlobFileId(fileId)) throw new Error("Missing one-time media identity");
   assertActive();
   // Check the parent before any fetch or decoding, not merely before consume.
-  await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+  const snapshot=await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     const message = await dxdb.messages.get(messageId);
     const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
-    if (!mayConsumeOneTimeMedia(message, fileId, peer, deleted))
+    if (!message || !mayConsumeOneTimeMedia(message, fileId, peer, deleted))
       throw new Error("One-time attachment was already opened or changed");
     await assertNotConsumed(fileId);
+    return message;
   });
+  await openMessageBody(snapshot);
   assertActive();
   revokeStoredMediaUrls([fileId]);
   const record = await loadAttachment(fileId, peer, assertActive);
@@ -281,7 +284,8 @@ export async function consumeOneTimeMediaForViewing(
     ], async () => {
       const message = await dxdb.messages.get(messageId);
       const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
-      if (!mayConsumeOneTimeMedia(message, fileId, peer, deleted))
+      if (!message || !sameMessageBody(message,snapshot) ||
+          !mayConsumeOneTimeMedia(message, fileId, peer, deleted))
         throw new Error("One-time attachment was already opened or changed");
       if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
         throw new Error("One-time attachment already viewed");

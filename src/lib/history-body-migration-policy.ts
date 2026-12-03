@@ -3,7 +3,7 @@
  * always supplies mutable flags, delivery state and attachment metadata.
  */
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
-import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding } from "./protected-message-body";
+import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, needsProtectedBodyUpgrade } from "./protected-message-body";
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
@@ -28,6 +28,20 @@ export function migratedMessageBody(
       prepared.text !== "" || "caption" in prepared) return undefined;
   const { caption: _caption, ...rest } = current;
   return { ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody };
+}
+/** Commit only a previously authenticated upgrade of the exact old row. */
+export function migratedProtectedBody(
+  snapshot: StoredMessage, prepared: StoredMessage, current: StoredMessage | undefined,
+  deleted: boolean,
+): StoredMessage | undefined {
+  if (deleted || !current || !isMessageWithinRetention(current) ||
+      !needsProtectedBodyUpgrade(snapshot) || !sameMessageBody(snapshot,current) ||
+      !hasProtectedMessageBody(prepared) || needsProtectedBodyUpgrade(prepared) ||
+      prepared.id!==snapshot.id || prepared.from!==snapshot.from ||
+      prepared.to!==snapshot.to || prepared.timestamp!==snapshot.timestamp ||
+      !sameMessagePrivacyBinding(prepared,current) ||
+      prepared.text!=="" || "caption" in prepared) return undefined;
+  return {...current,sealedMessageBody:prepared.sealedMessageBody};
 }
 export function needsEditMigration(row: LifecycleRecord): boolean {
   return !!row.data && row.key === `${row.chatKey}::${row.messageId}` &&

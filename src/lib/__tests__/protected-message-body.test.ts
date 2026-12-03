@@ -80,3 +80,20 @@ it("continues to read the original five-element encrypted message format",async(
   const sealed=await sealLocalRecord(k,"history_message_body","legacy",JSON.stringify(["a","b",100,"QQA=",null]));
   expect(await openMessageBody({...original,text:"",sealedMessageBody:sealed},async()=>k)).toEqual(original);
 });
+
+
+import { needsProtectedBodyUpgrade, prepareProtectedBodyUpgrade } from "../protected-message-body";
+it("authenticates a legacy body before upgrading and rejects forged format hints",async()=>{
+  const k=await key(9);
+  const original:StoredMessage={id:"legacy-upgrade",from:"a",to:"b",timestamp:100,status:"delivered",text:"A",oneTimeView:true};
+  const old=await sealLocalRecord(k,"history_message_body",original.id,JSON.stringify(["a","b",100,"QQA=",null]));
+  const row={...original,text:"",sealedMessageBody:old};
+  expect(needsProtectedBodyUpgrade(row)).toBe(true);
+  const updated=(await prepareProtectedBodyUpgrade(row,async()=>k))!;
+  expect(needsProtectedBodyUpgrade(updated)).toBe(false);
+  expect(await openMessageBody(updated,async()=>k)).toEqual(original);
+  await expect(openMessageBody({...updated,oneTimeView:false},async()=>k)).rejects.toThrow(/privacy/);
+  await expect(openMessageBody({...row,sealedMessageBody:{...old,bodyFormat:2}},async()=>k)).rejects.toThrow(/privacy/);
+  await expect(prepareProtectedBodyUpgrade(row,async()=>await key(10))).rejects.toThrow();
+  expect(await prepareProtectedBodyUpgrade(updated,async()=>k)).toBeUndefined();
+});

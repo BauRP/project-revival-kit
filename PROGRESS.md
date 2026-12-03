@@ -5,31 +5,31 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **86,9%**, проверенный кодовый SHA `355a97a7ec3c3f671b25623d360e426158b0ca86`. Предварительная готовность **87,3%** (текущий пакет +0,4 п.п.; предыдущие +0,3 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
+> Подтверждённая инженерная оценка **87,3%**, проверенный кодовый SHA `6d8ebebccc500b44851bdfb59c14a887fd66a084` (build-509 completed/success). Предварительная готовность **87,6%** (текущий пакет +0,3 п.п.; предыдущие +0,4 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
 
 **1. 🟢 Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,1%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,3%** · 🟩 +0,2% (предв.)
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,3%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,1%** · 🟩 +0,5% (предв.)
 
 **4. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,7%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90%** · 🟩 +0,1% (предв.)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **84,1%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **85%** · 🟩 +1% (предв.)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,7%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74%** · 0
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,1%** · 0
 
 **8. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,8%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67%** · 0
 
 **9. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,3%** · 0
@@ -38,10 +38,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,4%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,7%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,3%** · 🟩 +0,7% (предв.)
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,8%** · 🟩 +0,7% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,4%** · 0
@@ -69,7 +69,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 6, 3, 20, 5, 17, 4, 7, 8, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 86,9% · **Предварительная готовность:** 87,3% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 87,3% · **Предварительная готовность:** 87,6% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
+
+## 2026-12-03 — автоматическое обновление старых защищённых сообщений
+
+- Build-509 https://github.com/BauRP/project-revival-kit/actions/runs/47035744545 exact SHA 6d8ebebccc500b44851bdfb59c14a887fd66a084: completed/success. Previous +0,4 credited once. #18 completed within existing automation scope.
+- #20/#2/#6/#3: existing bounded Android history sweep upgrades authenticated five-element bodies to six-element privacy binding, verifies unmarked six-element bodies before marking current, uses ciphertext size for batch budget. Format hint is not authority: actual opening checks payload/hint. Exact old-envelope/privacy/expiry/deletion CAS preserves current ACK and consumption. Old unbound privacy settings cannot be retrospectively authenticated; upgrade binds currently validated values. Failure retains original row, no plaintext fallback. #14/#12: one-time viewer authenticates parent before fetching and rechecks snapshot in consume transaction. Two focused regressions. No new schema/wire/dependency; query fields remain visible, no full metadata encryption or rollback protection claim.
+- Current estimate #20 +1,0, #2 +0,7, #6 +0,5, #3 +0,1, #14 +0,7, #12 +0,2; overall +0,3 to 87,6% preliminary. Other directions zero. Existing push CI, no local APK build. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged; user hardware excluded. Remaining full metadata, closed-WebView autonomous delivery, Kazakh speech.
 
 ## 2026-12-03 — аутентификация параметров приватности сообщений
 
