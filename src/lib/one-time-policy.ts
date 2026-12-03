@@ -87,12 +87,14 @@ export function canExposeOrdinaryAttachment(message: unknown, now = Date.now()):
  * Accept only the canonical marker read by the caller in its transaction.
  * Clearing the descriptor is a legal monotonic transition of body format 3.
  * Do not silently repair malformed consumption flags. */
-export function preserveConsumedMediaOnWrite<T extends {media?:unknown;oneTimeConsumed?:unknown}>(
-  prepared:T, previous: {oneTimeConsumed?:unknown} | undefined, marker:unknown,
+export function preserveConsumedMediaOnWrite<T extends object>(
+  prepared:T, previous: object | undefined, marker:unknown,
 ): T {
-  for (const flag of [prepared.oneTimeConsumed,previous?.oneTimeConsumed])
+  const incomingFlag=(prepared as {oneTimeConsumed?:unknown}).oneTimeConsumed;
+  const previousFlag=(previous as {oneTimeConsumed?:unknown} | undefined)?.oneTimeConsumed;
+  for (const flag of [incomingFlag,previousFlag])
     if (flag!==undefined && typeof flag!=="boolean") throw new Error("Invalid consumption state");
-  if (prepared.oneTimeConsumed===true || previous?.oneTimeConsumed===true ||
+  if (incomingFlag===true || previousFlag===true ||
       hasStoredConsumedMediaMarker(marker))
     return {...prepared,media:undefined,oneTimeConsumed:true};
   return prepared;
