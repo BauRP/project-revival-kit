@@ -70,9 +70,18 @@ export class NativeInboundReplay {
       // A fresh explicit wake after stop/start may follow the invalidated
       // pass, but never overlap it or revive its old generation. Keep both
       // passes inside the tracked flight used by account deletion.
-      await drainGeneration(generation);
-      if (this.enabled && this.wakeGeneration === this.generation)
+      let firstFailed = false;
+      let firstError: unknown;
+      try { await drainGeneration(generation); }
+      catch (error) { firstFailed = true; firstError = error; }
+      if (this.enabled && this.wakeGeneration === this.generation) {
+        // A bridge read can fail just as a new arrival or a new transport
+        // generation requests replay. Do not lose that wake on rejection.
+        if (firstFailed && this.generation === generation) this.io.reportFailure();
         await drainGeneration(this.generation);
+      } else if (firstFailed) {
+        throw firstError;
+      }
     });
     this.flight = task;
     void task.finally(() => { if (this.flight === task) this.flight = null; }).catch(() => undefined);

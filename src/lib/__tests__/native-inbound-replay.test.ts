@@ -166,3 +166,35 @@ it("honors a fresh wake after restart without reviving the old page",async()=>{
   expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
   expect(queue).toEqual([]);
 });
+
+it("honors a queued arrival wake after a transient native page failure",async()=>{
+  const {replay,io,queue}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.pending.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;throw Error("bridge unavailable");});
+  const old=replay.run();
+  await entered.promise;
+  expect(replay.wake()).toBe(old);
+  finish.resolve();
+  await old;
+  expect(io.reportFailure).toHaveBeenCalledOnce();
+  expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
+  expect(queue).toEqual([]);
+});
+it("does not let an old rejected bridge read discard a new generation wake",async()=>{
+  const {replay,io,queue}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.pending.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;throw Error("old bridge");});
+  const old=replay.run();
+  await entered.promise;
+  replay.stop();replay.start();replay.wake();
+  finish.resolve();
+  await old;
+  expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
+  expect(queue).toEqual([]);
+});
+it("still reports the original page failure when no wake is queued",async()=>{
+  const {replay,io}=fixture([entry(1)]);
+  io.pending.mockRejectedValueOnce(Error("bridge unavailable"));
+  await expect(replay.run()).rejects.toThrow("bridge unavailable");
+  expect(io.acknowledge).not.toHaveBeenCalled();
+});

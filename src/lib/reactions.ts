@@ -6,7 +6,7 @@ import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches, authenticateReactionParentBatch } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches, authenticateReactionParentBatch, hydrateCanonicalReaction } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -23,25 +23,17 @@ export async function getReactions(chatId: string): Promise<ReactionMap> {
   // Resolve ciphertext outside IndexedDB transactions. Only bounded batches
   // of reaction rows (plus the visible map) are retained.
   const keys = await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).primaryKeys();
-  const hydrate = (row: LifecycleRecord) => {
-    const actor = row.data?.reactorId;
-    const emoji = row.data?.emoji;
-    if (typeof actor !== "string" || !actor || actor.length > 128 ||
-        /[\u0000-\u001f\u007f]/.test(actor) ||
-        typeof row.messageId !== "string" || !row.messageId ||
-        row.messageId.length > 128 || /[\u0000-\u001f\u007f]/.test(row.messageId) ||
-        row.key !== reactionRecordKey(chatId, row.messageId, actor)) return;
-    const actors = map[row.messageId] ?? Object.create(null) as Record<string, string>;
-    if (typeof emoji === "string" && emoji.length > 0 && emoji.length <= 24) {
-      actors[actor] = emoji;
-    } else if (emoji === null) {
-      delete actors[actor];
-    } else return;
-    map[row.messageId] = actors;
-  };
   for (let offset = 0; offset < keys.length; offset += 128) {
-    const rows = await dxdb.lifecycle.bulkGet(keys.slice(offset,offset+128));
-    for (const row of rows) if (row) hydrate(await openStoredReaction(row));
+    const batch = keys.slice(offset,offset+128);
+    const rows = await dxdb.lifecycle.bulkGet(batch);
+    const opened = await authenticateReactionParentBatch(rows, row => openStoredReaction(row));
+    // Crypto runs outside IndexedDB. Do not resurrect a legacy emoji when
+    // its canonical row is corrupt, removed, or changed during decryption.
+    const current = await dxdb.lifecycle.bulkGet(batch);
+    for (let index=0;index<batch.length;index++) {
+      hydrateCanonicalReaction(map,chatId,batch[index],
+        sameReactionSnapshot(rows[index],current[index]) ? opened[index] : undefined);
+    }
   }
   const ids = Object.keys(map);
   if (!ids.length) return map;

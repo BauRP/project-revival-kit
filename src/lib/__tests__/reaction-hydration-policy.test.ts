@@ -47,3 +47,25 @@ it("authenticates live reaction parents independently and preserves snapshot ord
   });
   expect(result).toEqual([first,undefined,undefined,last]);
 });
+
+
+import { hydrateCanonicalReaction } from "../reaction-policy";
+it("keeps healthy reactions visible while suppressing corrupt canonical legacy fallback",()=>{
+  const map:Record<string,Record<string,string>>={m:{self:"old",peer:"❤️"},other:{self:"🔥"}};
+  const key=JSON.stringify(["reaction","peer","m","self"]);
+  hydrateCanonicalReaction(map,"peer",key,undefined);
+  expect(map).toEqual({m:{peer:"❤️"},other:{self:"🔥"}});
+  hydrateCanonicalReaction(map,"peer",key,{key,chatKey:"reaction::peer",messageId:"m",updatedAt:10,data:{reactorId:"self",emoji:"👍"}});
+  expect(map.m).toEqual({peer:"❤️",self:"👍"});
+  hydrateCanonicalReaction(map,"peer",key,{key,chatKey:"reaction::peer",messageId:"m",updatedAt:11,data:{reactorId:"self",emoji:null}});
+  expect(map.m).toEqual({peer:"❤️"});
+});
+it("rejects foreign and noncanonical keys without suppressing legitimate actors",()=>{
+  const map={m:{self:"👍",peer:"❤️"}};
+  hydrateCanonicalReaction(map,"peer",JSON.stringify(["reaction","other","m","peer"]),undefined);
+  hydrateCanonicalReaction(map,"peer",'["reaction", "peer", "m", "peer"]',undefined);
+  expect(map.m).toEqual({self:"👍",peer:"❤️"});
+  const key=JSON.stringify(["reaction","peer","m","self"]);
+  hydrateCanonicalReaction(map,"peer",key,{key,chatKey:"reaction::peer",messageId:"m",updatedAt:12,data:{reactorId:"peer",emoji:"wrong"}});
+  expect(map.m).toEqual({peer:"❤️"});
+});

@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Recovery native inbox при read failure и изоляция реакций (2026-12-03)
+
+- NativeInboundReplay preserves queued wake after rejected pending page, including new generation; still one flight with at most two bounded passes; failure without queued wake propagates. ACK after durable commit unchanged.
+- Reaction hydration reads bounded key batches, isolates authentication errors in bounded workers, rereads exact snapshots before applying. Canonical indexed key suppresses stale legacy actor on corrupt/missing/changed row, not other actors. Parent/tombstone checks still required. No new schema, wire, permissions or keys.
+
 ### Восстановление приватности уведомлений и system saver (2026-12-03)
 
 - Native notification withdrawal retries exact pending/delivered removal once; persistent OS failure sets process-local cleanup requirement. New alerts require successful global tray cleanup, recovery event not posted; global cleanup still reports failure, no durable service worker or guarantee of removal when OS refuses. Existing revision checks preserved.

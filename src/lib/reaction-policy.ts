@@ -150,3 +150,32 @@ export async function authenticateReactionParentBatch<T>(
   await Promise.all(Array.from({length:Math.min(8,rows.length)},worker));
   return result;
 }
+
+
+/** An indexed canonical reaction key takes precedence over legacy UI data.
+ * If its current record cannot be authenticated, suppress that actor only.
+ * Do not use untrusted row metadata to erase a different actor's reaction. */
+export function hydrateCanonicalReaction(
+  map: Record<string, Record<string,string>>, chatId: string, key: unknown,
+  row: {key:string;chatKey:string;messageId:string;updatedAt:number;data:Record<string,unknown>} | undefined,
+): void {
+  if (typeof key !== "string") return;
+  let parts: unknown;
+  try { parts = JSON.parse(key); } catch { return; }
+  if (!Array.isArray(parts) || parts.length !== 4 || parts[0] !== "reaction" ||
+      parts[1] !== chatId || JSON.stringify(parts) !== key) return;
+  const [, , messageId, actor] = parts;
+  const valid = (id: unknown): id is string => typeof id === "string" && id.length > 0 &&
+    id.length <= 128 && !/[\u0000-\u001f\u007f]/.test(id);
+  if (!valid(messageId) || !valid(actor)) return;
+  const prior = Object.prototype.hasOwnProperty.call(map,messageId) ? map[messageId] : undefined;
+  if (prior && Object.prototype.hasOwnProperty.call(prior,actor)) delete prior[actor];
+  if (!row || row.key !== key || row.chatKey !== "reaction::"+chatId ||
+      row.messageId !== messageId || row.data?.reactorId !== actor ||
+      !Number.isSafeInteger(row.updatedAt) || row.updatedAt <= 0) return;
+  const emoji = row.data?.emoji;
+  if (typeof emoji !== "string" || emoji.length === 0 || emoji.length > 24) return;
+  const actors = prior ?? Object.create(null) as Record<string,string>;
+  Object.defineProperty(actors,actor,{value:emoji,writable:true,enumerable:true,configurable:true});
+  Object.defineProperty(map,messageId,{value:actors,writable:true,enumerable:true,configurable:true});
+}
