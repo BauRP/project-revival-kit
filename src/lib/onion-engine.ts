@@ -65,7 +65,7 @@ import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
   historyProtectionRetryDecision, chooseHistoryProtectionQueueAction, readHistoryProtectionAuthority } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
-import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch, mergeRecoveredTransferIndexes } from "./media-retry-policy";
+import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch, mergeRecoveredTransferIndexes, invalidateAssemblyProgress } from "./media-retry-policy";
 import { hasTransferTimedOut } from "./media-timeout-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
@@ -1675,6 +1675,7 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   // Legacy senders without an integrity field must update before transfer.
   let chunkBytes: Uint8Array;
   try { chunkBytes = base64ToBytes(base64); } catch { return; }
+  try {
   if (chunkBytes.length > BLOB_CHUNK_BYTES ||
       (index !== chunks - 1 && chunkBytes.length !== BLOB_CHUNK_BYTES) ||
       !matchesChunkDigest(chunkBytes, body.digest)) return;
@@ -1747,7 +1748,7 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
     return true;
   });
   chunkBytes.fill(0);
-  if (blobRequests.get(fileId) !== pending) return;
+  if (blobRequests.get(fileId) !== pending || accountDeletionPending || stopping) return;
   if (!persisted) {
     partialReceives.delete(fileId);
     if (blobRequests.get(fileId) === pending) {
@@ -1764,7 +1765,7 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   if (!storedValid) pending.lastProgressAt = performance.now();
   partialReceives.set(fileId, entry);
   if (entry.received.size < entry.totalChunks) return;
-  const assembled = await assemblePersistedBlob(fileId, from);
+  const assembled = await assemblePersistedBlob(fileId, from, pending, entry);
   if (assembled === "incomplete" || blobRequests.get(fileId) !== pending) return;
   partialReceives.delete(fileId);
   const request = blobRequests.get(fileId);
@@ -1772,13 +1773,25 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
     blobRequests.delete(fileId);
     request.resolve(assembled === "saved");
   }
+  } finally { chunkBytes.fill(0); }
 }
 
 /** Assemble only validated persisted parts, without keeping another whole-file
  * copy in JavaScript memory. Safe to run again after a crash.
  */
 type AssemblyOutcome = "saved" | "incomplete" | "rejected";
-async function assemblePersistedBlob(fileId: string, from: string): Promise<AssemblyOutcome> {
+async function assemblePersistedBlob(fileId: string, from: string,
+  request: BlobRequest, entry: PartialReceive): Promise<AssemblyOutcome> {
+  const active=()=>!accountDeletionPending && !stopping &&
+    blobRequests.get(fileId)===request && partialReceives.get(fileId)===entry;
+  if (!active()) return "incomplete";
+  const invalidate=(index?:number):AssemblyOutcome=>{
+    if (active()) {
+      invalidateAssemblyProgress(entry.received,index);
+      entry.updatedAt=Date.now();
+    }
+    return "incomplete";
+  };
   // Keep metadata/indexes only. A 1 GiB transfer can contain 20,000+
   // Blob-bearing records; toArray() would duplicate them all in WebView RAM
   // before a single byte is assembled. Validate the complete manifest first.
@@ -1794,10 +1807,12 @@ async function assemblePersistedBlob(fileId: string, from: string): Promise<Asse
       digest: row.digest, size: persistedChunkPlainSize(row),
     });
   });
+  if (!active()) return "incomplete";
   const ordered = orderedCompleteChunkSet(records, fileId, from);
-  if (!ordered) return "incomplete";
+  if (!ordered) return invalidate();
   const parts: BlobPart[] = [];
   for (const row of ordered) {
+    if (!active()) return "incomplete";
     // Read one encrypted chunk at a time and reject changes made between
     // manifest scan and read; never retain full IndexedDB row arrays.
     const current = await dxdb.partial_chunks.get(row.key);
@@ -1805,38 +1820,47 @@ async function assemblePersistedBlob(fileId: string, from: string): Promise<Asse
         current.index !== row.index || current.totalChunks !== row.totalChunks ||
         current.name !== row.name || current.mimeType !== row.mimeType ||
         current.digest !== row.digest ||
-        persistedChunkPlainSize(current) !== row.size) return "incomplete";
-    const bytes = await readIncomingChunk(current);
-    if (bytes.length !== row.size ||
-        !matchesChunkDigest(bytes, row.digest)) return "incomplete";
-    // Assembling verified large files can take longer than the idle timer:
-    // count real authenticated progress, never unsolicited repeated frames.
-    const activeRequest = blobRequests.get(fileId);
-    if (activeRequest?.peer === from)
-      activeRequest.lastProgressAt = performance.now();
-    // Upgrade legacy plaintext only after verification. Replacement is
-    // atomic and cannot resurrect a deleted or consumed chunk.
-    if (current.encrypted === undefined) {
-      try { await upgradeVerifiedLegacyChunk(current, bytes); }
-      catch (error) { console.warn("[onion] legacy chunk upgrade deferred", error); }
-    }
-    parts.push(new Blob([new Uint8Array(bytes)]));
+        persistedChunkPlainSize(current) !== row.size) return invalidate(row.index);
+    let bytes:Uint8Array|undefined;
+    try {
+      bytes=await readIncomingChunk(current);
+      if (!active()) return "incomplete";
+      if (bytes.length!==row.size || !matchesChunkDigest(bytes,row.digest))
+        return invalidate(row.index);
+      request.lastProgressAt=performance.now();
+      if (current.encrypted===undefined) {
+        try { await upgradeVerifiedLegacyChunk(current,bytes); }
+        catch { console.warn("[onion] legacy chunk upgrade deferred"); }
+      }
+      if (!active()) return "incomplete";
+      parts.push(new Blob([new Uint8Array(bytes)]));
+    } catch {
+      return invalidate(row.index);
+    } finally { bytes?.fill(0); }
   }
   const first = ordered[0];
   // Recheck after digest verification: revocation can race a large assembly.
-  if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
-    return "rejected";
+  if (!await authorizeIncomingTransfer(fileId,from,entry)) return active()?"rejected":"incomplete";
+  if (!active()) return "incomplete";
   const assembled = new Blob(parts, { type: first.mimeType });
   // Hashes verify transport integrity, NOT whether the file is safe.
   // Apply the same offline signature policy to completed incoming files as
   // to outgoing uploads before storing them as downloadable media.
   const inspected = await inspectAttachmentBlob(first.name, first.mimeType, assembled);
+  if (!active()) return "incomplete";
+  if (!await authorizeIncomingTransfer(fileId,from,entry)) return active()?"rejected":"incomplete";
+  const owner=await ensureLocalIdentity();
+  if (!active()) return "incomplete";
   const saved = inspected.safe && await putReceivedBlob(
-    fileId, assembled, first.name, first.mimeType, from, await ensureLocalIdentity(),
+    fileId, assembled, first.name, first.mimeType, from, owner, active,
   );
-  // A completed but rejected transfer must not occupy storage forever.
-  await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
-  return saved ? "saved" : "rejected";
+  // Only the current request may remove durable parts after completion.
+  // A cancelled owner must leave resumable data for its successor.
+  if (!active()) return "incomplete";
+  if (saved || !inspected.safe) await dxdb.transaction("rw",dxdb.partial_chunks,async()=>{
+    if (active()) await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
+  });
+  return active() ? (saved ? "saved" : "rejected") : "incomplete";
 }
 
 /** Durable signed parent authority for initial and resumed requests. */
@@ -1952,8 +1976,9 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
       if (!await authorizeIncomingTransfer(fileId, source, partial)) { finishFailed(); return; }
       if (!active()) return;
       if (partial && partial.received.size === partial.totalChunks) {
+        const complete=partial;
         const assembled = await inboundChunkQueue.run(fileId, async (): Promise<AssemblyOutcome> =>
-          active() ? assemblePersistedBlob(fileId, source) : "incomplete");
+          active() ? assemblePersistedBlob(fileId, source, request,complete) : "incomplete");
         if (blobRequests.get(fileId) !== request) return;
         if (assembled !== "incomplete") {
           partialReceives.delete(fileId);
@@ -2057,7 +2082,19 @@ function pollTick(): void {
           const page = nextMissingChunkPage(
             entry.totalChunks, entry.received, entry.retryCursor ?? 0,
           );
-          if (!page.missing.length) { entry.updatedAt = Date.now(); continue; }
+          if (!page.missing.length) {
+            // A temporary assembly/storage failure may leave all indices
+            // present. Retry assembly rather than waiting for idle timeout.
+            entry.updatedAt=Date.now();
+            const assembled=await inboundChunkQueue.run(entry.fileId,async():Promise<AssemblyOutcome>=>
+              current() ? assemblePersistedBlob(entry.fileId,entry.from,request!,entry) : "incomplete");
+            if (current() && assembled!=="incomplete") {
+              blobRequests.delete(entry.fileId);
+              partialReceives.delete(entry.fileId);
+              request!.resolve(assembled==="saved");
+            }
+            continue;
+          }
           entry.retryCursor = page.nextCursor;
           entry.updatedAt = Date.now();
           await sendEphemeral(entry.from, "blob_sync_request", {

@@ -85,3 +85,10 @@ export function mergeRecoveredTransferIndexes(
   }
   return true;
 }
+
+/** An incomplete manifest requires a fresh index scan; one bad chunk only
+ * invalidates its own index. Valid disk parts remain available for reuse. */
+export function invalidateAssemblyProgress(received:Set<number>,index?:number):void {
+  if (index===undefined) received.clear();
+  else received.delete(index);
+}

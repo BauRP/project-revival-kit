@@ -76,3 +76,12 @@ it("merges recovered indexes without dropping live progress or accepting a diffe
   expect(mergeRecoveredTransferIndexes(live,{...disk,from:"other",received:new Set([2])})).toBe(false);
   expect(live.received.has(2)).toBe(false);
 });
+
+import { invalidateAssemblyProgress } from "../media-retry-policy";
+it("requests a damaged completed part again instead of stalling on a full index set",()=>{
+  const received=new Set([0,1,2,3]);
+  invalidateAssemblyProgress(received,2);
+  expect(nextMissingChunkPage(4,received).missing).toEqual([2]);
+  invalidateAssemblyProgress(received);
+  expect(nextMissingChunkPage(4,received).missing).toEqual([0,1,2,3]);
+});

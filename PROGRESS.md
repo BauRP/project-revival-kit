@@ -5,25 +5,25 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **87,3%**, проверенный кодовый SHA `6d8ebebccc500b44851bdfb59c14a887fd66a084` (build-509 completed/success). Предварительная готовность **87,6%** (текущий пакет +0,3 п.п.; предыдущие +0,4 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
+> Подтверждённая инженерная оценка **87,6%**, проверенный кодовый SHA `0321dcdd8eec5d2d7e13a75ed8644850ba2abd83` (build-510 completed/success). Предварительная готовность **88,0%** (текущий пакет +0,4 п.п.; предыдущие +0,3 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
 
 **1. 🟢 Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,3%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,5%** · 🟩 +0,9% (предв.)
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,1%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,6%** · 🟩 +0,4% (предв.)
 
 **4. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,1%** · 0
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **85%** · 🟩 +1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **86%** · 🟩 +0,2% (предв.)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74%** · 🟩 +0,6% (предв.)
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,1%** · 0
@@ -38,10 +38,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,4%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,3%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59%** · 🟩 +0,5% (предв.)
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,8%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,5%** · 🟩 +0,3% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,4%** · 0
@@ -50,7 +50,7 @@
 `▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **42,3%** · 0
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **41,6%** · 0
+`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **41,6%** · 🟩 +0,2% (предв.)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38,1%** · 0
@@ -69,7 +69,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 6, 3, 20, 5, 17, 4, 7, 8, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 87,3% · **Предварительная готовность:** 87,6% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
+**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 87,6% · **Предварительная готовность:** 88,0% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+
+## 2026-12-03 — восстановление завершённых загрузок и отмена сборки
+
+- Build-510 https://github.com/BauRP/project-revival-kit/actions/runs/47037175661 exact SHA 0321dcdd8eec5d2d7e13a75ed8644850ba2abd83: completed/success. Previous +0,3 credited once.
+- #12/#5/#6/#14/#2/#20/#9: assembly binds exact request and partial manifest owner, observes cancellation between disk reads and inspection, clears private chunk buffers even on failure, rechecks durable contact/parent/consumption authority before final persistence. A damaged index becomes missing; invalid complete manifest resets RAM progress but preserves disk parts. Retry lane retries assembly when all indices present, instead of waiting for idle timeout. Final blob commit checks owner and revocation/consumption; only current owner deletes completed or unsafe parts. Rejected storage admission retains parts. No schema/wire/dependency changes. One focused regression. Not a guarantee of recall after durable commit; malformed conflicting manifests can still require restart/repair.
+- Current estimate #12 +0,9, #5 +0,6, #6 +0,4, #14 +0,5, #2 +0,3, #20 +0,2, #9 +0,2; overall +0,4 to 88,0% preliminary. Other directions zero. Existing push CI; no local APK build. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged; user hardware excluded. Remaining full metadata encryption, closed-WebView autonomous delivery and Kazakh speech.
 
 ## 2026-12-03 — автоматическое обновление старых защищённых сообщений
 

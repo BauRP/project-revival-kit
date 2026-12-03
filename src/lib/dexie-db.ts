@@ -386,8 +386,9 @@ export async function putBlob(
  */
 export async function putReceivedBlob(
   fileId: string, data: Blob, name: string, mimeType: string,
-  sender: string, recipient: string,
+  sender: string, recipient: string, active:()=>boolean=()=>true,
 ): Promise<boolean> {
+  if (!active()) return false;
   const incomingMeta = {
     name: name || `file-${fileId}`,
     mimeType: mimeType || data.type || "application/octet-stream", size: data.size,
@@ -401,25 +402,29 @@ export async function putReceivedBlob(
     try {
       if (prior.size === 0) await reader.read(0, 0);
       for (let start = 0; start < prior.size; start += 1024 * 1024) {
+        if (!active()) return false;
         const verified = await reader.read(start, Math.min(prior.size, start + 1024 * 1024));
         verified.fill(0); // authentication only; do not keep a second plaintext copy
       }
     } finally { reader.close(); }
   }
+  if (!active()) return false;
   const prepared = priorMatching ? undefined : await prepareCompletedBlob({
     fileId, ...incomingMeta, data, storedAt: Date.now(), origin: "received",
   });
+  if (!active()) return false;
   let repaired = false;
   const saved = await dxdb.transaction("rw",
     [dxdb.messages, dxdb.lifecycle, dxdb.blobs], async () => {
-      if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
+      if (!active() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(sender))) ||
+          hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
         return false;
       // Stop at the first metadata-matching signed parent message rather
       // than materializing an entire peer's chat (including long text and
       // media objects) for each received attachment.
       const parents = await dxdb.messages.where("from").equals(sender)
-        .filter((msg) => matchesReceivedAttachmentMetadata(
-          msg, sender, recipient, fileId, name, mimeType, data.size,
+        .filter((msg) => (msg.oneTimeConsumed===undefined || msg.oneTimeConsumed===false) &&
+          matchesReceivedAttachmentMetadata(msg, sender, recipient, fileId, name, mimeType, data.size,
         )).toArray();
       // Multiple messages can reference the same attachment. An earlier
       // locally deleted reference must not prevent the live reference from
@@ -428,6 +433,7 @@ export async function putReceivedBlob(
         if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))))
           continue;
         const existing = await dxdb.blobs.get(fileId);
+        if (!active()) return false;
         if (existing) {
           // Signed peer media must never overwrite the user's local upload
           // (or an older unknown-origin blob). Duplicate received frames

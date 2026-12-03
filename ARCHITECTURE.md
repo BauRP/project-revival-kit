@@ -476,3 +476,8 @@ trivo-sync-elite-main/
 ## 86. Автоматическое обновление старых защищённых сообщений (2026-12-03)
 
 - Existing bounded Android history sweep upgrades legacy encrypted body payloads using ciphertext-size budget and exact snapshot CAS. Five-element payload becomes six-element privacy binding; unmarked six-element envelope verified before attaching hint. Actual open validates hint and payload. Previously unbound values cannot be retrospectively authenticated. One-time viewer authenticates parent before fetch and rechecks snapshot in consume transaction. ACK/consumption preserved; deleted/expired rows cannot be resurrected. No schema/wire/dependency change; exact CI pending; query-required fields remain visible.
+
+
+## 87. Восстановление завершённых загрузок и отмена сборки (2026-12-03)
+
+- Build-510 exact CI passed. Incoming media assembly binds exact owner, invalidates damaged indices and retries full assemblies through existing serialized lane, retains durable parts after cancellation/admission failure, clears verification buffers, and rechecks durable parent/contact/consumption before final blob commit. Completed/unsafe cleanup checks active owner. No schema/wire/dependency changes; exact new CI pending. Conflicting corrupt manifest recovery remains limited; no claim of recall after commit.
