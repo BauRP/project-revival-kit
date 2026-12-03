@@ -110,3 +110,14 @@ describe("authenticated scheduled expiry compatibility", () => {
     await expect(openBoundSchedule({...row,text},io)).rejects.toThrow();
   });
 });
+
+
+it("never interprets an empty or truncated reserved marker as legacy plaintext", async () => {
+  for (const value of ["TRIVO-SCHEDULED-V1:", "TRIVO-SCHEDULED-V1:iv.", "TRIVO-SCHEDULED-V1:V2."])
+    await expect(revealScheduledText(value)).rejects.toThrow(/ciphertext/);
+  const openScheduledText = vi.fn(async () => ({plaintext:"private"}));
+  await expect(sealVerifiedScheduledText("private",{
+    sealScheduledText:async()=>({sealed:"iv."}),openScheduledText,
+  })).rejects.toThrow(/Cannot encrypt/);
+  expect(openScheduledText).not.toHaveBeenCalled();
+});

@@ -107,9 +107,24 @@ export function nextBlockedScheduledCheck<T extends ScheduledRetryState>(
 // including its 16-byte tag. A UTF-16 code unit can require three UTF-8 bytes.
 // Keep the bound consistent with the existing plaintext character limit.
 export const MAX_SCHEDULED_TEXT_UNITS = 200_000;
+export const SCHEDULED_STORAGE_PREFIX = "TRIVO-SCHEDULED-V1:";
+export const BOUND_SCHEDULED_STORAGE_PREFIX = SCHEDULED_STORAGE_PREFIX + "V2.";
 export const MAX_SEALED_SCHEDULED_TEXT_LENGTH =
-  "TRIVO-SCHEDULED-V1:".length + 16 + 1 +
+  SCHEDULED_STORAGE_PREFIX.length + 16 + 1 +
   4 * Math.ceil((3 * MAX_SCHEDULED_TEXT_UNITS + 16) / 3);
+
+/** Reject structurally damaged reserved ciphertext before migration/dispatch.
+ * This is only a shape check; the native Keystore must still authenticate
+ * the complete IV, ciphertext and bound context before any delivery. */
+export function hasScheduledCiphertextShape(text: string): boolean {
+  if (typeof text !== "string" || !text.startsWith(SCHEDULED_STORAGE_PREFIX)) return false;
+  const bound = text.startsWith(BOUND_SCHEDULED_STORAGE_PREFIX);
+  const prefix = bound ? BOUND_SCHEDULED_STORAGE_PREFIX : SCHEDULED_STORAGE_PREFIX;
+  if (text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH + (bound ? 3 : 0)) return false;
+  const parts = text.slice(prefix.length).split(".");
+  return parts.length === 2 && parts.every(part =>
+    part === part.trim() && /^[A-Za-z0-9+/]+={0,2}$/.test(part));
+}
 
 /** A durable schedule cannot be changed while its sealed Tor frame exists. */
 export function validateScheduledItem(item: { id: string; chatId: string; text: string; scheduledAt: number; silent: boolean; deleteAt?: number }): void {
@@ -207,13 +222,15 @@ export function classifyScheduledRow(value: unknown, native: boolean):
   if (!value || typeof value !== "object" || Array.isArray(value)) return "invalid";
   const row = value as ScheduledQueueSnapshot;
   if (typeof row.text !== "string") return "invalid";
-  const sealed = row.text.startsWith("TRIVO-SCHEDULED-V1:") &&
-    row.text.length > "TRIVO-SCHEDULED-V1:".length;
+  const sealed = row.text.startsWith(SCHEDULED_STORAGE_PREFIX);
+  // A truncated reserved marker must never be migrated as a new plaintext
+  // message, nor occupy the bounded due queue ahead of valid schedules.
+  if (sealed && !hasScheduledCiphertextShape(row.text)) return "invalid";
   try {
     validateStoredScheduledItem(row, sealed);
     if (!canScheduleRecipient(row.chatId)) return "invalid";
   } catch { return "invalid"; }
-  if (native) return row.text.startsWith("TRIVO-SCHEDULED-V1:V2.") ? "ready" : "migration";
+  if (native) return row.text.startsWith(BOUND_SCHEDULED_STORAGE_PREFIX) ? "ready" : "migration";
   return sealed ? "invalid" : "ready";
 }
 

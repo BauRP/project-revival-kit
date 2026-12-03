@@ -179,3 +179,27 @@ describe("durable notification revocation", () => {
     } finally { stop(); }
   });
 });
+
+
+describe("exact authenticated notification preview", () => {
+  it("rejects a stale event when caption, privacy deadline or attachment descriptor changes", async () => {
+    const stop = startIncomingNotificationMonitor(self);
+    try {
+      const media = {id:"media",fileId:"same-file",type:"image" as const,url:"",name:"photo.png",size:1,mimeType:"image/png"};
+      const original = {...message,media,caption:"original",deleteAt:Date.now()+120_000};
+      for (const current of [
+        {...original,caption:"replacement"},
+        {...original,deleteAt:original.deleteAt+1000},
+        {...original,media:{...media,name:"replacement.png"}},
+        {...original,roundVideo:true},
+      ]) {
+        calls.message.mockResolvedValue(current);
+        await receive(original);
+      }
+      expect(calls.notify).not.toHaveBeenCalled();
+      calls.message.mockResolvedValue({...original,status:"read"});
+      await receive(original);
+      expect(calls.notify).toHaveBeenCalledOnce();
+    } finally { stop(); }
+  });
+});

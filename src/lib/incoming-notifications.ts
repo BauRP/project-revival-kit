@@ -13,7 +13,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage } from "./notifications";
 import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
-import { openMessageBody, hasProtectedMessageBody, sameMessageBody } from "./protected-message-body";
+import { openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 
 type Policy = Omit<NotificationPolicyInput, "enabled">;
 
@@ -58,7 +58,13 @@ export function startIncomingNotificationMonitor(self: string): () => void {
           (current.oneTimeView !== undefined && typeof current.oneTimeView !== "boolean") ||
           (current.oneTimeConsumed !== undefined && current.oneTimeConsumed !== false))
         return null;
-      const stored: StoredMessage = { ...current, text: opened.text };
+      const stored = useAuthenticatedBody(current, snapshot, opened);
+      // The UI event is a previously opened record, not authorization to
+      // display an older preview. Compare the whole authenticated privacy
+      // binding and descriptor, not just the filename ID and text. ACK/read
+      // progress is deliberately excluded by sameMessageBody.
+      const event: StoredMessage = { ...message };
+      if (!sameMessageBody(event, stored) || !sameMessageBody(stored, event)) return null;
       // Do not show content captured before deletion, expiry or identity
       // changes, even when Android permission checks take a long time.
       if (!active || !stored || stored.from !== message.from || stored.to !== self ||

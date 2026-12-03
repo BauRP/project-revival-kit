@@ -5,12 +5,11 @@
  */
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./platform";
-import { MAX_SEALED_SCHEDULED_TEXT_LENGTH, validateScheduledItem, canScheduleRecipient, type ScheduledQueueSnapshot } from "./scheduled-policy";
+import { validateScheduledItem, canScheduleRecipient, hasScheduledCiphertextShape, SCHEDULED_STORAGE_PREFIX, BOUND_SCHEDULED_STORAGE_PREFIX, type ScheduledQueueSnapshot } from "./scheduled-policy";
 
-const PREFIX = "TRIVO-SCHEDULED-V1:";
+const PREFIX = SCHEDULED_STORAGE_PREFIX;
 // A third dot-separated segment makes older vault readers reject, not send ciphertext as text.
-const BOUND_MARKER = "V2.";
-const BOUND_PREFIX = PREFIX + BOUND_MARKER;
+const BOUND_PREFIX = BOUND_SCHEDULED_STORAGE_PREFIX;
 const vault = registerPlugin<{
   sealScheduledText(options: { plaintext: string }): Promise<{ sealed: string }>;
   openScheduledText(options: { sealed: string }): Promise<{ plaintext: string }>;
@@ -34,7 +33,7 @@ export async function sealVerifiedScheduledText(
 ): Promise<string> {
   const { sealed } = await io.sealScheduledText({ plaintext });
   if (typeof sealed !== "string" || !sealed ||
-      PREFIX.length + sealed.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH)
+      !hasScheduledCiphertextShape(PREFIX + sealed))
     throw new Error("Cannot encrypt scheduled message");
   const opened = await io.openScheduledText({ sealed });
   if (opened.plaintext !== plaintext)
@@ -47,7 +46,10 @@ export async function protectScheduledText(plaintext: string): Promise<string> {
   return sealVerifiedScheduledText(plaintext, vault);
 }
 export async function revealScheduledText(value: string): Promise<string> {
-  if (!isSealedScheduledText(value)) return value; // legacy pre-encryption data
+  if (typeof value !== "string") throw new Error("Invalid scheduled text");
+  if (!value.startsWith(PREFIX)) return value; // legacy pre-encryption data
+  if (!hasScheduledCiphertextShape(value) || value.startsWith(BOUND_PREFIX))
+    throw new Error("Invalid legacy scheduled ciphertext");
   if (!isNative()) throw new Error("Android Keystore required for scheduled message");
   const { plaintext } = await vault.openScheduledText({ sealed: value.slice(PREFIX.length) });
   if (typeof plaintext !== "string") throw new Error("Cannot decrypt scheduled message");
@@ -80,7 +82,7 @@ export async function sealBoundSchedule(item: ScheduledQueueSnapshot, io: BoundS
   const context = scheduledTextContext(item);
   const { sealed } = await io.sealBoundScheduledText({ plaintext: item.text, context });
   if (typeof sealed !== "string" || !sealed ||
-      PREFIX.length + sealed.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH)
+      !hasScheduledCiphertextShape(BOUND_PREFIX + sealed))
     throw new Error("Cannot encrypt bound scheduled message");
   const opened = await io.openBoundScheduledText({ sealed, context });
   if (opened.plaintext !== item.text) throw new Error("Bound scheduled ciphertext verification failed");
@@ -88,7 +90,7 @@ export async function sealBoundSchedule(item: ScheduledQueueSnapshot, io: BoundS
 }
 
 export async function openBoundSchedule(item: ScheduledQueueSnapshot, io: BoundScheduleVault): Promise<string> {
-  if (!isBoundScheduledText(item.text) || item.text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH + BOUND_MARKER.length)
+  if (!isBoundScheduledText(item.text) || !hasScheduledCiphertextShape(item.text))
     throw new Error("Invalid bound scheduled ciphertext");
   const context = scheduledTextContext(item);
   const { plaintext } = await io.openBoundScheduledText({ sealed: item.text.slice(BOUND_PREFIX.length), context });

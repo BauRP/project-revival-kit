@@ -562,3 +562,10 @@ trivo-sync-elite-main/
 ## 102. Закрытие повторного сохранения одноразовых вложений и файловая защита (2026-12-03)
 
 - Local message write checks the file's canonical consumed marker and previous consumption state in the same transaction as persistence, removing the descriptor while preserving text/status and format-3 authenticated monotonic transition. Fresh signed one-time messages referencing a consumed file are persisted as consumed shells, not re-openable media; ordinary shared references retain metadata for duplicate identity, existing marker still denies media. Existing consumption/delete/backup/transport policies unchanged. Filename policy blocks Windows alternate-stream colon names and additional active shortcut/script types and disguised suffixes. Three focused tests. No schema/wire/key/dependency changes. CI pending; no claim of antivirus or full rollback protection.
+
+
+## 103. Изоляция повреждённых расписаний и точная приватность уведомлений (2026-12-03)
+
+- Reserved scheduled ciphertext shape is checked before migration or dispatch, and at the native encryption/open boundary. Empty/truncated/extra malformed envelope components remain on disk, never become legacy plaintext or occupy the due selector. V1/V2 storage, native authentication, context, retry and expiry semantics remain unchanged. Shape is not a substitute for Keystore authentication.
+- Notification recheck compares the opened authoritative stored body with the originating event in both directions, including caption, immutable privacy binding and the full portable attachment descriptor. Valid ACK/read progress is still allowed; current deletion/consumption/revocation and permission checks remain authoritative. No claim of recalling previously displayed notifications.
+- Three focused regression tests; exact CI pending. No schema, protocol, key, dependency or permanent process change.

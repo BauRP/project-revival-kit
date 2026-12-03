@@ -386,3 +386,16 @@ describe("crash recovery of the durable scheduled handoff",()=>{
     expect(scheduledHandoffDisposition(schedule,"alice",undefined,queued,true)).toBe("deleted");
   });
 });
+
+
+describe("damaged reserved schedule markers", () => {
+  const row = {id:"damaged",chatId:onionFromPublicKey(new Uint8Array(32)),createdAt:100,scheduledAt:200,silent:false};
+  it("keeps malformed ciphertext out of native migration, native send and web send", () => {
+    for (const text of ["TRIVO-SCHEDULED-V1:", "TRIVO-SCHEDULED-V1:V2.",
+      "TRIVO-SCHEDULED-V1:iv.", "TRIVO-SCHEDULED-V1:V2.iv.",
+      "TRIVO-SCHEDULED-V1:V2.iv.cipher.extra", "TRIVO-SCHEDULED-V1:iv.\nct"]) {
+      expect(classifyScheduledRow({...row,text},true)).toBe("invalid");
+      expect(classifyScheduledRow({...row,text},false)).toBe("invalid");
+    }
+  });
+});
