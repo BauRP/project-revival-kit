@@ -37,6 +37,23 @@ function decodeText(value: unknown, limit: number): string {
     text += String.fromCharCode(binary.charCodeAt(j) | (binary.charCodeAt(j + 1) << 8));
   return text;
 }
+/** Keep the fields needed by atomic expiry and preview checks readable,
+ * but authenticate immutable privacy settings inside the AES-GCM payload.
+ * Consumption and delivery state may legitimately advance independently. */
+function privacyBinding(row: StoredMessage): string {
+  const deadline=row.deleteAt;
+  if (deadline!==undefined && deadline!==null &&
+      (typeof deadline!=="number" || !Number.isSafeInteger(deadline) || deadline<=0))
+    throw new Error("Invalid protected message retention");
+  for (const flag of ["silent","oneTimeView","roundVideo"])
+    if (row[flag]!==undefined && typeof row[flag]!=="boolean")
+      throw new Error("Invalid protected message privacy flag");
+  return JSON.stringify([deadline??null,row.silent===true,row.oneTimeView===true,row.roundVideo===true]);
+}
+export function sameMessagePrivacyBinding(a: StoredMessage,b: StoredMessage): boolean {
+  try { return privacyBinding(a)===privacyBinding(b); }
+  catch { return false; }
+}
 export async function prepareMessageBody(
   row: StoredMessage, acquire = bodyKey,
 ): Promise<StoredMessage> {
@@ -47,11 +64,13 @@ export async function prepareMessageBody(
   if (typeof row.text !== "string" || row.text.length > 200_000 ||
       (row.caption !== undefined && (typeof row.caption !== "string" || row.caption.length > 10_000)))
     throw new Error("Invalid private message body");
-  if (row.text === "" && row.caption === undefined) return row;
+  // An attachment-only message still has private retention/view policy.
+  if (row.text === "" && row.caption === undefined && !row.media) return row;
   const key = await acquire();
   if (!key) return row;
   const payload = JSON.stringify([row.from, row.to, row.timestamp,
-    encodeText(row.text), row.caption === undefined ? null : encodeText(row.caption as string)]);
+    encodeText(row.text), row.caption === undefined ? null : encodeText(row.caption as string),
+    privacyBinding(row)]);
   const sealed = await sealLocalRecord(key, TABLE, row.id, payload);
   if (await openLocalRecord(key, TABLE, row.id, sealed) !== payload)
     throw new Error("Message body round-trip failed");
@@ -67,9 +86,14 @@ export async function openMessageBody(
   if (!key) throw new Error("Protected message requires original local key");
   const payload: unknown = JSON.parse(await openLocalRecord(key, TABLE, row.id,
     row[FIELD] as SealedLocalRecord));
-  if (!Array.isArray(payload) || payload.length !== 5 ||
+  // Existing five-element ciphertext is intentionally readable. New
+  // six-element envelopes also bind the privacy fields; changing the outer
+  // metadata cannot change the authenticated original choice.
+  if (!Array.isArray(payload) || (payload.length !== 5 && payload.length !== 6) ||
       payload[0] !== row.from || payload[1] !== row.to || payload[2] !== row.timestamp)
     throw new Error("Protected message identity mismatch");
+  if (payload.length===6 && payload[5]!==privacyBinding(row))
+    throw new Error("Protected message privacy metadata mismatch");
   const text = decodeText(payload[3], 200_000);
   const caption = payload[4] === null ? undefined : decodeText(payload[4], 10_000);
   const { [FIELD]: _sealed, ...rest } = row;
@@ -81,6 +105,7 @@ export async function openMessageBody(
 export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
   if (a.id !== b.id || a.from !== b.from || a.to !== b.to || a.timestamp !== b.timestamp ||
       a.text !== b.text || a.caption !== b.caption ||
+      !sameMessagePrivacyBinding(a,b) ||
       hasProtectedMessageBody(a) !== hasProtectedMessageBody(b)) return false;
   if (!hasProtectedMessageBody(a)) return true;
   const x = a[FIELD] as Partial<SealedLocalRecord> | null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { importLocalRecordKey } from "../local-record-crypto";
+import { importLocalRecordKey, sealLocalRecord } from "../local-record-crypto";
 import { prepareMessageBody, openMessageBody, sameMessageBody, useAuthenticatedBody, hasProtectedMessageBody } from "../protected-message-body";
 import { duplicateMessageMatches } from "../inbound-identity";
 import { redactLocalMessage } from "../message-deletion-policy";
@@ -53,4 +53,30 @@ describe("local message body protection",()=>{
     expect((await decodePortableHistory([sealed],[],async()=>k)).messages).toEqual([msg]);
     expect(await prepareMessageBody(msg,async()=>null)).toEqual(msg);
   });
+});
+
+
+it("authenticates immutable privacy flags and retention even for media-only messages",async()=>{
+  const k=await key(7);
+  const original:StoredMessage={...msg,text:"",caption:undefined,deleteAt:200,oneTimeView:true,silent:true,roundVideo:true};
+  // Omit the optional caption rather than persisting an undefined property.
+  delete original.caption;
+  const sealed=await prepareMessageBody(original,async()=>k);
+  expect(hasProtectedMessageBody(sealed)).toBe(true);
+  expect(await openMessageBody(sealed,async()=>k)).toEqual(original);
+  for(const patch of [{deleteAt:undefined},{deleteAt:999},{oneTimeView:false},{silent:false},{roundVideo:false}]) {
+    const changed={...sealed,...patch};
+    expect(sameMessageBody(sealed,changed)).toBe(false);
+    await expect(openMessageBody(changed,async()=>k)).rejects.toThrow(/privacy/);
+  }
+  const consumed={...sealed,status:"read" as const,media:undefined,oneTimeConsumed:true};
+  expect((await openMessageBody(consumed,async()=>k)).oneTimeConsumed).toBe(true);
+  expect(sameMessageBody(sealed,consumed)).toBe(true);
+});
+
+it("continues to read the original five-element encrypted message format",async()=>{
+  const k=await key(8);
+  const original:StoredMessage={id:"legacy",from:"a",to:"b",timestamp:100,status:"delivered",text:"A"};
+  const sealed=await sealLocalRecord(k,"history_message_body","legacy",JSON.stringify(["a","b",100,"QQA=",null]));
+  expect(await openMessageBody({...original,text:"",sealedMessageBody:sealed},async()=>k)).toEqual(original);
 });

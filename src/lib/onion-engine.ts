@@ -78,7 +78,7 @@ import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMa
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, isExpectedIncomingAttachment, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
-import { prepareMessageBody, openMessageBody, useAuthenticatedBody } from "./protected-message-body";
+import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
@@ -787,7 +787,18 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     }
     if (decision.kind !== "send") return "skipped";
   }
+  // Authenticate the stored body outside the Dexie transaction before
+  // using its visible retention settings to retire or ship ciphertext.
+  let textSnapshot: StoredMessage | undefined;
   if (rec.kind === "text_message") {
+    textSnapshot=await dxdb.messages.get(id);
+    if (textSnapshot && hasProtectedMessageBody(textSnapshot)) {
+      try { await openMessageBody(textSnapshot); }
+      catch {
+        console.warn("[onion] encrypted message authentication deferred");
+        return "skipped";
+      }
+    }
     // Recheck after the asynchronous block preference read. A due expiry
     // must not send old ciphertext while the retention monitor catches up.
     const eligible = await dxdb.transaction("rw", [dxdb.messages, dxdb.lifecycle, dxdb.outbox], async () => {
@@ -795,6 +806,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
       const current = await dxdb.outbox.get(id);
       if (!current || !sameOutboxFrameForResult(current, rec)) return false;
+      if (original && (!textSnapshot || !sameMessageBody(original,textSnapshot))) return false;
       const decision = textOutboxDisposition(original, rec, selfOnion, hasStoredDeletedMessageMarker(erased));
       // Only retire the sealed queue entry. History and tombstones remain
       // under their existing atomic retention/deletion policies.
@@ -842,9 +854,12 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     if (rec.kind === "history_protection")
       return historyProtectionRetryDecision(
         await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
-    if (rec.kind === "text_message")
-      return textOutboxDisposition(await dxdb.messages.get(id), current, selfOnion,
+    if (rec.kind === "text_message") {
+      const message=await dxdb.messages.get(id);
+      if (!message || !textSnapshot || !sameMessageBody(message,textSnapshot)) return false;
+      return textOutboxDisposition(message, current, selfOnion,
         hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)))) === "send";
+    }
     return true;
   });
   if (!currentFrame) return "skipped";

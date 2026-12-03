@@ -11,7 +11,8 @@ const key = () => importLocalRecordKey(new Uint8Array(32).fill(17));
 describe("bounded background history migration policy", () => {
   it("upgrades only actual private content, excluding empty, expired and welcome fixture", () => {
     expect(needsMessageBodyMigration(message)).toBe(true);
-    expect(needsMessageBodyMigration({...message,text:"",caption:undefined})).toBe(false);
+    expect(needsMessageBodyMigration({...message,text:"",caption:undefined,media:undefined})).toBe(false);
+    expect(needsMessageBodyMigration({...message,text:"",caption:undefined})).toBe(true);
     expect(needsMessageBodyMigration({...message,deleteAt:1})).toBe(false);
     expect(needsMessageBodyMigration({id:"mock-welcome-v1",from:"TRIVO_MOCK_PEER_999",to:"self",text:"Welcome",timestamp:1,status:"delivered"})).toBe(false);
   });
@@ -32,6 +33,7 @@ describe("bounded background history migration policy", () => {
     expect(migratedMessageBody(message,prepared,undefined,false)).toBeUndefined();
     expect(migratedMessageBody(message,prepared,message,true)).toBeUndefined();
     expect(migratedMessageBody(message,prepared,{...message,deleteAt:1},false)).toBeUndefined();
+    expect(migratedMessageBody(message,prepared,{...message,oneTimeView:true},false)).toBeUndefined();
     expect(migratedMessageBody(message,prepared,{...message,text:"changed"},false)).toBeUndefined();
     expect(migratedMessageBody(message,prepared,prepared,false)).toBeUndefined();
   });

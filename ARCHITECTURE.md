@@ -466,3 +466,8 @@ trivo-sync-elite-main/
 ## 84. Поколение speech session, восстановление очереди и ключей (2026-12-03)
 
 - Build-507 exact code green including actual native bridge and Russian synthetic count recognition. Automation direction completed within agreed scope. Native jobs capture unique generation objects instead of string-based cleanup; scheduled retry-write failure cooldown is bounded, per-ID/creation time, monotonic and RAM-only. Partial chunk inventory treats damaged marker as protected; protected-row existence queries stop at first match. No new schema/wire/dependencies; exact new CI pending. Remaining full metadata encryption, closed-WebView delivery and actual Kazakh speech open.
+
+
+## 85. Аутентификация параметров приватности сообщений (2026-12-03)
+
+- Live encrypted message body now binds immutable retention/silent/one-time-view/round-video choices as sixth authenticated payload element, including attachment-only messages. Original five-element payload is still readable. Concurrent delivery/consumption stay mutable, but migration and retry compare immutable privacy bindings. Outgoing retry authenticates protected body before acting on visible retention fields and compares snapshot in final DB gate. Backup decode reuses same body verification. Query-required fields remain visible; old envelopes still lack the new binding, no complete metadata encryption claim. No schema/wire/dependencies; exact CI pending.

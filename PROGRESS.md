@@ -5,43 +5,43 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **86,6%**, проверенный кодовый SHA `d83145769d2be05f16e7784bdc36d56e80eb2919` (build-507 completed/success). Предварительная готовность **86,9%** (текущий пакет +0,3 п.п.; прошлые +1,6 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
+> Подтверждённая инженерная оценка **86,9%**, проверенный кодовый SHA `355a97a7ec3c3f671b25623d360e426158b0ca86`. Предварительная готовность **87,3%** (текущий пакет +0,4 п.п.; предыдущие +0,3 подтверждены один раз). Нумерация 1–20, подтверждённые 100% зелёным сверху, паузы внизу.
 
 **1. 🟢 Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **95,9%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,1%** · 🟩 +0,2% (предв.)
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,3%** · 🟩 +0,8% (предв.)
 
 **4. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,7%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **89,7%** · 🟩 +0,3% (предв.)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **84%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **84,1%** · 🟩 +0,9% (предв.)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,6%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,7%** · 🟩 +0,3% (предв.)
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,1%** · 0
 
 **8. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,2%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,8%** · 🟩 +0,2% (предв.)
 
 **9. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,8%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,3%** · 0
 
 **10. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,4%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,6%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,7%** · 🟩 +0,6% (предв.)
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,4%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54%** · 🟩 +0,8% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,4%** · 0
@@ -56,7 +56,7 @@
 `▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱` **38,1%** · 0
 
 **17. Android 7–17**  
-`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **29,4%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **29,6%** · 0
 
 **18. Маскировка трафика**  
 `▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **19%** · 0
@@ -69,7 +69,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 6, 3, 20, 5, 17, 4, 7, 8, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 86,6% · **Предварительная готовность:** 86,9% · **Прирост текущего пакета:** +0,3 п.п. (предв.).
+**Завершено:** 1/20 · **В разработке:** 17/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 86,9% · **Предварительная готовность:** 87,3% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+
+## 2026-12-03 — аутентификация параметров приватности сообщений
+
+- Build-508 https://github.com/BauRP/project-revival-kit/actions/runs/47034501315 exact SHA 355a97a7ec3c3f671b25623d360e426158b0ca86: completed/success. Previous +0,3 credited once. Build-507 remains green; #18 complete.
+- #20/#6/#2/#14/#3: extend live encrypted body from five to six payload elements, authenticate immutable retention/silent/one-time/round-video fields, reject corrupt privacy metadata and changed snapshots before migration/reuse. Attachment-only messages now get authenticated encrypted body even without text/caption; preserve mutable ACK/consumption and read old five-element ciphertext. Portable backup opens and validates new envelopes through existing decoder; keep legacy compatibility. #5/#4/#12: authenticate stored body outside transaction before retry retirement/send; final transaction compares authenticated snapshot including privacy settings and current retention. No decrypt inside Dexie transaction, no dependency/schema/wire change. Two focused regression cases plus migration assertions. Legacy five-element envelopes are readable, not newly authenticated; fields still visible for direct query checks. Not complete metadata encryption, not rollback protection or autonomous closed-WebView delivery.
+- Current estimate #20 +0,9, #6 +0,8, #2 +0,8, #14 +0,6, #3 +0,3, #5 +0,3, #4 +0,2, #12 +0,2; overall +0,4 to 87,3% preliminary. Other directions zero. Existing push CI, no local APK build. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged; user hardware excluded. Next: authenticated migration of older protected envelopes; remaining full history metadata, closed-WebView delivery, Kazakh speech.
 
 ## 2026-12-03 — поколение speech session, восстановление очереди и ключей
 

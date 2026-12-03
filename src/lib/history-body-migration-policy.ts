@@ -3,7 +3,7 @@
  * always supplies mutable flags, delivery state and attachment metadata.
  */
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
-import { hasProtectedMessageBody, sameMessageBody } from "./protected-message-body";
+import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding } from "./protected-message-body";
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
@@ -13,7 +13,7 @@ export function needsMessageBodyMigration(row: StoredMessage): boolean {
     !(isBuiltInWelcomeMessage(row) && row.caption === undefined && !row.media) &&
     typeof row.text === "string" && row.text.length <= 200_000 &&
     (row.caption === undefined || (typeof row.caption === "string" && row.caption.length <= 10_000)) &&
-    (row.text.length > 0 || typeof row.caption === "string") &&
+    (row.text.length > 0 || typeof row.caption === "string" || !!row.media) &&
     isMessageWithinRetention(row);
 }
 export function migratedMessageBody(
@@ -24,6 +24,7 @@ export function migratedMessageBody(
       !sameMessageBody(snapshot, current) || !hasProtectedMessageBody(prepared) ||
       prepared.id !== snapshot.id || prepared.from !== snapshot.from ||
       prepared.to !== snapshot.to || prepared.timestamp !== snapshot.timestamp ||
+      !sameMessagePrivacyBinding(prepared,current) ||
       prepared.text !== "" || "caption" in prepared) return undefined;
   const { caption: _caption, ...rest } = current;
   return { ...rest, text: "", sealedMessageBody: prepared.sealedMessageBody };
