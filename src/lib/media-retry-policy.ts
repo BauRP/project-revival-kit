@@ -69,3 +69,19 @@ export function selectMediaRetryBatch<T extends { fileId: string; updatedAt: num
   }
   return batch;
 }
+
+
+/** Merge disk recovery with live progress only for the exact manifest. */
+export function mergeRecoveredTransferIndexes(
+  live: { fileId: string; from: string; name: string; mimeType: string; totalChunks: number; received: Set<number> },
+  recovered: { fileId: string; from: string; name: string; mimeType: string; totalChunks: number; received: ReadonlySet<number> },
+): boolean {
+  if (live.fileId !== recovered.fileId || live.from !== recovered.from ||
+      live.name !== recovered.name || live.mimeType !== recovered.mimeType ||
+      live.totalChunks !== recovered.totalChunks) return false;
+  for (const index of recovered.received) {
+    if (Number.isSafeInteger(index) && index >= 0 && index < live.totalChunks)
+      live.received.add(index);
+  }
+  return true;
+}

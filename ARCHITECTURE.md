@@ -451,3 +451,8 @@ trivo-sync-elite-main/
 ## 81. Автоматическое восстановление моделей и защита файлов (2026-12-03)
 
 - Pinned archive -> bounded per-file SHA-256/size JSON inventory -> signed APK assets -> streamed validation of cached or staged extraction against APK inventory; unexpected files, mismatched lengths/digests and invalid paths trigger repair/rejection. Cancellation checked per block. No network at recognition time. Existing native inference CI covers English and Russian synthetic count speech, Kazakh load/silence, and same-length cached file corruption repair; no WER claim. Attachment scan rejects ambiguous provider filename suffixes and active markup roots. No new schema/wire/dependency; exact CI pending.
+
+
+## 82. Исправление native speech bridge и восстановление вложений (2026-12-03)
+
+- Build-504 native bridge failed in speech lifecycle while direct recognizer/Keystore tests and APK smoke passed. Fixed value-based job ID matching before atomic cleanup using slot reference; actual bridge scenario exercises successive jobs after finish and cancel. Initial/retry attachment request authority is shared and rechecked after sealing, cancelled owners cannot overwrite live progress; merge exact recovered manifest indexes, isolate invalid chunks, serialize recovered assembly with inbound writes, check current request and revocation in chunk commit. Clear owned verification buffers and retain valid persisted chunks. No schema/wire/dependency changes; exact CI pending.

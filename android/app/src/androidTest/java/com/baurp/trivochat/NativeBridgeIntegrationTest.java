@@ -94,7 +94,12 @@ public class NativeBridgeIntegrationTest {
                 +"const result=await call('OfflineSpeech','finish',{jobId});"
                 +"require(typeof result.text==='string','speech result contract');"
                 +"}finally{await call('OfflineSpeech','cancel',{jobId});}"
-                +"require(await rejected('OfflineSpeech','append',{jobId,pcm:'AAAAAA=='}),'cancelled job accepted')");
+                +"require(await rejected('OfflineSpeech','append',{jobId,pcm:'AAAAAA=='}),'finished job accepted');"
+                +"const next='ci-speech-next';await call('OfflineSpeech','begin',{jobId:next,language:'en'});"
+                +"await call('OfflineSpeech','cancel',{jobId:next});"
+                +"require(await rejected('OfflineSpeech','append',{jobId:next,pcm:'AAAAAA=='}),'cancelled job accepted');"
+                +"const last='ci-speech-after-cancel';await call('OfflineSpeech','begin',{jobId:last,language:'en'});"
+                +"await call('OfflineSpeech','cancel',{jobId:last})");
         }
     }
 }

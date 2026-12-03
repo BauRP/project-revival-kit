@@ -65,3 +65,14 @@ it("retries only four oldest active transfers and rotates past completed attempt
   for (const row of first) row.updatedAt=100;
   expect(selectMediaRetryBatch(rows,100,10,active).map(row=>row.fileId)).toEqual(["5","6","7"]);
 });
+
+
+import { mergeRecoveredTransferIndexes } from "../media-retry-policy";
+it("merges recovered indexes without dropping live progress or accepting a different sender",()=>{
+  const live={fileId:"f",from:"peer",name:"voice.ogg",mimeType:"audio/ogg",totalChunks:5,received:new Set([3])};
+  const disk={...live,received:new Set([0,1,9])};
+  expect(mergeRecoveredTransferIndexes(live,disk)).toBe(true);
+  expect([...live.received].sort()).toEqual([0,1,3]);
+  expect(mergeRecoveredTransferIndexes(live,{...disk,from:"other",received:new Set([2])})).toBe(false);
+  expect(live.received.has(2)).toBe(false);
+});

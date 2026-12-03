@@ -93,8 +93,10 @@ export async function openPartialChunkBytes(
   catch { throw new Error("Malformed encrypted Tor chunk envelope"); }
   const payload = await openLocalRecord(key, "partial_chunks", row.key, sealed);
   const bytes = decodeBytes(payload);
-  if (bytes.length !== row.plaintextSize)
+  if (bytes.length !== row.plaintextSize) {
+    bytes.fill(0);
     throw new Error("Authenticated chunk length mismatch");
+  }
   return bytes;
 }
 

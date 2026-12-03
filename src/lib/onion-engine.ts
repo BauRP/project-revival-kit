@@ -65,7 +65,7 @@ import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
   historyProtectionRetryDecision, chooseHistoryProtectionQueueAction, readHistoryProtectionAuthority } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
-import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch } from "./media-retry-policy";
+import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch, mergeRecoveredTransferIndexes } from "./media-retry-policy";
 import { hasTransferTimedOut } from "./media-timeout-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
@@ -76,7 +76,7 @@ import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
 import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from "./friend-request-policy";
-import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
+import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, isExpectedIncomingAttachment, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
@@ -449,10 +449,12 @@ async function sendEphemeral(
   kind: InnerKind,
   body: Record<string, unknown>,
   active: () => boolean = () => true,
+  authorize?: () => Promise<boolean>,
 ): Promise<boolean> {
   if (!active()) return false;
   const id = `${kind}-${crypto.randomUUID()}`;
   const frame = await seal(peer, { kind, id, body });
+  if (!active() || (authorize && !await authorize())) return false;
   return active() ? ship(peer, frame, id) : false;
 }
 
@@ -1668,7 +1670,14 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   // Repair an interrupted or corrupted disk write with a freshly verified
   // chunk while refusing attempts to overwrite a valid chunk with new data.
   const storedValid = diskChunk
-    ? matchesChunkDigest(await readIncomingChunk(diskChunk), diskChunk.digest)
+    ? await (async () => {
+        let bytes: Uint8Array | undefined;
+        try {
+          bytes = await readIncomingChunk(diskChunk);
+          return matchesChunkDigest(bytes, diskChunk.digest);
+        } catch { return false; }
+        finally { bytes?.fill(0); }
+      })()
     : false;
   if (diskChunk && storedValid && diskChunk.digest !== body.digest) return;
   // Keep native Keystore/crypto outside IndexedDB transactions.
@@ -1684,8 +1693,10 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
     // The first matching parent might be locally deleted even while another
     // reference is live. Materialize ONLY metadata-matching parents, and
     // authorize against tombstones in this same atomic write transaction.
+    if (blobRequests.get(fileId) !== pending || accountDeletionPending || stopping ||
+        hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(from)))) return false;
     const matching = await dxdb.messages.where("from").equals(from)
-      .filter((msg) => matchesIncomingChunkManifest(
+      .filter((msg) => (msg.oneTimeConsumed === undefined || msg.oneTimeConsumed === false) && matchesIncomingChunkManifest(
         msg, from, recipient, fileId, entry.name, entry.mimeType,
         chunks, BLOB_CHUNK_BYTES,
       )).toArray();
@@ -1717,6 +1728,8 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
     }
     return true;
   });
+  chunkBytes.fill(0);
+  if (blobRequests.get(fileId) !== pending) return;
   if (!persisted) {
     partialReceives.delete(fileId);
     if (blobRequests.get(fileId) === pending) {
@@ -1734,10 +1747,10 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   partialReceives.set(fileId, entry);
   if (entry.received.size < entry.totalChunks) return;
   const assembled = await assemblePersistedBlob(fileId, from);
-  if (assembled === "incomplete") return;
+  if (assembled === "incomplete" || blobRequests.get(fileId) !== pending) return;
   partialReceives.delete(fileId);
   const request = blobRequests.get(fileId);
-  if (request && request.peer === from) {
+  if (request === pending && request.peer === from) {
     blobRequests.delete(fileId);
     request.resolve(assembled === "saved");
   }
@@ -1808,16 +1821,49 @@ async function assemblePersistedBlob(fileId: string, from: string): Promise<Asse
   return saved ? "saved" : "rejected";
 }
 
+/** Durable signed parent authority for initial and resumed requests. */
+async function authorizeIncomingTransfer(fileId: string, source: string,
+  manifest?: Pick<PartialReceive, "name" | "mimeType" | "totalChunks">): Promise<boolean> {
+  if (accountDeletionPending || stopping ||
+      !chatAllowsOutbound(await getChatPreferences(source))) return false;
+  const owner = selfOnion;
+  if (!owner) return false;
+  return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+    if (owner !== selfOnion ||
+        hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(source))) ||
+        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return false;
+    const parents = await dxdb.messages.where("from").equals(source)
+      .filter(msg => isExpectedIncomingAttachment(msg, source, owner, fileId) &&
+        (msg.oneTimeConsumed === undefined || msg.oneTimeConsumed === false) &&
+        (!manifest || matchesIncomingChunkManifest(msg, source, owner, fileId,
+          manifest.name, manifest.mimeType, manifest.totalChunks, BLOB_CHUNK_BYTES))).toArray();
+    return hasAuthorizedAttachmentParent(parents, async parent =>
+      !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))));
+  });
+}
+
 /** Only request encrypted media from its authenticated message sender. */
 export function onionRequestBlob(fileId: string, peer: string): Promise<boolean> {
   const source = normalizeOnion(peer);
-  if (!validBlobFileId(fileId) || !isValidOnion(source)) return Promise.resolve(false);
+  if (accountDeletionPending || stopping || !validBlobFileId(fileId) || !isValidOnion(source))
+    return Promise.resolve(false);
   const existing = blobRequests.get(fileId);
   if (existing) return Promise.resolve(false); // One active owner per file.
   return new Promise<boolean>((resolve) => {
     const request: BlobRequest = { peer: source, resolve, lastProgressAt: performance.now() };
     blobRequests.set(fileId, request);
+    const active = () => !accountDeletionPending && !stopping && blobRequests.get(fileId) === request;
+    const finishFailed = () => {
+      if (blobRequests.get(fileId) !== request) return;
+      blobRequests.delete(fileId);
+      partialReceives.delete(fileId);
+      resolve(false);
+    };
     void (async () => {
+      await ensureLocalIdentity();
+      if (!active()) return;
+      if (!await authorizeIncomingTransfer(fileId, source)) { finishFailed(); return; }
+      if (!active()) return;
       // Rehydrate verified chunks after app restart; only ask for missing data.
       let partial = partialReceives.get(fileId);
       if (!partial) {
@@ -1832,7 +1878,8 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
         const first = keys.length ? await dxdb.partial_chunks.get(keys[0].key) : undefined;
         if (first && first.from === source &&
             Number.isSafeInteger(first.totalChunks) &&
-            first.totalChunks >= 1 && first.totalChunks <= MAX_MEDIA_CHUNKS) {
+            first.totalChunks >= 1 && first.totalChunks <= MAX_MEDIA_CHUNKS &&
+            await authorizeIncomingTransfer(fileId, source, first)) {
           const received = new Set<number>();
           // Read a bounded number of parts at once. Verification and legacy
           // Keystore migration still occur before an index counts as saved.
@@ -1852,27 +1899,43 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
               if (size < 0 || size > BLOB_CHUNK_BYTES ||
                   (row.index !== first.totalChunks - 1 && size !== BLOB_CHUNK_BYTES))
                 continue;
-              const bytes = await readIncomingChunk(row);
-              if (!matchesChunkDigest(bytes, row.digest)) continue;
-              received.add(row.index);
-              // Successful integrity verification is real local progress.
-              // A slow 1 GiB resume must not be canceled as idle midway.
-              request.lastProgressAt = performance.now();
-              if (row.encrypted === undefined) {
-                try { await upgradeVerifiedLegacyChunk(row, bytes); }
-                catch (error) { console.warn("[onion] legacy chunk upgrade deferred", error); }
-              }
+              let bytes: Uint8Array | undefined;
+              try {
+                bytes = await readIncomingChunk(row);
+                if (!active()) return;
+                if (!matchesChunkDigest(bytes, row.digest)) continue;
+                received.add(row.index);
+                request.lastProgressAt = performance.now();
+                if (row.encrypted === undefined) {
+                  try { await upgradeVerifiedLegacyChunk(row, bytes); }
+                  catch { console.warn("[onion] legacy chunk upgrade deferred"); }
+                }
+              } catch {
+                // A damaged part is missing, not a failed entire transfer.
+              } finally { bytes?.fill(0); }
             }
           }
-          partial = { fileId, from: source, name: first.name,
+          if (!active()) return;
+          const recovered = { fileId, from: source, name: first.name,
             mimeType: first.mimeType, totalChunks: first.totalChunks,
             received, updatedAt: Date.now() };
-          partialReceives.set(fileId, partial);
+          const live = partialReceives.get(fileId);
+          if (live) {
+            if (!mergeRecoveredTransferIndexes(live, recovered)) { finishFailed(); return; }
+            partial = live;
+          } else {
+            partial = recovered;
+            partialReceives.set(fileId, partial);
+          }
         }
       }
       if (blobRequests.get(fileId) !== request) return;
+      partial = partialReceives.get(fileId) ?? partial;
+      if (!await authorizeIncomingTransfer(fileId, source, partial)) { finishFailed(); return; }
+      if (!active()) return;
       if (partial && partial.received.size === partial.totalChunks) {
-        const assembled = await assemblePersistedBlob(fileId, source);
+        const assembled = await inboundChunkQueue.run(fileId, async (): Promise<AssemblyOutcome> =>
+          active() ? assemblePersistedBlob(fileId, source) : "incomplete");
         if (blobRequests.get(fileId) !== request) return;
         if (assembled !== "incomplete") {
           partialReceives.delete(fileId);
@@ -1892,17 +1955,9 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
         // Resume at the first missing piece. Both the advertised window and
         // the legacy "have" array stay small even for a gigabyte file.
         ...firstWindow,
-      });
-      if (!sent && blobRequests.get(fileId) === request) {
-        blobRequests.delete(fileId);
-        resolve(false);
-      }
-    })().catch(() => {
-      if (blobRequests.get(fileId) === request) {
-        blobRequests.delete(fileId);
-        resolve(false);
-      }
-    });
+      }, active, () => authorizeIncomingTransfer(fileId, source, partial));
+      if (!sent) finishFailed();
+    })().catch(finishFailed);
     // A fixed two-minute deadline terminated healthy multi-minute file
     // downloads. Check inactivity instead, retaining verified chunks for
     // later resumable retries when the peer actually stops transferring.
@@ -1973,19 +2028,7 @@ function pollTick(): void {
             if (current()) entry.updatedAt = Date.now();
             continue;
           }
-          const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-            if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(entry.from))) ||
-                hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(entry.fileId)))) return false;
-            const owner = selfOnion;
-            if (!owner) return false;
-            const parents = await dxdb.messages.where("from").equals(entry.from)
-              .filter(msg => matchesIncomingChunkManifest(
-                msg, entry.from, owner, entry.fileId, entry.name, entry.mimeType,
-                entry.totalChunks, BLOB_CHUNK_BYTES,
-              )).toArray();
-            return hasAuthorizedAttachmentParent(parents, async parent =>
-              !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))));
-          });
+          const eligible = await authorizeIncomingTransfer(entry.fileId, entry.from, entry);
           if (!current()) continue;
           if (!eligible) {
             blobRequests.delete(entry.fileId);
@@ -2001,7 +2044,7 @@ function pollTick(): void {
           entry.updatedAt = Date.now();
           await sendEphemeral(entry.from, "blob_sync_request", {
             fileId: entry.fileId, missing: page.missing,
-          }, current);
+          }, current, () => authorizeIncomingTransfer(entry.fileId, entry.from, entry));
         } catch {
           console.warn("[onion] media retry deferred");
           if (current()) entry.updatedAt = Date.now();

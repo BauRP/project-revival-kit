@@ -51,13 +51,24 @@ public final class OfflineSpeechPlugin extends Plugin {
         return id;
     }
     private boolean live(String id) { return !destroyed && id.equals(active.get()); }
+    /** PluginCall reconstructs the job ID string for each JS call. Compare
+     * its value first, then CAS the exact reference currently in the slot.
+     * AtomicReference.compareAndSet(id,null) compares object identity, so
+     * finish/cancel previously failed for separately deserialized IDs. */
+    static boolean clearMatchingJob(AtomicReference<String> slot,String id) {
+        for (;;) {
+            String current=slot.get();
+            if (current==null || !current.equals(id)) return false;
+            if (slot.compareAndSet(current,null)) return true;
+        }
+    }
     private void requireActive(String id) {
         if (!live(id)) throw new IllegalStateException("Speech job cancelled");
     }
     /** A recognizer/close failure must still settle its actual bridge call.
      * Clear only the failed session; never cancel a different active job. */
     private void rejectJob(PluginCall call, String id, String message) {
-        active.compareAndSet(id,null);
+        clearMatchingJob(active,id);
         try { if (id.equals(owner)) release(); }
         catch (Throwable ignored) { /* release() clears owned state in finally */ }
         finally { call.reject(message); }
@@ -272,7 +283,7 @@ public final class OfflineSpeechPlugin extends Plugin {
                     rejectJob(call,id,"Offline model unavailable");
                 }
             });
-        } catch (RejectedExecutionException failure) { active.compareAndSet(id,null); call.reject("Speech engine busy"); }
+        } catch (RejectedExecutionException failure) { clearMatchingJob(active,id); call.reject("Speech engine busy"); }
     }
     private void appendResult(String result) throws Exception {
         String part=new JSONObject(result).optString("text","").trim();
@@ -310,7 +321,7 @@ public final class OfflineSpeechPlugin extends Plugin {
                 requireActive(id);
                 JSObject result=new JSObject(); result.put("text",text.toString());
                 release();
-                if (!active.compareAndSet(id,null)) throw new IllegalStateException("Speech job cancelled");
+                if (!clearMatchingJob(active,id)) throw new IllegalStateException("Speech job cancelled");
                 call.resolve(result);
             } catch (Exception failure) { throw new IllegalStateException("Recognition failed"); }
         });
@@ -318,7 +329,7 @@ public final class OfflineSpeechPlugin extends Plugin {
     @PluginMethod public void cancel(PluginCall call) {
         final String id;
         try { id=job(call); } catch (Exception e) {call.reject("Invalid speech job");return;}
-        active.compareAndSet(id,null);
+        clearMatchingJob(active,id);
         try { worker.execute(()->{if (id.equals(owner)) release();}); } catch (RejectedExecutionException ignored) {}
         call.resolve();
     }
