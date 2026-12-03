@@ -1,5 +1,11 @@
 # ARCHITECTURE.md — Trivo Sync Elite (Trivo Chat)
 
+## Актуальная архитектура и маршрут разработки (2026-12-03)
+
+- Действующий рабочий контракт: начало AGENTS2.md; текущее состояние, проценты и следующий пакет: верх PROGRESS.md. Старые разделы ниже сохраняются как история; не использовать старую оценку plaintext/офлайн речи вместо фактических новых адаптеров и кода. Android Keystore AES-GCM защищает тело/редактирование/часть метаданных истории, профили, реакции, медиа и ряд настроек; полного сокрытия query-required метаданных нет. NativeInboundQueue и native ACK существуют; автономный outbound при закрытом WebView остаётся незавершённой задачей.
+- CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
+- Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 
@@ -511,3 +517,8 @@ trivo-sync-elite-main/
 ## 93. Защита от понижения шифрования между проверкой и отправкой (2026-12-03)
 
 - Build-516 exact CI success. Build-517 failed 4/848 tests in media-store-preview because its old Dexie mock lacked getBlobWithSnapshot/isCurrentBlobSnapshot; updated the fixture and retained all four assertions, added explicit stored-snapshot guard regression. Dispatch commit rejects a plaintext replacement after an authenticated protected snapshot rather than bypassing crypto. Legacy plaintext without prior protected snapshot and legitimate ACK updates remain supported. No schema/wire/dependencies. Exact new CI pending; memory/media remains preliminary until green.
+
+
+## 94. Согласованное ускорение разработки и параллельный CI (2026-12-03)
+
+- See current architecture summary and AGENTS2 fast contract. No product source/schema/wire/dependency changes. All required checks preserved; exact immutable APK bundle and source SHA verified before each smoke and publication. New CI pending. Prior Build-518 remains verified baseline.

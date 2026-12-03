@@ -3,10 +3,19 @@ name: Build Messenger APK
 on:
   push:
     branches: [main, master, 'chatgpt/trivo-security-compat-20261031']
+    paths-ignore:
+      - AGENTS2.md
+      - PROGRESS.md
+      - ARCHITECTURE.md
   workflow_dispatch:
+    inputs:
+      audit_only:
+        description: "Static repository/ESLint audit only (no APK or release)"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 # Do not bootstrap two different signing keys from concurrent runs.
 concurrency:
@@ -14,14 +23,100 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  audit:
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.3"
+
+      - name: Cache Bun downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.3.3-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.3.3-
+
+      - name: Install Dependencies (frozen bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Audit every tracked repository file and text line
+        run: node scripts/audit-repository.mjs
+
+      # Supplement the raw line scan with actual TypeScript/React ESLint.
+      # This is report-only for the EXISTING lint baseline, not a false claim
+      # that all findings are fixed; compiler/tests/build continue independently.
+      - name: Collect full ESLint audit for all project sources
+        run: |
+          set +e
+          bunx eslint . --format json > "$RUNNER_TEMP/trivo-repo-audit/eslint.json"
+          RESULT=$?
+          set -e
+          echo "ESLint exit status: $RESULT"
+          node scripts/summarize-eslint-audit.mjs "$RUNNER_TEMP/trivo-repo-audit/eslint.json"
+
+      - name: Upload full repository audit JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivo-repository-audit-${{ github.run_number }}
+          path: ${{ runner.temp }}/trivo-repo-audit/
+          retention-days: 30
+          if-no-files-found: error
+
+  build:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.audit_only }}
+    runs-on: ubuntu-latest
+    outputs:
+      artifact_name: ${{ steps.bundle.outputs.name }}
+      manifest_sha256: ${{ steps.bundle.outputs.manifest_sha256 }}
     env:
       TRIVO_VERSION_CODE: ${{ github.run_number }}
 
     steps:
       - name: Checkout Source
         uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.3"
+
+      - name: Cache Bun downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.3.3-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.3.3-
+
+      - name: Install Dependencies (frozen bun.lock)
+        run: bun install --frozen-lockfile
+
+      - name: Run unit tests
+        run: bunx vitest run
+
+      # CI confirmed the TypeScript baseline passes: block new type errors.
+      - name: TypeScript strict check
+        run: bunx tsc --noEmit --pretty false
+
+      - name: Real IndexedDB storage integration (isolated Chromium)
+        run: node scripts/run-storage-browser-integration.mjs
 
       - name: Setup Java 21 (Zulu)
         uses: actions/setup-java@v4
@@ -70,61 +165,6 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: trivo-emulator-debug-signing-v1
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "1.3.3"
-
-      - name: Cache Bun downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-1.3.3-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-1.3.3-
-
-      - name: Install Dependencies (frozen bun.lock)
-        run: bun install --frozen-lockfile
-
-      - name: Audit every tracked repository file and text line
-        run: node scripts/audit-repository.mjs
-
-      # Supplement the raw line scan with actual TypeScript/React ESLint.
-      # This is report-only for the EXISTING lint baseline, not a false claim
-      # that all findings are fixed; compiler/tests/build continue independently.
-      - name: Collect full ESLint audit for all project sources
-        run: |
-          set +e
-          bunx eslint . --format json > "$RUNNER_TEMP/trivo-repo-audit/eslint.json"
-          RESULT=$?
-          set -e
-          echo "ESLint exit status: $RESULT"
-          node scripts/summarize-eslint-audit.mjs "$RUNNER_TEMP/trivo-repo-audit/eslint.json"
-
-      - name: Upload full repository audit JSON
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: trivo-repository-audit-${{ github.run_number }}
-          path: ${{ runner.temp }}/trivo-repo-audit/
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Run unit tests
-        run: bunx vitest run
-
-      - name: Real IndexedDB storage integration (isolated Chromium)
-        run: node scripts/run-storage-browser-integration.mjs
-
-      # CI confirmed the TypeScript baseline passes: block new type errors.
-      - name: TypeScript strict check
-        run: bunx tsc --noEmit --pretty false
 
       - name: Build Web Assets
         run: |
@@ -218,6 +258,76 @@ jobs:
           unzip -l "$APK" | grep "\.so$" || true
           exit $FAIL
 
+      # Only signed APKs and a source-bound checksum manifest cross jobs.
+      # Never transfer the debug keystore or private signing material.
+      - name: Stage verified APKs for parallel checks
+        id: bundle
+        env:
+          APK_PATH: ${{ steps.apk.outputs.path }}
+        run: |
+          set -euo pipefail
+          mapfile -t TEST_APKS < <(find android/app/build/outputs/apk/androidTest -type f -name '*.apk')
+          [[ "${#TEST_APKS[@]}" -eq 1 ]]
+          mkdir -p trivo-ci-apks
+          cp "$APK_PATH" trivo-ci-apks/app-universal-debug.apk
+          cp "${TEST_APKS[0]}" trivo-ci-apks/instrumentation.apk
+          (
+            cd trivo-ci-apks
+            printf '%s\n' "$GITHUB_SHA" > source-sha.txt
+            sha256sum app-universal-debug.apk instrumentation.apk source-sha.txt > SHA256SUMS
+          )
+          echo "name=trivo-apks-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "manifest_sha256=$(sha256sum trivo-ci-apks/SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified APKs for this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: trivo-ci-apks/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  android-smoke:
+    name: Android API ${{ matrix.api }} smoke
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 33, 35]
+    env:
+      TRIVO_VERSION_CODE: ${{ github.run_number }}
+      TRIVO_APK_PATH: trivo-ci-apks/app-universal-debug.apk
+      TRIVO_EXPECTED_SDK: ${{ matrix.api }}
+    steps:
+      - name: Checkout Source
+        uses: actions/checkout@v4
+
+      - name: Download the verified APK bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: trivo-ci-apks
+
+      - name: Verify source and APK checksums
+        env:
+          EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          cd trivo-ci-apks
+          [[ "$EXPECTED_MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$EXPECTED_MANIFEST_SHA256" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          test "$(cat source-sha.txt)" = "$GITHUB_SHA"
+
+      - name: Restore instrumentation APK for Android 15 checks
+        if: matrix.api == 35
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/build/outputs/apk/androidTest
+          cp trivo-ci-apks/instrumentation.apk android/app/build/outputs/apk/androidTest/instrumentation.apk
+
       # Verify a real Android PackageManager accepts the complete APK.
       - name: Enable Android emulator KVM
         run: |
@@ -228,53 +338,45 @@ jobs:
             exit 1
           fi
 
-      # Reuse the same signed APK to check install, in-place upgrade and app
-      # startup on older supported Android APIs, not just the API-35 baseline.
-      # Keep these before release publication so a regression blocks the APK.
-      - name: Smoke-test APK on Android 10 x86_64
+      - name: Smoke-test the same signed APK
         uses: reactivecircus/android-emulator-runner@v2
-        env:
-          TRIVO_APK_PATH: ${{ steps.apk.outputs.path }}
-          TRIVO_EXPECTED_SDK: "29"
         with:
-          api-level: 29
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           emulator-boot-timeout: 600
-          script: bash .github/scripts/verify-apk-install.sh
+          script: bash .github/scripts/verify-apk-install.sh && if [ "$TRIVO_EXPECTED_SDK" = "35" ]; then bash .github/scripts/verify-offline-speech.sh; fi
 
-      - name: Smoke-test APK on Android 13 x86_64
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          TRIVO_APK_PATH: ${{ steps.apk.outputs.path }}
-          TRIVO_EXPECTED_SDK: "33"
+  publish:
+    needs: [audit, build, android-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the verified APK bundle
+        uses: actions/download-artifact@v4
         with:
-          api-level: 33
-          target: google_apis
-          arch: x86_64
-          emulator-boot-timeout: 600
-          script: bash .github/scripts/verify-apk-install.sh
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: trivo-ci-apks
 
-      - name: Smoke-test APK installation on Android 15 x86_64
-        uses: reactivecircus/android-emulator-runner@v2
+      - name: Verify source and APK checksums
         env:
-          TRIVO_APK_PATH: ${{ steps.apk.outputs.path }}
-          TRIVO_EXPECTED_SDK: "35"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          emulator-boot-timeout: 600
-          # Reuse the existing emulator, do not start another instance.
-          script: bash .github/scripts/verify-apk-install.sh && bash .github/scripts/verify-offline-speech.sh
+          EXPECTED_MANIFEST_SHA256: ${{ needs.build.outputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          cd trivo-ci-apks
+          [[ "$EXPECTED_MANIFEST_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$EXPECTED_MANIFEST_SHA256" | sha256sum --check --strict
+          sha256sum --check --strict SHA256SUMS
+          test "$(cat source-sha.txt)" = "$GITHUB_SHA"
 
       - name: Create Release & Upload Universal APK
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_NUMBER: ${{ github.run_number }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-          APK_PATH: ${{ steps.apk.outputs.path }}
+          SOURCE_SHA: ${{ github.sha }}
+          APK_PATH: trivo-ci-apks/app-universal-debug.apk
         run: |
           python3 - <<'PY'
           import os
@@ -285,7 +387,7 @@ jobs:
           github_token = os.environ.get("GITHUB_TOKEN")
           repository = os.environ.get("GITHUB_REPOSITORY")
           run_number = os.environ.get("GITHUB_RUN_NUMBER")
-          ref_name = os.environ.get("GITHUB_REF_NAME", "main")
+          source_sha = os.environ["SOURCE_SHA"]
           apk_path_str = os.environ.get("APK_PATH")
 
           if not apk_path_str or not Path(apk_path_str).exists():
@@ -302,7 +404,7 @@ jobs:
           tag_name = f"build-{run_number}"
           release_data = json.dumps({
               "tag_name": tag_name,
-              "target_commitish": ref_name,
+              "target_commitish": source_sha,
               "name": f"Trivo Chat APK Build #{run_number}",
               "body": "Автоматическая сборка универсального APK для приложения Trivo Chat.",
               "draft": False,
