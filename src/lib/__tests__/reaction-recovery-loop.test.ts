@@ -74,3 +74,27 @@ it("does not reauthorize a pre-disconnect recovery after Tor reconnects", async 
   release();
   await flush();
 });
+
+
+it("retries a failed durable recovery without another readiness event and cancels on disconnect",async()=>{
+  vi.useFakeTimers();
+  const recover=vi.fn().mockRejectedValueOnce(Error("disk busy"))
+    .mockRejectedValueOnce(Error("still busy")).mockResolvedValue(undefined);
+  const loop=createReactionRecoveryLoop(recover,vi.fn());
+  try {
+    loop.setReady(true);
+    await flush();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(recover).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(recover).toHaveBeenCalledTimes(2);
+    loop.setReady(false);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recover).toHaveBeenCalledTimes(2);
+    loop.setReady(true);
+    await flush();
+    expect(recover).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(recover).toHaveBeenCalledTimes(3);
+  } finally {loop.stop();vi.useRealTimers();}
+});

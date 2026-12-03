@@ -25,6 +25,19 @@ public final class TorLocalListenerTest {
         }
     }
 
+    @Test public void publicationStillOwnsFailedOriginalButNeverReplacement() throws Exception {
+        try (ServerSocket original = TorLocalListener.bind(0)) {
+            int port = original.getLocalPort();
+            original.close();
+            assertTrue(TorLocalListener.matchesPublication(original, original, port));
+            try (ServerSocket replacement = TorLocalListener.bind(port)) {
+                assertTrue(!TorLocalListener.matchesPublication(original, replacement, port));
+                assertTrue(!TorLocalListener.matchesPublication(original, null, port));
+                assertTrue(!TorLocalListener.matchesPublication(original, original, 0));
+            }
+        }
+    }
+
     @Test public void rejectsInvalidPortAndDoesNotReplaceLiveListener() throws Exception {
         try { TorLocalListener.bind(-1); fail("Invalid port accepted"); }
         catch (IOException expected) { }

@@ -266,7 +266,8 @@ export async function recoverPendingReactionSync(
   const keys = await dxdb.lifecycle.where("chatKey").startsWith("reaction::")
     .filter((row) => row.data?.reactorId === self && row.data?.outboundPending === true)
     .primaryKeys();
-  return recoverReactionBatches(keys, active, async key => {
+  let failed = false;
+  const recovered = await recoverReactionBatches(keys, active, async key => {
     if (!active() || typeof key !== "string") return false;
     const row = await dxdb.lifecycle.get(key);
     if (!active() || !row || !isRecoverableReactionRow(row, self)) return false;
@@ -274,7 +275,11 @@ export async function recoverPendingReactionSync(
     if (!isValidOnion(peer) || key !== reactionRecordKey(peer, row.messageId, self))
       return false;
     return persistReactionToOutbox(peer, row.messageId, self, active, true);
-  }, () => console.warn("[reactions] pending reaction retained for later recovery"));
+  }, () => { failed = true; });
+  // Complete independent healthy records before requesting a bounded retry
+  // of the remaining durable intents. No retry for cancelled/blocked rows.
+  if (failed && active()) throw new Error("Pending reaction recovery incomplete");
+  return recovered;
 }
 
 export function aggregate(

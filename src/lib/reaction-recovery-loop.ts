@@ -9,16 +9,33 @@ export function createReactionRecoveryLoop(
   let running = false;
   let pending = false;
   let generation = 0;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const cancelRetry = () => {
+    if (retry !== undefined) clearTimeout(retry);
+    retry = undefined;
+  };
   const allowed = () => active && ready;
   const tick = () => {
     if (!allowed()) return;
     if (running) { pending = true; return; }
+    cancelRetry();
     running = true;
     const revision = generation;
     const current = () => allowed() && revision === generation;
     void Promise.resolve().then(() => {
       if (current()) return recover(current);
-    }).catch(error => { if (current()) onError(error); }).finally(() => {
+    }).then(() => {
+      if (current()) failures = 0;
+    }).catch(error => {
+      if (!current()) return;
+      onError(error);
+      const delay = Math.min(60_000, 5_000 * 2 ** Math.min(failures++, 4));
+      retry = setTimeout(() => {
+        retry = undefined;
+        if (current()) tick();
+      }, delay);
+    }).finally(() => {
       running = false;
       if (pending) {
         pending = false;
@@ -32,9 +49,11 @@ export function createReactionRecoveryLoop(
       if (!active || next === ready) return;
       ready = next;
       generation++;
+      cancelRetry();
+      failures = 0;
       if (ready) tick();
       else pending = false;
     },
-    stop() { active = false; ready = false; pending = false; generation++; },
+    stop() { active = false; ready = false; pending = false; generation++; cancelRetry(); },
   };
 }
