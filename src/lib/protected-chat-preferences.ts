@@ -2,13 +2,13 @@
  * Android-only AES-GCM protection for each chat's blocking, disappearing,
  * mute, archive and one-time preferences. Web preview stays on legacy storage.
  *
- * The sealed value is committed, authenticated and re-read BEFORE removing
- * old plaintext. A crash can resume without losing the old value. All saves
- * use a committed IndexedDB compare-and-write to avoid lost edits.
+ * Ciphertext is authenticated before a single atomic compare-and-write
+ * commits the encrypted record and removes legacy plaintext. Older
+ * interrupted migrations are recovered only when both states agree.
  */
 import {
-  dbDeleteIfUnchangedStrict, dbGetStrict, dbPutIfUnchangedStrict,
-  ConcurrentProtectedWriteError,
+  dbReadProtectedSettingsPair, dbCommitProtectedSettingsPair, sameProtectedSettingsPair,
+  ConcurrentProtectedWriteError, type ProtectedSettingsPair,
 } from "./storage";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
@@ -26,7 +26,7 @@ interface ProtectedChatPreferences {
 }
 
 function ids(chatId: string): { plain: string; secure: string } {
-  if (typeof chatId !== "string" || !chatId || chatId.length > 128 ||
+  if (typeof chatId !== "string" || !chatId || chatId.length > 128 || chatId.startsWith("sealed-") ||
       /[\u0000-\u001f\u007f]/.test(chatId))
     throw new Error("Invalid chat identity for protected preferences");
   return { plain: LEGACY_PREFIX + chatId, secure: PROTECTED_CHAT_PREFS_PREFIX + chatId };
@@ -60,80 +60,72 @@ async function encrypt(
       JSON.stringify(validateChatPreferenceState(value))) };
 }
 
-/** Always reject conflicting plaintext rather than deleting an unknown edit.
- * The old plaintext remains durable when Keystore or ciphertext validation fails.
- */
-export async function readProtectedChatPreferences(chatId: string): Promise<ChatPreferenceState> {
-  const { plain, secure } = ids(chatId);
-  const sealed = await dbGetStrict<unknown>(TABLE, secure);
-  const legacy = await dbGetStrict<unknown>(TABLE, plain);
-  if (sealed === undefined && legacy === undefined) return {};
-  // A damaged plaintext privacy decision must not trigger creation of a new
-  // Keystore key during migration. Validate it before any key operation.
-  const original = sealed === undefined ? validateChatPreferenceState(legacy) : undefined;
+/** Resolve one coherent snapshot. A corrupt or conflicting companion is
+ * never permission to replace the latest blocking or disappearing policy. */
+async function openPair(pair: ProtectedSettingsPair, secureId: string): Promise<{
+  state: ChatPreferenceState; key: CryptoKey;
+}> {
+  const legacy = pair.plain === undefined ? undefined : validateChatPreferenceState(pair.plain);
   const key = await acquireLocalDataKey();
-  if (sealed !== undefined) {
-    const value = await decrypt(key, secure, sealed);
-    if (legacy !== undefined) {
-      const original = validateChatPreferenceState(legacy);
-      if (JSON.stringify(original) !== JSON.stringify(value))
-        throw new Error("Conflicting plaintext chat settings require recovery");
-      await dbDeleteIfUnchangedStrict(TABLE, plain, legacy);
-    }
-    return value;
-  }
-  if (!original) throw new Error("Missing legacy chat settings");
-  const encrypted = await encrypt(key, secure, original);
-  try {
-    await dbPutIfUnchangedStrict(TABLE, secure, undefined, encrypted);
-  } catch (error) {
-    if (!(error instanceof ConcurrentProtectedWriteError)) throw error;
-    // Another WebView may have finished migrating the very same record.
-    // Authenticate its committed ciphertext before deciding whether it is
-    // safe to finish the migration. A differing privacy decision must NEVER
-    // be overwritten or silently treated as equivalent.
-    const winner = await dbGetStrict<unknown>(TABLE, secure);
-    if (winner === undefined) throw error;
-    const winnerState = await decrypt(key, secure, winner);
-    if (JSON.stringify(winnerState) !== JSON.stringify(original))
-      throw new Error("Conflicting encrypted chat settings require recovery");
-  }
-  const verified = await decrypt(key, secure, await dbGetStrict(TABLE, secure));
-  if (JSON.stringify(verified) !== JSON.stringify(original))
-    throw new Error("Encrypted chat settings verification failed");
-  await dbDeleteIfUnchangedStrict(TABLE, plain, legacy);
-  return verified;
+  if (pair.secure === undefined) return { state: legacy ?? {}, key };
+  const state = await decrypt(key, secureId, pair.secure);
+  if (legacy !== undefined && JSON.stringify(legacy) !== JSON.stringify(state))
+    throw new Error("Conflicting plaintext chat settings require recovery");
+  return { state, key };
 }
 
-/** Save a complete state; never replace ciphertext without a CAS commit.
- * Existing legacy state is migrated before applying a new update.
- */
+async function verifiedEnvelope(key: CryptoKey, secureId: string, state: ChatPreferenceState) {
+  const encrypted = await encrypt(key, secureId, state);
+  if (JSON.stringify(await decrypt(key, secureId, encrypted)) !== JSON.stringify(state))
+    throw new Error("Encrypted chat settings verification failed");
+  return encrypted;
+}
+
+export async function readProtectedChatPreferences(chatId: string): Promise<ChatPreferenceState> {
+  const { plain, secure } = ids(chatId);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const pair = await dbReadProtectedSettingsPair(plain, secure);
+    if (pair.plain === undefined && pair.secure === undefined) return {};
+    const { state, key } = await openPair(pair, secure);
+    if (pair.plain === undefined) {
+      // Crypto happens outside the transaction. Recheck before returning
+      // the privacy decision to a caller that may be about to send data.
+      if (sameProtectedSettingsPair(pair, await dbReadProtectedSettingsPair(plain, secure))) return state;
+      continue;
+    }
+    const encrypted = pair.secure ?? await verifiedEnvelope(key, secure, state);
+    try {
+      await dbCommitProtectedSettingsPair(plain, secure, pair, encrypted);
+      return state;
+    } catch (error) {
+      if (!(error instanceof ConcurrentProtectedWriteError)) throw error;
+    }
+  }
+  throw new Error("Protected chat setting read exhausted retries");
+}
+
 export async function saveProtectedChatPreferences(
   chatId: string, next: ChatPreferenceState,
 ): Promise<void> {
   await updateProtectedChatPreferences(chatId, () => next);
 }
 
-/** Atomic compare-and-retry for independent UI changes from two WebViews.
- * Each retry decrypts the latest committed state before applying the patch.
- */
+/** Merge against the exact pair that was authenticated. Both migration
+ * and the new preference are committed together, or neither is committed. */
 export async function updateProtectedChatPreferences(
   chatId: string, update: (previous: ChatPreferenceState) => ChatPreferenceState,
 ): Promise<ChatPreferenceState> {
-  const { secure } = ids(chatId);
+  const { plain, secure } = ids(chatId);
   for (let attempt = 0; attempt < 5; attempt++) {
-    await readProtectedChatPreferences(chatId);
-    const old = await dbGetStrict<unknown>(TABLE, secure);
-    const key = await acquireLocalDataKey();
-    const previous = old === undefined ? {} : await decrypt(key, secure, old);
-    const next = validateChatPreferenceState(update(previous));
-    const sealed = await encrypt(key, secure, next);
+    const pair = await dbReadProtectedSettingsPair(plain, secure);
+    const { state, key } = await openPair(pair, secure);
+    const next = validateChatPreferenceState(update(state));
+    const encrypted = await verifiedEnvelope(key, secure, next);
     try {
-      await dbPutIfUnchangedStrict(TABLE, secure, old, sealed);
+      await dbCommitProtectedSettingsPair(plain, secure, pair, encrypted);
       return next;
     } catch (error) {
-      if (!(error instanceof ConcurrentProtectedWriteError) || attempt === 4)
-        throw error;
+      if (!(error instanceof ConcurrentProtectedWriteError)) throw error;
     }
   }
   throw new Error("Protected chat setting update exhausted retries");

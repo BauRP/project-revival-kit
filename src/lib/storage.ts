@@ -491,6 +491,66 @@ export async function dbPutIfUnchangedStrict(
   });
 }
 
+/** Two records sharing one settings-store transaction. Never read a
+ * legacy value from one commit and its encrypted companion from another. */
+export interface ProtectedSettingsPair {
+  plain: unknown;
+  secure: unknown;
+}
+export function sameProtectedSettingsPair(a: ProtectedSettingsPair, b: ProtectedSettingsPair): boolean {
+  return JSON.stringify(a.plain) === JSON.stringify(b.plain) &&
+    JSON.stringify(a.secure) === JSON.stringify(b.secure);
+}
+
+async function protectedSettingsPairTransaction(
+  plainId: string, secureId: string,
+  change?: { expected: ProtectedSettingsPair; sealed: unknown },
+): Promise<ProtectedSettingsPair> {
+  if (!plainId || !secureId || plainId === secureId) throw new Error("Invalid protected settings keys");
+  if (change && change.sealed === undefined) throw new Error("Missing protected settings ciphertext");
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    let result: ProtectedSettingsPair = { plain: undefined, secure: undefined };
+    let reads = 0;
+    let cause: unknown;
+    let conflict = false;
+    try {
+      const tx = db.transaction("settings", change ? "readwrite" : "readonly");
+      const store = tx.objectStore("settings");
+      const readComplete = () => {
+        if (++reads !== 2 || !change) return;
+        try {
+          if (!sameProtectedSettingsPair(result, change.expected)) { conflict = true; return; }
+          // Both writes belong to one transaction: a quota error, deletion
+          // error or crash cannot commit only one side of the migration.
+          store.put(change.sealed, secureId);
+          if (result.plain !== undefined) store.delete(plainId);
+          result = { plain: undefined, secure: change.sealed };
+        } catch (error) { cause = error; tx.abort(); }
+      };
+      const plain = store.get(plainId);
+      const secure = store.get(secureId);
+      plain.onsuccess = () => { result.plain = plain.result; readComplete(); };
+      secure.onsuccess = () => { result.secure = secure.result; readComplete(); };
+      tx.oncomplete = () => {
+        db.close();
+        if (conflict) reject(new ConcurrentProtectedWriteError());
+        else resolve(result);
+      };
+      tx.onerror = () => { db.close(); reject(cause ?? tx.error ?? new Error("Protected settings transaction failed")); };
+      tx.onabort = () => { db.close(); reject(cause ?? tx.error ?? new Error("Protected settings transaction aborted")); };
+    } catch (error) { db.close(); reject(error); }
+  });
+}
+export function dbReadProtectedSettingsPair(plainId: string, secureId: string): Promise<ProtectedSettingsPair> {
+  return protectedSettingsPairTransaction(plainId, secureId);
+}
+export async function dbCommitProtectedSettingsPair(
+  plainId: string, secureId: string, expected: ProtectedSettingsPair, sealed: unknown,
+): Promise<void> {
+  await protectedSettingsPairTransaction(plainId, secureId, { expected, sealed });
+}
+
 /**
  * Delete a legacy profile only if it still contains the exact value verified
  * by the encrypted-profile migration. Compare and delete inside ONE IDB

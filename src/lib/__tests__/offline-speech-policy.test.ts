@@ -30,3 +30,12 @@ it("rejects inconsistent sample count even when the reported duration is short",
   expect(()=>validateSpeechAudioShape(1,16000,1,4800000)).toThrow();
   expect(()=>validateSpeechAudioShape(300,16000,1,4800001)).toThrow();
 });
+
+import { OfflineSpeechFailure, speechFailureReason, isOfflineSpeechLanguage } from "../offline-speech-policy";
+it("allows only bundled speech languages and reports typed local failures without raw details", () => {
+  for (const lang of ["ru","en","kk"]) expect(isOfflineSpeechLanguage(lang)).toBe(true);
+  for (const lang of ["auto","../model","RU",null,{}]) expect(isOfflineSpeechLanguage(lang)).toBe(false);
+  for (const reason of ["unavailable","busy","audio","model","processing","timeout"] as const)
+    expect(speechFailureReason(new OfflineSpeechFailure(reason))).toBe(reason);
+  expect(speechFailureReason(new Error("private audio path"))).toBe("processing");
+});

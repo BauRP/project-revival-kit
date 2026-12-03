@@ -217,3 +217,90 @@ describe("legacy IndexedDB operations must never signal success before commit", 
     expect(fail.close).toHaveBeenCalledOnce();
   });
 });
+
+import { dbReadProtectedSettingsPair, dbCommitProtectedSettingsPair, ConcurrentProtectedWriteError } from "../storage";
+
+/** Minimal IndexedDB transaction double: writes are staged until oncomplete,
+ * and an abort leaves the committed two-key snapshot unchanged. */
+function pairDatabase(initial: Map<string, unknown>, abortOnDelete = false) {
+  const close = vi.fn();
+  const committed = new Map(initial);
+  const write = vi.fn();
+  const erase = vi.fn();
+  const transaction = vi.fn((_name: string, mode: string) => {
+    const staged = new Map(committed);
+    let aborted = false;
+    let scheduled = false;
+    const tx: Record<string, unknown> = {
+      error: new Error("atomic settings transaction aborted"),
+    };
+    const finish = () => {
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        if (aborted) { (tx.onabort as () => void)(); return; }
+        if (mode === "readwrite") {
+          committed.clear();
+          for (const [key,value] of staged) committed.set(key,value);
+        }
+        (tx.oncomplete as () => void)();
+      });
+    };
+    const store = {
+      get: (key: string) => {
+        const req: Record<string, unknown> = {result: staged.get(key)};
+        queueMicrotask(() => { (req.onsuccess as () => void)(); finish(); });
+        return req;
+      },
+      put: (value: unknown, key: string) => { write(value,key); staged.set(key,value); },
+      delete: (key: string) => {
+        erase(key);
+        if (abortOnDelete) { aborted = true; return; }
+        staged.delete(key);
+      },
+    };
+    tx.objectStore = () => store;
+    tx.abort = () => { aborted = true; finish(); };
+    return tx;
+  });
+  vi.stubGlobal("indexedDB", {
+    open: () => {
+      const req: Record<string, unknown> = {};
+      queueMicrotask(() => {
+        req.result = {close, transaction};
+        (req.onsuccess as () => void)();
+      });
+      return req;
+    },
+  });
+  return { committed, write, erase, transaction, close };
+}
+
+describe("atomic legacy and encrypted chat settings", () => {
+  const initial = () => new Map<string, unknown>([["plain",{blocked:true}]]);
+  it("reads a coherent pair and replaces plaintext in one readwrite transaction", async () => {
+    const db = pairDatabase(initial());
+    const snapshot = await dbReadProtectedSettingsPair("plain","secure");
+    expect(snapshot).toEqual({plain:{blocked:true},secure:undefined});
+    await dbCommitProtectedSettingsPair("plain","secure",snapshot,{sealed:"cipher"});
+    expect(db.transaction.mock.calls).toEqual([["settings","readonly"],["settings","readwrite"]]);
+    expect([...db.committed]).toEqual([["secure",{sealed:"cipher"}]]);
+    expect(db.close).toHaveBeenCalledTimes(2);
+  });
+  it("does not write if either record changed since authentication", async () => {
+    const db = pairDatabase(new Map<string,unknown>([["plain",{blocked:false}],["secure",{sealed:"new"}]]));
+    await expect(dbCommitProtectedSettingsPair("plain","secure",
+      {plain:{blocked:true},secure:{sealed:"old"}},{sealed:"candidate"}))
+      .rejects.toBeInstanceOf(ConcurrentProtectedWriteError);
+    expect(db.write).not.toHaveBeenCalled();
+    expect(db.erase).not.toHaveBeenCalled();
+    expect(db.committed.get("secure")).toEqual({sealed:"new"});
+  });
+  it("keeps the original plaintext if deletion aborts the transaction", async () => {
+    const db = pairDatabase(initial(),true);
+    await expect(dbCommitProtectedSettingsPair("plain","secure",
+      {plain:{blocked:true},secure:undefined},{sealed:"candidate"})).rejects.toThrow("aborted");
+    expect(db.committed.get("plain")).toEqual({blocked:true});
+    expect(db.committed.has("secure")).toBe(false);
+  });
+});

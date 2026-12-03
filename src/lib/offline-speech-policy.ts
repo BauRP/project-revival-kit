@@ -1,4 +1,17 @@
 export type OfflineSpeechLanguage = "ru" | "en" | "kk";
+export type SpeechFailureReason = "unavailable" | "busy" | "audio" | "model" | "processing" | "timeout";
+export class OfflineSpeechFailure extends Error {
+  constructor(readonly reason: SpeechFailureReason) {
+    super("Offline speech: " + reason);
+    this.name = "OfflineSpeechFailure";
+  }
+}
+export function speechFailureReason(error: unknown): SpeechFailureReason {
+  return error instanceof OfflineSpeechFailure ? error.reason : "processing";
+}
+export function isOfflineSpeechLanguage(value: unknown): value is OfflineSpeechLanguage {
+  return value === "ru" || value === "en" || value === "kk";
+}
 export const STT_MAX_SECONDS = 300;
 export const STT_TIMEOUT_MS = 600_000;
 export const STT_RATE = 16000;

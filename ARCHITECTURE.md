@@ -44,6 +44,12 @@
 - При проверенной готовности Tor будится существующий scheduled-outbox без смены ID/срока/владельца. Cover traffic уступает due schedule и Dexie dispatch; недоступное хранилище не считается пустым. Проверка по индексу byScheduledAt, без вывода plaintext. UI статуса Tor ru/kk/en.
 - Общая локальная header-проверка upload/download дополнена TAR checksum, XZ stream flags CRC32, BZIP2 signature. Это проверка формата, не распаковка, не антивирус. Generic binary остаётся доступен; заявленные форматы должны совпадать с заголовком. Действующие форматы БД, wire protocol и ключи не менялись.
 
+### Атомарные защищённые настройки и порядок восстановления (2026-12-03, CI ожидается)
+
+- settings: dbReadProtectedSettingsPair получает legacy + secure в одном readonly transaction; dbCommitProtectedSettingsPair сверяет обе записи в одном readwrite transaction и атомарно записывает проверенный AES-GCM envelope, удаляет legacy. Crypto вне транзакции, повторная проверка snapshots/CAS после crypto. При abort ни один write не становится durable; старые идентичные companion records восстанавливаются, конфликтующие сохраняются с ошибкой; bounded retry 5. Префикс sealed- зарезервирован, DB version и формат envelope неизменны.
+- Обычный backup restore применяет более строгие portable preferences до Dexie history/contact merge, не начинает merge при отказе сохранения privacy. Cross-DB atomicity не заявляется: при более позднем сбое уже сохранённые stricter settings остаются. Fresh-device transfer по прежнему контракту останавливает Tor и проверяет pristine target до смены identity; preferences после успешной transfer, не внутри rollback. Отдельные irreversible markers и ACK прежние.
+- Офлайн-речь сохраняет local-only модель/PCM, добавляет runtime admission ru/kk/en, typed failure reason и локализованные сообщения без raw plugin paths. Не заявляет доказанное реальное KK recognition. Android/CI обязательные проверки без изменений. Build-530 подтверждён; новый пакет ждёт exact CI.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 

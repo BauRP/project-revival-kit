@@ -4,7 +4,7 @@ const calls = vi.hoisted(() => ({
   readFile: vi.fn(), stat: vi.fn(), decrypt: vi.fn(), currentIdentity: vi.fn(),
   validateIdentity: vi.fn((x: unknown) => x),
   readPayload: vi.fn(), assertMatching: vi.fn(),
-  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(),
+  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(), restorePreferences: vi.fn(),
 }));
 
 vi.mock("@capacitor/filesystem", () => ({
@@ -26,6 +26,7 @@ vi.mock("../identity-transfer", () => ({
 }));
 vi.mock("../p2p", () => ({ purgeExpiredLocalMessages: calls.purgeExpired }));
 vi.mock("../backup-organization", () => ({ restorePortableOrganization: calls.restoreOrganization }));
+vi.mock("../backup-chat-preferences", () => ({ restorePortableChatPreferences: calls.restorePreferences }));
 vi.mock("../backup-package", () => ({
   readPortableBackupPayload: calls.readPayload,
   assertMatchingBackupIdentity: calls.assertMatching,
@@ -50,6 +51,7 @@ beforeEach(() => {
   calls.transfer.mockResolvedValue(undefined);
   calls.purgeExpired.mockResolvedValue(undefined);
   calls.restoreOrganization.mockResolvedValue(undefined);
+  calls.restorePreferences.mockResolvedValue(0);
 });
 
 describe("encrypted backup identity restore and disappearing-message privacy", () => {
@@ -145,4 +147,26 @@ it("does not restore organization when identity authorization fails", async () =
   calls.readPayload.mockReturnValue({ dump: database, identity: { id: "recovered" }, organization: {} });
   await expect(importBackup("password", "TrivoBackup.tvc")).rejects.toThrow("Different identity");
   expect(calls.restoreOrganization).not.toHaveBeenCalled();
+});
+
+describe("restore privacy before exposing recovered history", () => {
+  it("commits restrictive preferences before the same-identity history merge", async () => {
+    const chatPreferences = [{chatId:"peer",state:{blocked:true}}];
+    calls.readPayload.mockReturnValue({dump:database, identity:{id:"current"}, chatPreferences});
+    calls.assertMatching.mockImplementation(() => undefined);
+    await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:false});
+    expect(calls.restorePreferences).toHaveBeenCalledExactlyOnceWith(chatPreferences);
+    expect(calls.restorePreferences.mock.invocationCallOrder[0]).toBeLessThan(calls.importDump.mock.invocationCallOrder[0]);
+  });
+  it("does not expose restored history if a privacy preference cannot be saved", async () => {
+    calls.assertMatching.mockImplementation(() => undefined);
+    calls.restorePreferences.mockRejectedValueOnce(new Error("Protected storage unavailable"));
+    await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Protected storage unavailable");
+    expect(calls.importDump).not.toHaveBeenCalled();
+    expect(calls.purgeExpired).not.toHaveBeenCalled();
+  });
+  it("does not restore privacy settings for an unauthorized foreign identity", async () => {
+    await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Different identity");
+    expect(calls.restorePreferences).not.toHaveBeenCalled();
+  });
 });

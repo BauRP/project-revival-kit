@@ -78,7 +78,7 @@ export async function exportPortableChatPreferences(): Promise<PortableChatPrefe
     for (const key of keys) {
       const id = key.startsWith(SEALED_PREFIX)
         ? key.slice(SEALED_PREFIX.length) : key.slice(PREFIX.length);
-      if (!id || id.length > 128 || /[\u0000-\u001f\u007f]/.test(id))
+      if (!id || id.length > 128 || id.startsWith("sealed-") || /[\u0000-\u001f\u007f]/.test(id))
         throw new Error("Cannot export invalid chat preferences");
       ids.add(id);
       if (ids.size > MAX_ROWS)

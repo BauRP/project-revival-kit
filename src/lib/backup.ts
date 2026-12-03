@@ -232,8 +232,13 @@ async function readEncryptedBackup(
       return { identityChanged: true };
     }
   }
-  await importDexieDump(dump);
+  // Apply the archive's restrictive privacy choices before restored
+  // messages and contacts become visible to a running transport. If a
+  // preference cannot be protected, do not import the history yet.
+  // Cross-database transactions are unavailable; already committed
+  // stricter settings remain in place if a later history import fails.
   await restorePortableChatPreferences(chatPreferences);
+  await importDexieDump(dump);
   // An older archive must not make already-expired disappearing messages
   // visible again, even briefly after restore.
   await purgeExpiredLocalMessages();

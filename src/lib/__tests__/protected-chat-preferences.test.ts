@@ -7,33 +7,31 @@ const mock = vi.hoisted(() => {
   let failDelete = false;
   const Conflict = class ConcurrentProtectedWriteError extends Error {};
   let concurrentValue: unknown;
+  const read = (plain: string, secure: string) => ({plain:data.get(plain), secure:data.get(secure)});
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   return {
-    data, Conflict,
+    data, Conflict, same,
     fail: (write: boolean, erase: boolean) => { failWrite = write; failDelete = erase; },
     raceOnce: (value: unknown) => { concurrentValue = value; },
-    get: vi.fn(async (_store: string, key: string) => data.get(key)),
-    putIf: vi.fn(async (_store: string, key: string, expected: unknown, value: unknown) => {
+    read: vi.fn(async (plain: string, secure: string) => read(plain, secure)),
+    commit: vi.fn(async (plain: string, secure: string, expected: unknown, value: unknown) => {
       if (failWrite) throw new Error("disk full");
       if (concurrentValue !== undefined) {
-        data.set(key, concurrentValue);
+        data.set(secure, concurrentValue);
         concurrentValue = undefined;
         throw new Conflict();
       }
-      if (JSON.stringify(data.get(key)) !== JSON.stringify(expected))
-        throw new Conflict();
-      data.set(key, value);
-    }),
-    deleteIf: vi.fn(async (_store: string, key: string, expected: unknown) => {
-      if (failDelete) throw new Error("legacy deletion interrupted");
-      if (JSON.stringify(data.get(key)) !== JSON.stringify(expected))
-        throw new Error("Legacy changed");
-      data.delete(key);
+      if (!same(read(plain, secure), expected)) throw new Conflict();
+      if (failDelete && data.has(plain)) throw new Error("legacy deletion interrupted");
+      data.set(secure, value);
+      data.delete(plain);
     }),
   };
 });
 vi.mock("../storage", () => ({
-  dbGetStrict: mock.get, dbPutIfUnchangedStrict: mock.putIf,
-  dbDeleteIfUnchangedStrict: mock.deleteIf,
+  dbReadProtectedSettingsPair: mock.read,
+  dbCommitProtectedSettingsPair: mock.commit,
+  sameProtectedSettingsPair: mock.same,
   ConcurrentProtectedWriteError: mock.Conflict,
 }));
 vi.mock("../protected-record-inventory", () => ({
@@ -97,27 +95,26 @@ describe("Android Keystore chat settings migration and real persistence", () => 
       sealed("peer"), JSON.stringify({ blocked: false }));
     mock.raceOnce({ version: 1, sealed: encrypted });
     await expect(readProtectedChatPreferences("peer"))
-      .rejects.toThrow(/Conflicting encrypted chat settings/);
+      .rejects.toThrow(/Conflicting plaintext chat settings/);
     expect(mock.data.has(legacy("peer"))).toBe(true);
   });
 
-  it("resumes from authenticated ciphertext after a crash before legacy deletion", async () => {
+  it("retries an aborted atomic migration without losing the original", async () => {
     mock.data.set(legacy("peer"), { blocked: true, silentDefault: true });
     mock.fail(false, true);
     await expect(readProtectedChatPreferences("peer")).rejects.toThrow("legacy deletion interrupted");
     expect(mock.data.has(legacy("peer"))).toBe(true);
-    expect(mock.data.has(sealed("peer"))).toBe(true);
+    expect(mock.data.has(sealed("peer"))).toBe(false);
     mock.fail(false, false);
+    // A failed atomic migration retains only the original value.
     expect(await readProtectedChatPreferences("peer"))
       .toEqual({ blocked: true, silentDefault: true });
     expect(mock.data.has(legacy("peer"))).toBe(false);
   });
 
   it("rejects conflicting newer plaintext rather than erasing another window's edit", async () => {
-    mock.data.set(legacy("peer"), { blocked: true });
-    mock.fail(false, true);
-    await expect(readProtectedChatPreferences("peer")).rejects.toThrow();
-    mock.fail(false, false);
+    // Simulate a pair left by an APK using the old two-step migration.
+    await saveProtectedChatPreferences("peer", { blocked: true });
     mock.data.set(legacy("peer"), { blocked: false });
     await expect(readProtectedChatPreferences("peer")).rejects.toThrow(/Conflicting plaintext/);
     expect(mock.data.get(legacy("peer"))).toEqual({ blocked: false });
@@ -164,7 +161,7 @@ describe("Android Keystore chat settings migration and real persistence", () => 
   });
 
   it("refuses invalid contact identity before changing protected storage", async () => {
-    for (const chatId of ["", "x".repeat(129), "alice\nother"]) {
+    for (const chatId of ["", "x".repeat(129), "alice\nother", "sealed-other"]) {
       await expect(saveProtectedChatPreferences(chatId, { blocked: false })).rejects.toThrow();
     }
     expect(mock.data.size).toBe(0);
@@ -177,4 +174,21 @@ describe("Android Keystore chat settings migration and real persistence", () => 
     expect(mock.data.has(legacy("alice"))).toBe(false);
     await expect(saveProtectedChatPreferences("alice", { blocked: false })).rejects.toThrow();
   });
+});
+
+it("atomically combines legacy migration and a new privacy edit", async () => {
+  mock.data.set(legacy("peer"), { blocked: true, favorite: true });
+  const next = await updateProtectedChatPreferences("peer", old => ({ ...old, archived: true }));
+  expect(next).toEqual({ blocked: true, favorite: true, archived: true });
+  expect(mock.commit).toHaveBeenCalledOnce();
+  expect(mock.data.has(legacy("peer"))).toBe(false);
+  expect(await readProtectedChatPreferences("peer")).toEqual(next);
+});
+
+it("recovers identical companion records left by a previous APK", async () => {
+  const old = { blocked: true, silentDefault: true };
+  await saveProtectedChatPreferences("peer", old);
+  mock.data.set(legacy("peer"), old);
+  expect(await readProtectedChatPreferences("peer")).toEqual(old);
+  expect(mock.data.has(legacy("peer"))).toBe(false);
 });
