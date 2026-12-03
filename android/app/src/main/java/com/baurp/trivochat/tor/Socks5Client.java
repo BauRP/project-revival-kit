@@ -100,11 +100,14 @@ public final class Socks5Client {
 
     /** Opens a circuit purely to prove the hidden service is up, then closes it. */
     public static boolean probe(int socksPort, String host, int port, int timeoutMs) {
-        Socket socket = null;
+        return probe(new Socket(), socksPort, host, port, timeoutMs);
+    }
+
+    public static boolean probe(Socket socket, int socksPort, String host, int port, int timeoutMs) {
         try {
-            socket = connect(socksPort, host, port, timeoutMs);
-            return socket.isConnected();
-        } catch (IOException e) {
+            connectSocket(socket, socksPort, host, port, timeoutMs);
+            return socket.isConnected() && !socket.isClosed();
+        } catch (IOException | RuntimeException e) {
             return false;
         } finally {
             closeQuietly(socket);
@@ -132,7 +135,7 @@ public final class Socks5Client {
             DataInputStream in = new DataInputStream(socket.getInputStream());
             int ack = in.read();
             return ack == 0x06; // ASCII ACK
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return false;
         } finally {
             closeQuietly(socket);

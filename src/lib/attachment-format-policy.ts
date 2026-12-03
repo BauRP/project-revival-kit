@@ -2,7 +2,7 @@
  * Generic binary attachments remain supported. Explicit known formats must
  * have matching headers, including when a provider leaves MIME unspecified.
  */
-type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg" | "zip" | "rar" | "7z" | "gzip" | "avi" | "aac" | "ole";
+type Family = "pdf" | "wave" | "flac" | "ogg" | "mp4" | "ebml" | "mpeg" | "zip" | "rar" | "7z" | "gzip" | "avi" | "aac" | "ole" | "tar" | "xz" | "bzip2";
 const MIME: Record<string, Family> = {
   "application/zip": "zip", "application/x-zip-compressed": "zip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "zip",
@@ -11,6 +11,8 @@ const MIME: Record<string, Family> = {
   "application/vnd.oasis.opendocument.text": "zip",
   "application/vnd.oasis.opendocument.spreadsheet": "zip",
   "application/vnd.oasis.opendocument.presentation": "zip",
+  "application/x-tar": "tar", "application/x-gtar": "tar",
+  "application/x-xz": "xz", "application/x-bzip2": "bzip2",
   "application/vnd.rar": "rar", "application/x-rar-compressed": "rar",
   "application/x-7z-compressed": "7z", "application/gzip": "gzip", "application/x-gzip": "gzip",
   "video/x-msvideo": "avi", "video/avi": "avi", "video/msvideo": "avi",
@@ -31,6 +33,7 @@ const MIME: Record<string, Family> = {
 const EXTENSION: Record<string, Family> = {
   zip: "zip", docx: "zip", xlsx: "zip", pptx: "zip", odt: "zip", ods: "zip", odp: "zip",
   rar: "rar", "7z": "7z", gz: "gzip", tgz: "gzip",
+  tar: "tar", xz: "xz", txz: "xz", bz2: "bzip2", tbz: "bzip2", tbz2: "bzip2",
   avi: "avi", aac: "aac", doc: "ole", xls: "ole", ppt: "ole",
   pdf: "pdf", wav: "wave", wave: "wave", flac: "flac",
   ogg: "ogg", oga: "ogg", ogv: "ogg", opus: "ogg",
@@ -45,6 +48,33 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
     String.fromCharCode(...header.subarray(at, at + length));
   const starts = (...bytes: number[]) => bytes.every((byte, i) => header[i] === byte);
   switch (family) {
+    case "tar": {
+      if (header.length < 512) return false;
+      // Empty archives use two zero records; old TAR variants lack ustar.
+      if (header.subarray(0, 512).every(byte => byte === 0))
+        return header.length >= 1024 && header.subarray(512, 1024).every(byte => byte === 0);
+      const field = ascii(148, 8).replace(/[\0 ]+$/g, "").trim();
+      if (!/^[0-7]{1,7}$/.test(field)) return false;
+      let sum = 0;
+      for (let i = 0; i < 512; i++) sum += i >= 148 && i < 156 ? 32 : header[i];
+      return parseInt(field, 8) === sum;
+    }
+    case "xz": {
+      if (header.length < 12 || !starts(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00) ||
+          header[6] !== 0 || (header[7] & 0xf0) !== 0) return false;
+      // Stream flags are protected by a little-endian CRC32.
+      let crc = 0xffffffff;
+      for (const byte of header.subarray(6, 8)) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+      }
+      return ((crc ^ 0xffffffff) >>> 0) === new DataView(header.buffer, header.byteOffset, header.byteLength).getUint32(8, true);
+    }
+    case "bzip2":
+      return header.length >= 10 && ascii(0, 3) === "BZh" &&
+        header[3] >= 0x31 && header[3] <= 0x39 &&
+        (ascii(4, 6) === "1AY&SY" ||
+          [0x17, 0x72, 0x45, 0x38, 0x50, 0x90].every((byte, i) => header[4 + i] === byte));
     case "avi":
       return header.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI ";
     case "aac":

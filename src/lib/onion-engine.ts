@@ -221,7 +221,7 @@ function notifyStatus(status: TorStatus): void {
   if (!wasReady && ready) wakeTransportRecovery();
 }
 function markReachable(peer: string, ok: boolean): void {
-  if (accountDeletionPending || stopping || !isValidOnion(peer)) return;
+  if (accountDeletionPending || stopping || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return;
   const wasOnline = onionIsConnectedTo(peer);
   if (ok) {
     const now = Date.now();
@@ -374,7 +374,9 @@ async function coverQueueIdle(): Promise<boolean> {
   try {
     // Read only a single indexed primary key, not queued ciphertext or chat history.
     const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(Date.now()).limit(1).primaryKeys();
-    return coverTransportIdle() && due.length === 0;
+    if (due.length !== 0 || !coverTransportIdle()) return false;
+    const { hasDueScheduledWork } = await import("./outbox");
+    return !await hasDueScheduledWork() && coverTransportIdle();
   } catch { return false; }
 }
 export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
@@ -427,7 +429,7 @@ async function seal(to: string, inner: InnerFrame): Promise<string> {
 /** Push sealed bytes to the peer's hidden service. True = remote socket accepted. */
 async function ship(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean> {
   if (accountDeletionPending || stopping) return false;
-  if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
+  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return false;
   const current = observationEpoch.capture();
   try {
     const res = await TorTransport.send({
@@ -435,7 +437,8 @@ async function ship(peer: string, sealed: string, id: string, kind = "dispatch")
       onion: `${peer}:${ONION_SERVICE_PORT}`,
       frame: sealed,
     });
-    if (current() && updatesPeerPresence(kind)) markReachable(peer, res.delivered);
+    if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
+    if (updatesPeerPresence(kind)) markReachable(peer, res.delivered);
     return res.delivered;
   } catch (e) {
     console.warn("[onion] send failed", e);
@@ -726,6 +729,9 @@ async function attemptOutboxOutcome(id: string): Promise<OutboxAttemptOutcome> {
   }
 }
 async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
+  // Offline is a pause, not a failed socket attempt. Keep the durable row due.
+  if (!mayDrainPeerOutbox()) return "skipped";
+  const networkCurrent = observationEpoch.capture();
   const rec = await dxdb.transaction("rw", [dxdb.outbox, dxdb.lifecycle, dxdb.contacts], async () => {
     const queued = await dxdb.outbox.get(id);
     if (!queued) return undefined;
@@ -901,8 +907,9 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     }
     return true;
   });
-  if (!currentFrame) return "skipped";
+  if (!currentFrame || !networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
   const ok = await ship(rec.peer, rec.frame, rec.id);
+  if (!networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
   // record that happens to reuse the same immutable event ID.
@@ -933,7 +940,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
 }
 
 const peerOutboxDrain = new PeerOutboxDrain(3);
-const mayDrainPeerOutbox = () => !accountDeletionPending && !stopping && isTorNativeAvailable();
+const mayDrainPeerOutbox = () => !accountDeletionPending && !stopping && isTorNativeAvailable() && isTorServiceReady(torStatus);
 
 type QueuedPeerItem = { id: string; createdAt: number };
 
@@ -989,11 +996,11 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
 
 export async function onionProbe(peer: string): Promise<boolean> {
   if (accountDeletionPending || stopping) return false;
-  if (!isTorNativeAvailable() || !isValidOnion(peer)) return false;
+  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return false;
   const current = observationEpoch.capture();
   try {
     const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}` });
-    if (!current() || accountDeletionPending || stopping) return false;
+    if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
     markReachable(peer, res.reachable);
     return res.reachable;
   } catch {
@@ -1003,7 +1010,7 @@ export async function onionProbe(peer: string): Promise<boolean> {
 }
 
 export function onionIsConnectedTo(peer: string): boolean {
-  if (accountDeletionPending || stopping) return false;
+  if (accountDeletionPending || stopping || !isTorServiceReady(torStatus)) return false;
   const last = reachability.get(peer);
   return !!last && Date.now() - last < ONLINE_TTL_MS;
 }
@@ -2166,6 +2173,11 @@ function wakeTransportRecovery(): void {
     if (active()) await replayNativeInbound();
   });
   wakeQueuedDispatch();
+  if (isTorServiceReady(torStatus)) {
+    void import("./outbox").then(({ wakeScheduledOutbox }) => {
+      if (!stopping && !accountDeletionPending && isTorServiceReady(torStatus)) wakeScheduledOutbox();
+    }).catch(() => console.warn("[onion] scheduled recovery deferred"));
+  }
 }
 
 function pollTick(): void {

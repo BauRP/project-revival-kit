@@ -354,3 +354,22 @@ it("rejects Windows alternate-stream names and disguised active shortcuts before
   expect(simulateSecurityScan("ordinary report.txt").safe).toBe(true);
   expect(inspectAttachmentHeader("shortcut.url.txt","text/plain",new TextEncoder().encode("text")).safe).toBe(false);
 });
+
+it("validates TAR, XZ and BZIP2 headers without decompressing archives", () => {
+  const tar = new Uint8Array(512);
+  tar.set(new TextEncoder().encode("report.txt"), 0);
+  tar.fill(32, 148, 156);
+  const checksum = tar.reduce((sum, byte) => sum + byte, 0);
+  tar.set(new TextEncoder().encode(checksum.toString(8).padStart(6, "0") + "\0 "), 148);
+  expect(check("report.tar", "application/x-tar", [...tar]).safe).toBe(true);
+  tar[0] ^= 1;
+  expect(check("report.tar", "application/x-tar", [...tar]).safe).toBe(false);
+  expect(check("empty.tar", "application/octet-stream", new Array(1024).fill(0)).safe).toBe(true);
+  const xz = [0xfd,0x37,0x7a,0x58,0x5a,0,0,4,0xe6,0xd6,0xb4,0x46];
+  expect(check("report.xz", "application/x-xz", xz).safe).toBe(true);
+  expect(check("report.xz", "application/x-xz", [...xz.slice(0,11),0]).safe).toBe(false);
+  const bz = [...new TextEncoder().encode("BZh91AY&SY")];
+  expect(check("report.bz2", "application/octet-stream", bz).safe).toBe(true);
+  expect(check("report.bz2", "application/x-bzip2", bz.slice(0,4)).safe).toBe(false);
+  expect(check("report.tar", "application/x-xz", xz).safe).toBe(false);
+});

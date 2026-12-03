@@ -421,6 +421,44 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
 }
 
 let firingDue = false;
+
+/** Optional traffic yields before a due schedule enters the Tor outbox.
+ * A failed database read must not be treated as an idle queue. */
+export async function hasDueScheduledWork(): Promise<boolean> {
+  if (closed || firingDue) return true;
+  const db = await openDB();
+  const now = Date.now();
+  return new Promise<boolean>((resolve, reject) => {
+    let due = false;
+    const tx = db.transaction(STORE, "readonly");
+    const req = tx.objectStore(STORE).index("byScheduledAt").openCursor(IDBKeyRange.upperBound(now));
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      const row = cursor.value as ScheduledItem;
+      if (classifyScheduledRow(row, isNative()) === "ready" &&
+          scheduledMaintenanceWakeAt(row, now) <= now) {
+        due = true;
+        return;
+      }
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve(due || firingDue || closed);
+    tx.onerror = () => reject(tx.error ?? new Error("Cannot inspect scheduled queue"));
+    tx.onabort = () => reject(tx.error ?? new Error("Scheduled queue inspection aborted"));
+  });
+}
+
+/** Resume the existing durable timer and mutex, not a second queue. */
+export function wakeScheduledOutbox(): void {
+  if (closed || typeof window === "undefined") return;
+  initializeScheduledOutbox();
+  void fireDue().catch(() => {
+    console.warn("[outbox] scheduled recovery deferred");
+    scheduleNextWake();
+  });
+}
+
 async function fireDue() {
   // Only valid, individually authenticated bound Android rows may dispatch.
   // An unrelated malformed or legacy record must not stall valid schedules.
@@ -666,10 +704,7 @@ if (typeof window !== "undefined") {
   // overdue scheduled messages immediately upon returning to the foreground.
   foregroundHandler = () => {
     if (closed || document.hidden) return;
-    initializeScheduledOutbox();
-    scheduleNextWake();
-    void fireDue().catch((error) =>
-      console.error("[outbox] unable to resume due messages", error));
+    wakeScheduledOutbox();
   };
   document.addEventListener("visibilitychange", foregroundHandler);
 }

@@ -112,6 +112,7 @@ public class TorOnionService extends Service {
     private volatile NativeAckQueue ackQueue;
     private final ScheduledExecutorService ackWorker = Executors.newSingleThreadScheduledExecutor();
     private final Object ackSocketLock = new Object();
+    private final NativeSocketPool outboundSockets = new NativeSocketPool(32);
     private Socket ackSocket;
     // Never spawn an unbounded number of blocked socket workers on hostile or
     // unreliable Tor circuits. Connections rejected here are NOT ACKed.
@@ -717,6 +718,8 @@ public class TorOnionService extends Service {
 
     private void closeServerSocket() {
         listenerLoopRunning.set(false);
+        outboundSockets.invalidate();
+        synchronized (ackSocketLock) { Socks5Client.closeQuietly(ackSocket); }
         try {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {
@@ -762,6 +765,8 @@ public class TorOnionService extends Service {
         // Only the current socket may reset the global running marker.
         if (serverSocket == active) {
             listenerLoopRunning.set(false);
+            outboundSockets.invalidate();
+            synchronized (ackSocketLock) { Socks5Client.closeQuietly(ackSocket); }
             publishStatus();
         }
     }
@@ -817,7 +822,8 @@ public class TorOnionService extends Service {
     }
 
     private void retryCommittedAck() {
-        if (shuttingDown || !isInboundListenerActive() || socksPort <= 0) return;
+        if (!networkReady()) return;
+        final long generation = networkEpoch();
         NativeAckQueue queue = ackQueue;
         if (queue == null) return;
         NativeAckQueue.Entry entry = queue.take(onionAddress, System.currentTimeMillis());
@@ -826,7 +832,8 @@ public class TorOnionService extends Service {
         Socket socket = new Socket();
         try {
             synchronized (ackSocketLock) {
-                if (shuttingDown || !entry.owner.equals(onionAddress)) return;
+                if (!networkReady() || !outboundSockets.current(generation)
+                        || !entry.owner.equals(onionAddress)) return;
                 ackSocket = socket;
             }
             accepted = Socks5Client.sendFrame(socket, socksPort, entry.peer, VIRTUAL_PORT,
@@ -838,40 +845,53 @@ public class TorOnionService extends Service {
             synchronized (ackSocketLock) {
                 if (ackSocket == socket) ackSocket = null;
             }
-            queue.finish(entry, accepted, System.currentTimeMillis());
+            queue.finish(entry, accepted && outboundSockets.current(generation), System.currentTimeMillis());
         }
+    }
+
+    public long networkEpoch() { return outboundSockets.generation(); }
+
+    private boolean networkReady() {
+        return isInboundListenerActive() && onionAddress != null
+                && socksPort > 0 && socksPort <= 65535
+                && (lastError == null || lastError.isEmpty());
+    }
+
+    private static String peerHost(String route) {
+        if (route == null) return null;
+        String suffix = ":" + VIRTUAL_PORT;
+        String host = route.endsWith(suffix) ? route.substring(0, route.length() - suffix.length()) : route;
+        return host.matches("[a-z2-7]{56}\\.onion") ? host : null;
     }
 
     public boolean sendNow(String onion, String frame) {
-        if (!bootstrapped || socksPort <= 0 || onion == null || frame == null) return false;
-        String host = onion;
-        int port = VIRTUAL_PORT;
-        int idx = onion.lastIndexOf(':');
-        if (idx > 0) {
-            host = onion.substring(0, idx);
-            try {
-                port = Integer.parseInt(onion.substring(idx + 1));
-            } catch (NumberFormatException ignored) {
-                port = VIRTUAL_PORT;
-            }
-        }
-        return Socks5Client.sendFrame(socksPort, host, port, frame, DIAL_TIMEOUT_MS);
+        return sendNow(onion, frame, networkEpoch());
+    }
+
+    public boolean sendNow(String onion, String frame, long generation) {
+        String host = peerHost(onion);
+        if (host == null || frame == null || frame.isEmpty()) return false;
+        Socket socket = outboundSockets.acquire(generation, this::networkReady);
+        if (socket == null) return false;
+        try {
+            boolean accepted = Socks5Client.sendFrame(socket, socksPort, host, VIRTUAL_PORT, frame, DIAL_TIMEOUT_MS);
+            return accepted && outboundSockets.current(generation) && networkReady();
+        } finally { outboundSockets.release(socket); }
     }
 
     public boolean probe(String onion) {
-        if (!bootstrapped || socksPort <= 0 || onion == null) return false;
-        String host = onion;
-        int port = VIRTUAL_PORT;
-        int idx = onion.lastIndexOf(':');
-        if (idx > 0) {
-            host = onion.substring(0, idx);
-            try {
-                port = Integer.parseInt(onion.substring(idx + 1));
-            } catch (NumberFormatException ignored) {
-                port = VIRTUAL_PORT;
-            }
-        }
-        return Socks5Client.probe(socksPort, host, port, DIAL_TIMEOUT_MS);
+        return probe(onion, networkEpoch());
+    }
+
+    public boolean probe(String onion, long generation) {
+        String host = peerHost(onion);
+        if (host == null) return false;
+        Socket socket = outboundSockets.acquire(generation, this::networkReady);
+        if (socket == null) return false;
+        try {
+            boolean reachable = Socks5Client.probe(socket, socksPort, host, VIRTUAL_PORT, DIAL_TIMEOUT_MS);
+            return reachable && outboundSockets.current(generation) && networkReady();
+        } finally { outboundSockets.release(socket); }
     }
 
     private void publishStatus() {

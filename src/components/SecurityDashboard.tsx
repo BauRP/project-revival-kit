@@ -22,7 +22,7 @@ import { useBiometricAuth } from "@/hooks/useBiometricAuth";
 
 const SecurityDashboard = () => {
   const { identity, fingerprint, stealthMode } = useIdentity();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { isEnabled: biometricEnabled } = useBiometricAuth();
   // Key Information accordion — collapsed by default to save vertical space.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -31,15 +31,15 @@ const SecurityDashboard = () => {
   const [torRetryError, setTorRetryError] = useState<string | null>(null);
   useEffect(() => onionOnStatus(setTorState), []);
   const torConnected = isTorServiceReady(torState);
-  const torStatusText = torConnected
-    ? "Tor подключён — локальный приёмник активен"
-    : torState.lastError
-      ? "Состояние Tor не подтверждено"
-      : torState.running && torState.bootstrapped
-        ? "Сеть Tor запущена — ожидается приём сообщений"
-        : torState.running
-          ? `Tor подключается — ${torState.bootstrapPercent}%`
-          : "Tor отключён";
+  const torCopy = language === "kk"
+    ? {ready:"Tor қосылды, жергілікті қабылдағыш белсенді", unverified:"Tor күйі расталмаған", waiting:"Tor желісі іске қосылды, хабар қабылдау күтілуде", connecting:"Tor қосылуда", off:"Tor өшірулі", retry:"Tor желісіне қайта қосылу", busy:"Қосылуда…"}
+    : language === "en"
+      ? {ready:"Tor connected, local receiver active", unverified:"Tor status unverified", waiting:"Tor network started, waiting for receiver", connecting:"Connecting to Tor", off:"Tor disconnected", retry:"Reconnect Tor", busy:"Connecting…"}
+      : {ready:"Tor подключён, локальный приёмник активен", unverified:"Состояние Tor не подтверждено", waiting:"Сеть Tor запущена, ожидается приём сообщений", connecting:"Tor подключается", off:"Tor отключён", retry:"Подключить Tor повторно", busy:"Подключение…"};
+  const torStatusText = torConnected ? torCopy.ready : torState.lastError
+    ? torCopy.unverified : torState.running && torState.bootstrapped
+      ? torCopy.waiting : torState.running
+        ? `${torCopy.connecting}: ${torState.bootstrapPercent}%` : torCopy.off;
 
   const statusItems = [
     {
@@ -141,7 +141,7 @@ const SecurityDashboard = () => {
                     }}
                   >
                     <RefreshCw size={12} className={reconnecting ? "animate-spin" : ""} />
-                    {reconnecting ? "Подключение…" : "Подключить Tor повторно"}
+                    {reconnecting ? torCopy.busy : torCopy.retry}
                   </button>
                 )}
               </div>
