@@ -310,10 +310,14 @@ public class SecureVaultPlugin extends Plugin {
             JSONObject identity = new JSONObject(new String(plaintext, StandardCharsets.UTF_8));
             byte[] signingSecret = Base64.decode(
                     identity.getJSONObject("signing").getString("secretKey"), Base64.NO_WRAP);
-            if (signingSecret.length != 64)
-                throw new IllegalArgumentException("Invalid stored Ed25519 identity");
-            byte[] seed = Arrays.copyOf(signingSecret, 32);
-            Arrays.fill(signingSecret, (byte) 0);
+            byte[] seed;
+            try {
+                if (signingSecret.length != 64)
+                    throw new IllegalArgumentException("Invalid stored Ed25519 identity");
+                seed = Arrays.copyOf(signingSecret, 32);
+            } finally {
+                Arrays.fill(signingSecret, (byte) 0);
+            }
             try {
                 byte[] expanded = MessageDigest.getInstance("SHA-512").digest(seed);
                 expanded[0] &= (byte) 248;

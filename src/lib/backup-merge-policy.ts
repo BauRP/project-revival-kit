@@ -72,6 +72,15 @@ export function assertPortableLifecycleAuthority(row: BackupLifecycleRow): void 
     throw new Error("Invalid backup reaction namespace");
   if (key.startsWith("profile::") && row.chatKey !== "remote-profile")
     throw new Error("Invalid backup profile namespace");
+  if (key.startsWith("history-protection::") || row.chatKey.startsWith("history-protection")) {
+    const scope = row.chatKey === "history-protection-local" ? "local" :
+      row.chatKey === "history-protection-remote" ? "remote" : null;
+    if (!scope || key !== `history-protection::${scope}::${row.messageId}` ||
+        typeof row.data?.enabled !== "boolean" ||
+        !Number.isSafeInteger(row.data?.updatedAt) || (row.data.updatedAt as number) <= 0 ||
+        (row as BackupLifecycleRow & { updatedAt?: number }).updatedAt !== row.data.updatedAt)
+      throw new Error("Invalid backup history protection authority");
+  }
 }
 
 

@@ -5,25 +5,25 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **84,2%**, проверенный кодовый SHA `19e089132c62f969e67edc906b4236cbec8299c2`. Предварительная общая готовность **84,6%** (+0,4 п.п. текущего пакета). Подтверждены ранее записанные +0,9 п.п. один раз по успешным build-498/499. График: подтверждённая готовность, прирост текущего пакета (предв.). Нумерация 1–20, подтверждённые 100% зелёным сверху, далее по убыванию, паузы внизу. [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
+> Подтверждённая инженерная оценка **84,6%**, проверенный кодовый SHA `e153e325947ba45c4ad896d626f2ffb556549a17`. Предварительная общая готовность **85,0%** (+0,4 п.п. текущего пакета). Предыдущий +0,4 п.п. подтверждён один раз build-500. График: подтверждённая готовность, прирост текущего пакета (предв.). Нумерация 1–20, подтверждённые 100% зелёным сверху, далее по убыванию, паузы внизу. [AGENTS2.md, раздел 11](AGENTS2.md#11-постоянный-компактный-формат-отчёта).
 
 **1. Автоматические испытания**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0
 
 **2. Память и медиа**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,1%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,2%** · 🟩 +0,5% (предв.)
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,2%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,9%** · 🟩 +0,6% (предв.)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **87,7%** · 🟩 +0,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱` **88,1%** · 🟩 +0,3% (предв.)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **82,1%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **82,7%** · 🟩 +0,3% (предв.)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 🟩 +0,8% (предв.)
 
 **7. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70%** · 0
@@ -38,16 +38,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,2%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,7%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **56,3%** · 🟩 +0,3% (предв.)
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,4%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,2%** · 🟩 +0,1% (предв.)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,2%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **41,9%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **42,2%** · 0
 
 **15. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱` **40,6%** · 0
@@ -69,7 +69,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 18, 12, 3, 6, 20, 5, 17, 4, 8, 7, 14, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 84,2% · **Предварительная готовность:** 84,6% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+**Завершено:** 0/20 · **В разработке:** 18/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 84,6% · **Предварительная готовность:** 85,0% · **Прирост текущего пакета:** +0,4 п.п. (предв.).
+
+## 2026-12-03 — независимое восстановление вложений и безопасность архивов
+
+- Build-500 (https://github.com/BauRP/project-revival-kit/actions/runs/46910692872), exact SHA e153e325947ba45c4ad896d626f2ffb556549a17: completed/success. Previously recorded +0,4 credited once (84,6%).
+- #5/#12/#6/#14: independent tracked single-flight media retry lane separates resumed attachment requests from durable message draining. Up to four oldest eligible active transfers per tick, recheck request identity after awaits and sealing, block/removed-contact/consumed/deleted-parent checks before retry; denied durable parent releases request, retains existing verified chunks. Stop/wipe waits for this lane. No claim of cancellation of an already submitted socket or closed-WebView delivery.
+- #3/#20/#6/#14: reject malformed optional message privacy flags and invalid retention on portable backup validation, allow absent/legacy null deadlines. Require exact history-protection key, scope and revision before portable restore/export. #2: clear invalid recovered native signing-secret bytes on all length validation paths. Four targeted regression cases, no new wire/schema/dependencies/native queue. 
+- Current engineering estimate #5 +0,8, #12 +0,5, #3 +0,6, #6 +0,3, #20 +0,3, #14 +0,3, #2 +0,1; overall +0,4 to 85,0% preliminary, not a measured security score. Others 0. Exact CI pending; no local build, one existing push workflow. #18 remains 99,7, full automated bridge boundary unfinished. Stage1 80/20; #1/#13 paused; main/AGENTS.md unchanged. User devices excluded. Next: remaining history metadata encryption, full native bridge, autonomous delivery and RU/KK speech accuracy.
 
 ## 2026-12-02 — изоляция жизненного цикла и независимое шифрование настроек
 

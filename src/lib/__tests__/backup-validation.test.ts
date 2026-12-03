@@ -229,3 +229,20 @@ it("rejects reserved lifecycle keys disguised under an ordinary chat index", () 
     expect(() => validateBackupStructure({...dump(),lifecycle:[row]})).toThrow();
   }
 });
+
+
+it("rejects malformed restored privacy flags and retention while retaining legacy absence", () => {
+  const msg={id:"m",from:"peer",to:"self",text:"private",timestamp:1};
+  for (const extra of [{oneTimeView:"true"},{oneTimeConsumed:null},{silent:0},{roundVideo:[]},
+    {deleteAt:"tomorrow"},{deleteAt:-1},{deleteAt:NaN}])
+    expect(()=>validateBackupStructure({...dump(),messages:[{...msg,...extra}]})).toThrow();
+  expect(()=>validateBackupStructure({...dump(),messages:[msg,{...msg,id:"m2",deleteAt:null}]})).not.toThrow();
+});
+it("validates history-protection namespace and its exact committed revision before restore", () => {
+  const row={key:"history-protection::local::peer",chatKey:"history-protection-local",messageId:"peer",
+    data:{enabled:true,updatedAt:10},updatedAt:10};
+  expect(()=>validateBackupStructure({...dump(),lifecycle:[row]})).not.toThrow();
+  for(const bad of [{...row,chatKey:"ordinary"},{...row,updatedAt:11},
+    {...row,data:{enabled:"false",updatedAt:10}},{...row,key:"history-protection::remote::peer"}])
+    expect(()=>validateBackupStructure({...dump(),lifecycle:[bad]})).toThrow(/history protection/);
+});

@@ -431,3 +431,8 @@ trivo-sync-elite-main/
 ## 77. Изоляция служебных записей и независимое шифрование настроек (2026-12-02)
 
 - Shared independent lifecycle namespace guard protects profile/contact revocation/history-protection and deletion/consumption authority from ordinary message-ID cleanup, including damaged secondary indexes with recognizable reserved keys. Applied in live purge, legacy hidden-message migration, portable parent collection and export/restore cleanup. Normal edit/reaction cleanup retained. One-time view rejects malformed consumption state. Android background preference migration encrypts healthy later chats after an independent failure, leaves failed originals and reports incomplete pass for retry. No new schema/wire/dependencies/native queue; full history metadata encryption and closed-WebView delivery remain open.
+
+
+## 78. Независимое восстановление вложений и безопасность архивов (2026-12-03)
+
+- Tracked media retry lane is independent of outbound message drain, selects up to four oldest active partial transfers, verifies current request and durable parent/block/revocation/consumption before retries, checks cancellation again after sealing. Existing stop barrier includes media lane. No second queue or native closed-app delivery claim. Portable backup rejects malformed privacy flags/retention and mismatched history-protection namespace/revision; missing/null legacy deadlines retained. Native recovered signing-secret bytes are cleared even on invalid length. Four focused regression cases; no schema/wire/dependency change.

@@ -53,3 +53,19 @@ export function nextMissingChunkPage(
   }
   return { missing, nextCursor: (cursor + checked) % totalChunks };
 }
+
+/** Oldest eligible transfers first; never allocate a queue of all missing
+ * chunks or retry an abandoned download. At most four requests per tick. */
+export function selectMediaRetryBatch<T extends { fileId: string; updatedAt: number }>(
+  entries: Iterable<T>, now: number, delay: number, eligible: (entry: T) => boolean,
+): T[] {
+  const batch: T[] = [];
+  for (const entry of entries) {
+    if (!Number.isFinite(entry.updatedAt) || now - entry.updatedAt <= delay || !eligible(entry)) continue;
+    const at = batch.findIndex(other => other.updatedAt > entry.updatedAt);
+    if (at < 0) batch.push(entry);
+    else batch.splice(at, 0, entry);
+    if (batch.length > 4) batch.pop();
+  }
+  return batch;
+}

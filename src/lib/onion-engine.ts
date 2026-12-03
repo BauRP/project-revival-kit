@@ -65,7 +65,7 @@ import { deniedByStoredHistoryProtection, isCurrentHistoryProtectionDispatch,
   historyProtectionRetryDecision, chooseHistoryProtectionQueueAction } from "./history-protection-policy";
 import { validateDispatchBody, boundedAcknowledgements, boundedDispatchString } from "./inbound-frame-policy";
 import { boundedChunkIndexes, boundedMediaTransferWindow, validBlobFileId, MAX_MEDIA_CHUNKS } from "./blob-request-policy";
-import { nextMissingChunkPage, initialTransferWindow } from "./media-retry-policy";
+import { nextMissingChunkPage, initialTransferWindow, selectMediaRetryBatch } from "./media-retry-policy";
 import { hasTransferTimedOut } from "./media-timeout-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
@@ -448,9 +448,12 @@ async function sendEphemeral(
   peer: string,
   kind: InnerKind,
   body: Record<string, unknown>,
+  active: () => boolean = () => true,
 ): Promise<boolean> {
+  if (!active()) return false;
   const id = `${kind}-${crypto.randomUUID()}`;
-  return ship(peer, await seal(peer, { kind, id, body }), id);
+  const frame = await seal(peer, { kind, id, body });
+  return active() ? ship(peer, frame, id) : false;
 }
 
 /**
@@ -1916,18 +1919,63 @@ function pollTick(): void {
       const ready = () => active() && isTorServiceReady(torStatus);
       if (!ready()) return;
       await drainOutbox(ready);
-      for (const entry of partialReceives.values()) {
+    });
+    // A congested message queue must not starve a resumed download, nor
+    // may a slow download hold the outgoing message maintenance lane.
+    pollLanes.run("media", async (active) => {
+      const ready = () => active() && isTorServiceReady(torStatus);
+      if (!ready()) return;
+      const batch = selectMediaRetryBatch(
+        partialReceives.values(), Date.now(), POLL_INTERVAL_MS * 2,
+        entry => blobRequests.get(entry.fileId)?.peer === entry.from,
+      );
+      for (const entry of batch) {
         if (!ready()) break;
-        if (Date.now() - entry.updatedAt <= POLL_INTERVAL_MS * 2) continue;
-        const page = nextMissingChunkPage(
-          entry.totalChunks, entry.received, entry.retryCursor ?? 0,
-        );
-        if (!page.missing.length) continue;
-        entry.retryCursor = page.nextCursor;
-        entry.updatedAt = Date.now();
-        await sendEphemeral(entry.from, "blob_sync_request", {
-          fileId: entry.fileId, missing: page.missing,
-        });
+        const request = blobRequests.get(entry.fileId);
+        const current = () => ready() && !!request &&
+          request.peer === entry.from && blobRequests.get(entry.fileId) === request &&
+          partialReceives.get(entry.fileId) === entry;
+        if (!current()) continue;
+        // Pause blocked/revoked/consumed downloads before allocating a new
+        // request. Retain verified chunks for a later authorized retry.
+        try {
+          if (!chatAllowsOutbound(await getChatPreferences(entry.from))) {
+            if (current()) entry.updatedAt = Date.now();
+            continue;
+          }
+          const eligible = await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+            if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(entry.from))) ||
+                hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(entry.fileId)))) return false;
+            const owner = selfOnion;
+            if (!owner) return false;
+            const parents = await dxdb.messages.where("from").equals(entry.from)
+              .filter(msg => matchesIncomingChunkManifest(
+                msg, entry.from, owner, entry.fileId, entry.name, entry.mimeType,
+                entry.totalChunks, BLOB_CHUNK_BYTES,
+              )).toArray();
+            return hasAuthorizedAttachmentParent(parents, async parent =>
+              !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))));
+          });
+          if (!current()) continue;
+          if (!eligible) {
+            blobRequests.delete(entry.fileId);
+            partialReceives.delete(entry.fileId);
+            request!.resolve(false);
+            continue;
+          }
+          const page = nextMissingChunkPage(
+            entry.totalChunks, entry.received, entry.retryCursor ?? 0,
+          );
+          if (!page.missing.length) { entry.updatedAt = Date.now(); continue; }
+          entry.retryCursor = page.nextCursor;
+          entry.updatedAt = Date.now();
+          await sendEphemeral(entry.from, "blob_sync_request", {
+            fileId: entry.fileId, missing: page.missing,
+          }, current);
+        } catch {
+          console.warn("[onion] media retry deferred");
+          if (current()) entry.updatedAt = Date.now();
+        }
       }
     });
   }

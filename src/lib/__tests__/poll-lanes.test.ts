@@ -86,3 +86,25 @@ it("waits for an already started outgoing operation before database removal", as
   await idle;
   expect(settled).toBe(true);
 });
+
+
+it("keeps media retries independent of a slow message drain and includes them in shutdown", async () => {
+  const lanes = new PollLanes(vi.fn());
+  let finishText!: () => void, finishMedia!: () => void;
+  const media = vi.fn(() => new Promise<void>(resolve => { finishMedia = resolve; }));
+  lanes.start();
+  lanes.run("outbound", () => new Promise<void>(resolve => { finishText = resolve; }));
+  lanes.run("media", media);
+  lanes.run("media", media);
+  await flush();
+  expect(media).toHaveBeenCalledTimes(1);
+  lanes.stop();
+  let settled = false;
+  const idle = lanes.waitForIdle().then(() => { settled = true; });
+  finishText();
+  await flush();
+  expect(settled).toBe(false);
+  finishMedia();
+  await idle;
+  expect(settled).toBe(true);
+});

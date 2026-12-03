@@ -54,3 +54,14 @@ describe("first Tor media request resumes near saved chunks", () => {
       .toEqual({windowStart:0,windowCount:2,have:[]});
   });
 });
+
+
+import { selectMediaRetryBatch } from "../media-retry-policy";
+it("retries only four oldest active transfers and rotates past completed attempts", () => {
+  const rows = Array.from({length: 8}, (_,i) => ({fileId:String(i),updatedAt:i}));
+  const active = (row: typeof rows[number]) => row.fileId !== "0";
+  const first = selectMediaRetryBatch(rows,100,10,active);
+  expect(first.map(row=>row.fileId)).toEqual(["1","2","3","4"]);
+  for (const row of first) row.updatedAt=100;
+  expect(selectMediaRetryBatch(rows,100,10,active).map(row=>row.fileId)).toEqual(["5","6","7"]);
+});

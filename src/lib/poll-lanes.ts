@@ -20,7 +20,7 @@ export class PollLanes {
   waitForIdle(timeoutMs = 30_000): Promise<void> {
     return waitForTransportTasks([...this.flights.values()], timeoutMs);
   }
-  run(lane: "status" | "inbound" | "outbound", work: (active: () => boolean) => Promise<void>): void {
+  run(lane: "status" | "inbound" | "outbound" | "media", work: (active: () => boolean) => Promise<void>): void {
     if (!this.enabled || this.flights.has(lane)) return;
     const generation = this.generation;
     const active = () => this.enabled && this.generation === generation;

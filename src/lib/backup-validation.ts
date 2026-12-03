@@ -96,6 +96,14 @@ export function validateBackupStructure(dump: unknown): void {
         (x.caption !== undefined &&
           (typeof x.caption !== "string" || x.caption.length > 10_000)))
       throw new Error("Invalid backup message");
+    // A malformed privacy flag or deadline cannot be imported as a normal
+    // visible message or an unlimited-retention attachment.
+    if (x.deleteAt !== undefined && x.deleteAt !== null &&
+        (!Number.isSafeInteger(x.deleteAt) || (x.deleteAt as number) <= 0))
+      throw new Error("Invalid backup message retention");
+    for (const flag of ["silent", "oneTimeView", "oneTimeConsumed", "roundVideo"])
+      if (x[flag] !== undefined && typeof x[flag] !== "boolean")
+        throw new Error("Invalid backup message privacy flag");
     if (messageIds.has(x.id)) throw new Error("Duplicate backup message");
     messageIds.add(x.id);
     if (x.media !== undefined) {
