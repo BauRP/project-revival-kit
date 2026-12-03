@@ -496,3 +496,8 @@ trivo-sync-elite-main/
 ## 90. Восстановление канонических частей и точная длина возобновляемой передачи (2026-12-03)
 
 - Build-514 exact CI success. Canonical received fragments can repair damaged metadata or digest if the newly signed bytes match the recorded digest or readable original. Intact conflicting data is retained; no plaintext downgrade of a protected marker. CAS compares route, manifest, digest, timestamp, protection and Blob shape before writing under existing parent/tombstone authority. Verified duplicate parts avoid encryption and disk writes. Resume chooses metadata only from current signed live parents, checks exact signed chunk length including the tail, and keeps live progress if a disk manifest differs. No schema/wire/dependency changes; unreadable conflicting digests remain unresolved. Exact new CI pending.
+
+
+## 91. Отмена шифрования медиа и изоляция повреждённых записей кэша (2026-12-03)
+
+- Build-515 exact CI success. Completed-blob sealing accepts bounded cancellation checks around read/encrypt/verify operations, clears mutable plaintext buffers and denies cancelled output. Upload, received transfer and legacy migration propagate their own admission/epoch; local commit checks cancellation in the same transaction. Cache sweep counts actual Blob bytes despite damaged metadata, excludes malformed victims and continues healthy received-cache eviction. Strict size validation remains on ordinary reads/export; non-Blob damage remains preserved, not counted as a known binary size. No schema/wire/dependency change; exact new CI pending.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canEvictUnreferencedMedia, MEDIA_ORPHAN_GRACE_MS, verifiedBlobSize,
-  canRepairReceivedCache, needsReceivedCacheRepair,
+  canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting,
 } from "../media-cache-policy";
 
 describe("media cache eviction must preserve active or recent uploads", () => {
@@ -127,4 +127,13 @@ describe("received-media repair is restricted to authenticated metadata matches"
     expect(canRepairReceivedCache({ ...damaged, size: NaN }, metadata, correct)).toBe(false);
     expect(canRepairReceivedCache({ ...damaged, size: -1 }, metadata, correct)).toBe(false);
   });
+});
+
+it("counts real damaged binary bytes without granting eviction authority", () => {
+  const data = new Blob(["abc"]);
+  expect(mediaCacheAccounting({ size: 3, data })).toEqual({ bytes: 3, eligible: true });
+  expect(mediaCacheAccounting({ size: 1, data })).toEqual({ bytes: 3, eligible: false });
+  expect(mediaCacheAccounting({ size: 3, data, encrypted: 99 })).toEqual({ bytes: 3, eligible: false });
+  expect(mediaCacheAccounting({ size: 3 })).toEqual({ bytes: 0, eligible: false });
+  expect(() => verifiedBlobSize({ size: 1, data })).toThrow();
 });

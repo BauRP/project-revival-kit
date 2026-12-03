@@ -46,7 +46,13 @@ function aad(row: BlobRecord, index: number): Uint8Array<ArrayBuffer> {
 export function newBlobGeneration(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
-export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promise<BlobRecord> {
+export async function sealCompletedBlob(
+  key: CryptoKey, row: BlobRecord, active: () => boolean = () => true,
+): Promise<BlobRecord> {
+  const check = () => {
+    if (!active()) throw new Error("Attachment encryption cancelled");
+  };
+  check();
   metadata(row);
   if (isProtectedBlobRow(row) || !validStoredBlobShape(row))
     throw new Error("Cannot seal malformed attachment");
@@ -54,19 +60,23 @@ export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promis
   const stored: BlobRecord = { ...source, encrypted: 1, storageId: newBlobGeneration() };
   const parts: BlobPart[] = [];
   for (let index = 0; index < count(row.size); index++) {
+    check();
     const offset = index * PROTECTED_BLOB_CHUNK_BYTES;
     const plain = await row.data.slice(offset, offset + PROTECTED_BLOB_CHUNK_BYTES).arrayBuffer();
     const expected = new Uint8Array(plain);
     let actual: Uint8Array | undefined;
     try {
+      check();
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const cipher = await crypto.subtle.encrypt(
         { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, plain,
       );
+      check();
       // Verify before a caller can commit the new representation.
       actual = new Uint8Array(await crypto.subtle.decrypt(
         { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, cipher,
       ));
+      check();
       if (actual.length !== expected.length || actual.some((b, i) => b !== expected[i]))
         throw new Error("Protected attachment round-trip failed");
       parts.push(new Blob([iv, cipher]));
@@ -75,6 +85,7 @@ export async function sealCompletedBlob(key: CryptoKey, row: BlobRecord): Promis
       actual?.fill(0);
     }
   }
+  check();
   stored.data = new Blob(parts, { type: PROTECTED_BLOB_MIME });
   if (!validStoredBlobShape(stored)) throw new Error("Protected attachment size mismatch");
   return stored;

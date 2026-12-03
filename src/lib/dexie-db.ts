@@ -24,7 +24,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
 import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
-import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair } from "./media-cache-policy";
+import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting } from "./media-cache-policy";
 import { platform } from "./platform";
 import { isProtectedBlobRow, sealCompletedBlob, openCompletedBlob, sameProtectedBlobGeneration, createCompletedBlobReader, newBlobGeneration, ProtectedBlobAuthenticationError } from "./protected-blob-format";
 import { selectRestoreMedia, prepareRestoredMedia, sameClaimedLegacyBlob, type MediaReference } from "./protected-blob-migration";
@@ -349,9 +349,13 @@ export async function getContactLastSeen(onion: string): Promise<number | null> 
 
 // ─── Blob store ───────────────────────────────────────────────
 
-async function prepareCompletedBlob(row: BlobRecord): Promise<BlobRecord> {
+async function prepareCompletedBlob(
+  row: BlobRecord, active: () => boolean = () => true,
+): Promise<BlobRecord> {
+  if (!active()) throw new Error("Attachment preparation cancelled");
   const key = await dexieContactKey();
-  return key ? sealCompletedBlob(key, row) : row;
+  if (!active()) throw new Error("Attachment preparation cancelled");
+  return key ? sealCompletedBlob(key, row, active) : row;
 }
 async function revealCompletedBlob(row: BlobRecord): Promise<BlobRecord> {
   return openCompletedBlob(isProtectedBlobRow(row) ? await dexieContactKey() : null, row);
@@ -362,16 +366,18 @@ export async function putBlob(
   data: Blob,
   name: string,
   mimeType: string,
+  active: () => boolean = () => true,
 ): Promise<void> {
   const prepared = await prepareCompletedBlob({
     fileId, mimeType: mimeType || data.type || "application/octet-stream",
     name: name || `file-${fileId}`, size: data.size, data,
     storedAt: Date.now(), origin: "local",
-  });
+  }, active);
   // Recheck revocation AFTER crypto, in the same transaction as the write.
   await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.blobs], async () => {
     if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
       throw new Error("One-time attachment already viewed");
+    if (!active()) throw new Error("Attachment preparation cancelled");
     await dxdb.blobs.put(prepared);
   });
   // Opportunistic cache enforcement (non-blocking, errors swallowed).
@@ -415,7 +421,7 @@ export async function putReceivedBlob(
   if (!active()) return false;
   const prepared = priorMatching && !failedAuthentication ? undefined : await prepareCompletedBlob({
     fileId, ...incomingMeta, data, storedAt: Date.now(), origin: "received",
-  });
+  }, active);
   if (!active()) return false;
   let repaired = false;
   const saved = await dxdb.transaction("rw",
@@ -664,7 +670,7 @@ export async function enforceMediaCacheLimit(
       if (typeof media?.fileId === "string") referenced.add(media.fileId);
     });
     await dxdb.blobs.each((record) => {
-      total += verifiedBlobSize(record);
+      total += mediaCacheAccounting(record).bytes;
     });
     if (total < limitBytes) return 0;
 
@@ -676,8 +682,10 @@ export async function enforceMediaCacheLimit(
     await dxdb.blobs.orderBy("storedAt").each((record) => {
       if (total - freed < limitBytes ||
           !canEvictUnreferencedMedia(record, referenced, now)) return;
+      const accounting = mediaCacheAccounting(record);
+      if (!accounting.eligible) return;
       victims.push(record.fileId);
-      freed += verifiedBlobSize(record);
+      freed += accounting.bytes;
     });
     if (victims.length) await dxdb.blobs.bulkDelete(victims);
     return victims.length;
@@ -725,7 +733,7 @@ async function migrateLegacyCompletedBlob(fileId: string, epoch: number): Promis
     return next;
   });
   if (!claimed || epoch !== mediaMonitorEpoch) return;
-  const prepared = await prepareCompletedBlob(claimed);
+  const prepared = await prepareCompletedBlob(claimed, () => epoch === mediaMonitorEpoch);
   if (!isProtectedBlobRow(prepared)) throw new Error("Legacy attachment encryption unavailable");
   await dxdb.transaction("rw", [dxdb.blobs, dxdb.lifecycle], async () => {
     if (epoch !== mediaMonitorEpoch ||

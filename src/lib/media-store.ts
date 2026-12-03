@@ -96,7 +96,7 @@ export function uploadFileToTrivo(
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
     if (aborted) throw new Error("Upload aborted");
-    await putBlob(fileId, working, outputName, outputMime);
+    await putBlob(fileId, working, outputName, outputMime, () => !aborted);
     if (aborted) {
       // Cancellation during the actual disk commit must not leave an orphan.
       await discardUnreferencedUpload(fileId);

@@ -147,3 +147,16 @@ it("distinguishes same-length GCM damage from unavailable key and malformed stor
   expect(sameProtectedBlobGeneration(sealed,repaired)).toBe(false);
   expect(await (await openCompletedBlob(k,repaired)).data.text()).toBe("private");
 });
+
+it("cancels completed attachment encryption mid-chunk and preserves the original", async () => {
+  const k = await key(13);
+  const source = row(new Blob([new Uint8Array(PROTECTED_BLOB_CHUNK_BYTES + 1).fill(7)]));
+  let checks = 0;
+  await expect(sealCompletedBlob(k, source, () => ++checks < 4))
+    .rejects.toThrow(/cancelled/);
+  expect(checks).toBe(4);
+  expect(source.encrypted).toBeUndefined();
+  expect(new Uint8Array(await source.data.slice(-1).arrayBuffer())[0]).toBe(7);
+  const sealed = await sealCompletedBlob(k, source);
+  expect(validStoredBlobShape(sealed)).toBe(true);
+});

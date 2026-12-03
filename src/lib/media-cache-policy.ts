@@ -78,3 +78,15 @@ export function needsReceivedCacheRepair(
   return record.origin === "received" &&
     !validStoredBlobShape(record);
 }
+
+/** Maintenance counts bytes that physically exist, even if metadata is
+ * damaged. A malformed row contributes no eviction candidate; preserve it
+ * for explicit recovery. Strict readers and exports still use verifiedBlobSize. */
+export function mediaCacheAccounting(row: {
+  size: number; data?: Blob; encrypted?: unknown; storageId?: unknown;
+}): { bytes: number; eligible: boolean } {
+  return {
+    bytes: row.data instanceof Blob ? row.data.size : 0,
+    eligible: validStoredBlobShape(row),
+  };
+}
