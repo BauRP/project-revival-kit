@@ -446,3 +446,8 @@ trivo-sync-elite-main/
 ## 80. Единая проверка защиты истории и безопасная доставка (2026-12-03)
 
 - Shared canonical history-protection validation covers UI, live enforcement and portable archives. Invalid local choice fails closed; newer signed remote choice may repair an invalid advisory row without indexed revision rollback. Removed contacts cannot publish protection updates or receive new text commits/old private frames until explicitly restored. Final exact queue frame/authority check precedes socket; control events unchanged and in-flight socket not recallable. Notification cleanup cancels pending then delivered; browser post-display eligibility check closes only its own stale alert. Scheduled retry persistence error isolated from other due items. No schema/wire/dependency/native queue changes; two targeted regressions; CI pending.
+
+
+## 81. Автоматическое восстановление моделей и защита файлов (2026-12-03)
+
+- Pinned archive -> bounded per-file SHA-256/size JSON inventory -> signed APK assets -> streamed validation of cached or staged extraction against APK inventory; unexpected files, mismatched lengths/digests and invalid paths trigger repair/rejection. Cancellation checked per block. No network at recognition time. Existing native inference CI covers English and Russian synthetic count speech, Kazakh load/silence, and same-length cached file corruption repair; no WER claim. Attachment scan rejects ambiguous provider filename suffixes and active markup roots. No new schema/wire/dependency; exact CI pending.

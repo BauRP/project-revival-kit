@@ -337,3 +337,12 @@ describe("cancellable private attachment preparation", () => {
     expect(getBlockedFileMessage("ru","file").footer).toContain("начальные данные");
   });
 });
+
+
+it("rejects ambiguous provider filenames and additional active document roots",()=>{
+  for(const name of ["runner.exe ","runner.exe.","invoice.exe .jpg","image. .png"])
+    expect(simulateSecurityScan(name).safe).toBe(false);
+  for(const source of ["<head><script></script></head>","<meta http-equiv='refresh'>","<body>active</body>"])
+    expect(inspectAttachmentHeader("notes.txt","text/plain",new TextEncoder().encode(source)).safe).toBe(false);
+  expect(simulateSecurityScan("holiday photo.jpg").safe).toBe(true);
+});

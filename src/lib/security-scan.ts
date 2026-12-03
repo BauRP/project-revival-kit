@@ -158,6 +158,11 @@ export function simulateSecurityScan(
   // scanner so renamed executables are not shown as provisionally "safe".
   if (typeof fileName !== "string") return { safe: false, threatType: "malware", fileName };
   const normalized = fileName.normalize("NFKC").toLowerCase();
+  // Windows and some document providers trim terminal dots/spaces. Reject
+  // ambiguous names instead of allowing a hidden executable suffix.
+  if (normalized.trim() !== normalized || /[. ]$/.test(normalized) ||
+      normalized.split(".").slice(1).some(part => part.length === 0 || part.trim() !== part))
+    return { safe: false, threatType: "malware", fileName };
   const dangerousExtension = /\.(exe|bat|cmd|scr|pif|vbs|js|mjs|cjs|wsf|com|ps1|psm1|sh|bash|command|reg|lnk|desktop|svg|svgz|html?|xhtml|hta|apk|jar|dex|so|dll|msi)$/i;
   const dangerousMiddle = /\.(exe|bat|cmd|scr|pif|vbs|js|mjs|cjs|wsf|com|ps1|psm1|sh|bash|command|reg|lnk|desktop|hta|apk|jar|dex|so|dll|msi)\./i;
   if (!normalized || normalized.length > 255 ||
@@ -181,7 +186,7 @@ export function isActiveContentHeader(header: Uint8Array): boolean {
     .replace(/^\uFEFF/, "").trimStart();
   // XML declarations and comments may precede active SVG/HTML markup.
   const markup = head.replace(/^(?:\s*<\?xml\b[^?]*\?>|\s*<!--[\s\S]*?-->)+\s*/i, "");
-  return /^(?:#!|<\s*(?:!doctype\s+html|html|script|svg|iframe|object|embed)\b|<\?php\b)/i.test(markup);
+  return /^(?:#!|<\s*(?:!doctype\s+html|html|head|body|script|svg|iframe|object|embed|meta|link|style|form|frameset|applet)\b|<\?php\b)/i.test(markup);
 }
 
 /** Image filename, declared MIME and binary header must agree. */

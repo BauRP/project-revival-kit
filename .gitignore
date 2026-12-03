@@ -38,3 +38,5 @@ www
 /android/app/generated-stt-assets/
 
 /android/app/src/androidTest/assets/stt-test.pcm
+
+/android/app/src/androidTest/assets/stt-test-ru.pcm

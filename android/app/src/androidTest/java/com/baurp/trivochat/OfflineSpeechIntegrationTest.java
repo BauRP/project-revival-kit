@@ -11,20 +11,35 @@ import org.vosk.Recognizer;
 import org.json.JSONObject;
 import java.io.File;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class OfflineSpeechIntegrationTest {
-    @Test public void bundledModelsLoadAndEnglishSpeechIsRecognized() throws Exception {
+    @Test public void bundledModelsLoadAndEnglishRussianSpeechIsRecognized() throws Exception {
         Context target=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Context tests=InstrumentationRegistry.getInstrumentation().getContext();
         LibVosk.vosk_set_log_level(-1);
         for(String language:new String[]{"en","ru","kk"}) {
             File path=OfflineSpeechPlugin.installModel(target,language,()->{});
+            if(language.equals("en")) {
+                // Deliberately damage one cached byte without changing length
+                // or the version marker, then exercise actual repair.
+                File config=new File(path,"conf/mfcc.conf");
+                int first;
+                try(RandomAccessFile file=new RandomAccessFile(config,"rw")) {
+                    first=file.readUnsignedByte();
+                    file.seek(0);file.write(first^1);
+                }
+                path=OfflineSpeechPlugin.installModel(target,language,()->{});
+                try(RandomAccessFile repaired=new RandomAccessFile(new File(path,"conf/mfcc.conf"),"r")) {
+                    assertEquals("Corrupt cache must be repaired",first,repaired.readUnsignedByte());
+                }
+            }
             try(Model model=new Model(path.getAbsolutePath());Recognizer recognizer=new Recognizer(model,16000f)) {
                 StringBuilder words=new StringBuilder();
-                if(language.equals("en")) {
-                    try(InputStream in=tests.getAssets().open("stt-test.pcm")) {
+                if(!language.equals("kk")) {
+                    try(InputStream in=tests.getAssets().open(language.equals("ru")?"stt-test-ru.pcm":"stt-test.pcm")) {
                         byte[] block=new byte[3200];
                         int size;
                         while((size=in.read(block))!=-1) {
@@ -43,6 +58,8 @@ public class OfflineSpeechIntegrationTest {
                     // merely successful JNI load. Avoid exact sentence WER
                     // requirement for a synthetic voice.
                     assertTrue("Expected count words",words.toString().matches("(?s).*\\b(one|two|three|four|five)\\b.*"));
+                } else if(language.equals("ru")) {
+                    assertTrue("Expected Russian count words",words.toString().matches("(?sU).*\\b(один|два|три|четыре|пять)\\b.*"));
                 }
             }
         }

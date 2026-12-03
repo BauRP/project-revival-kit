@@ -3,6 +3,7 @@ Official downloads: https://alphacephei.com/vosk/models
 SHA256 cross-check: https://huggingface.co/localstack/vosk-models/tree/134b459c770227b318e258e933bca437c107b198
 """
 import hashlib
+import json
 import pathlib
 import shutil
 import stat
@@ -58,6 +59,26 @@ def download(name, archive, digest):
         return length
     raise ValueError("Model download failed")
 
+def write_model_inventory(output):
+    # The signed APK is the source of truth, not a writable extracted
+    # version marker. Include exact bytes of every bundled model file.
+    inventory = {}
+    for path in sorted(output.rglob("*")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(output).as_posix()
+        if relative in ("trivo-model-version", "trivo-model-files.json"):
+            raise ValueError("reserved model asset name")
+        sha = hashlib.sha256()
+        with path.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                sha.update(chunk)
+        inventory[relative] = [path.stat().st_size, sha.hexdigest()]
+    encoded = json.dumps(inventory, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    if not inventory or len(inventory) > 256 or len(encoded) > 65536:
+        raise ValueError("model inventory budget exceeded")
+    (output / "trivo-model-files.json").write_bytes(encoded)
+
 def prepare(language, name, digest):
     DEST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DEST) as tmp:
@@ -87,6 +108,7 @@ def prepare(language, name, digest):
         # need not ship graph/words.txt. Require the actual decoding graph.
         if not model_layout_valid(output):
             raise ValueError("model missing acoustic, configuration or decoding graph files: " + name)
+        write_model_inventory(output)
         (output / "trivo-model-version").write_text(digest, encoding="ascii")
         final = DEST / language
         if final.exists():
