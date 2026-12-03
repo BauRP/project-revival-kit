@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { orderedCompleteChunkSet, MEDIA_CHUNK_SIZE, matchesSignedChunkByteLength, belongsToChunkManifest } from "../media-chunks";
+import { orderedCompleteChunkSet, MEDIA_CHUNK_SIZE, matchesSignedChunkByteLength, belongsToChunkManifest, samePersistedChunkSnapshot, mayRepairPersistedChunk } from "../media-chunks";
 const row=(index:number,totalChunks=2)=>({fileId:"file",from:"sender",index,totalChunks,
   name:"file.bin",mimeType:"application/octet-stream",
   size:index===totalChunks-1?3:MEDIA_CHUNK_SIZE});
@@ -55,4 +55,20 @@ it("isolates canonical transfer rows from foreign or conflicting persisted manif
   expect(selected).toEqual(healthy);
   expect(orderedCompleteChunkSet(selected, "file", "sender")?.map(part => part.index)).toEqual([0, 1]);
   expect(belongsToChunkManifest(canonical(0), { ...manifest, totalChunks: 0 })).toBe(false);
+});
+
+it("repairs only matching canonical slots and retains intact conflicting data", () => {
+  const key = JSON.stringify(["file", "sender", 0]);
+  const original = { ...row(0), key, digest: "original", updatedAt: 1, data: new Blob(["old"]) };
+  const incoming = { key, fileId: "file", from: "sender", index: 0, digest: "original" };
+  expect(mayRepairPersistedChunk(original, incoming, undefined)).toBe(true);
+  expect(mayRepairPersistedChunk({ ...original, digest: "damaged" }, incoming, "original")).toBe(true);
+  expect(mayRepairPersistedChunk(original, { ...incoming, digest: "different" }, "original")).toBe(false);
+  expect(mayRepairPersistedChunk(original, { ...incoming, digest: "different" }, undefined)).toBe(false);
+  expect(mayRepairPersistedChunk({ ...original, from: "other" }, incoming, "original")).toBe(false);
+  expect(samePersistedChunkSnapshot(original, { ...original })).toBe(true);
+  expect(samePersistedChunkSnapshot(original, { ...original, name: "changed" })).toBe(false);
+  expect(samePersistedChunkSnapshot(original, { ...original, encrypted: 1 })).toBe(false);
+  expect(samePersistedChunkSnapshot(original, undefined)).toBe(false);
+  expect(samePersistedChunkSnapshot(undefined, undefined)).toBe(true);
 });

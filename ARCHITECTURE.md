@@ -491,3 +491,8 @@ trivo-sync-elite-main/
 ## 89. Изоляция манифестов медиа и финальная проверка отправки (2026-12-03)
 
 - Resume and assembly filter exact canonical [fileId, sender, index] keys and active manifest metadata; unrelated persisted rows cannot poison a complete authorized manifest. Recovery verifies decoded byte length before accepting an index. Completion cleanup is scoped to that canonical manifest; unrelated rows remain for policy-owned cleanup. Outgoing chunk streaming rechecks shutdown, chat block, blob availability and durable live parent/revocation/consumption after read and after sealing; owned mutable slices are cleared on all exits. No recall after socket submission, no new schema/wire/dependencies. Conflicting canonical rows still require safe repair; no claim of complete metadata encryption. Exact CI pending.
+
+
+## 90. Восстановление канонических частей и точная длина возобновляемой передачи (2026-12-03)
+
+- Build-514 exact CI success. Canonical received fragments can repair damaged metadata or digest if the newly signed bytes match the recorded digest or readable original. Intact conflicting data is retained; no plaintext downgrade of a protected marker. CAS compares route, manifest, digest, timestamp, protection and Blob shape before writing under existing parent/tombstone authority. Verified duplicate parts avoid encryption and disk writes. Resume chooses metadata only from current signed live parents, checks exact signed chunk length including the tail, and keeps live progress if a disk manifest differs. No schema/wire/dependency changes; unreadable conflicting digests remain unresolved. Exact new CI pending.

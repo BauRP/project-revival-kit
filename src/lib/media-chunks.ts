@@ -81,3 +81,38 @@ export function belongsToChunkManifest(
     Number.isSafeInteger(row.index) && row.index >= 0 && row.index < manifest.totalChunks &&
     row.key === JSON.stringify([manifest.fileId, manifest.from, row.index]);
 }
+
+type PersistedChunkSnapshot = Omit<MediaChunkDescriptor, "size"> & {
+  key: string; digest: string; updatedAt: number; data: Blob;
+  encrypted?: unknown; plaintextSize?: unknown;
+};
+
+/** Compare durable metadata before replacing a previously examined part.
+ * Concurrent migration or repair must not be undone by stale work. */
+export function samePersistedChunkSnapshot(
+  previous: PersistedChunkSnapshot | undefined, current: PersistedChunkSnapshot | undefined,
+): boolean {
+  if (!previous || !current) return previous === current;
+  return previous.key === current.key && previous.fileId === current.fileId &&
+    previous.from === current.from && previous.index === current.index &&
+    previous.name === current.name && previous.mimeType === current.mimeType &&
+    previous.totalChunks === current.totalChunks && previous.digest === current.digest &&
+    previous.updatedAt === current.updatedAt && previous.encrypted === current.encrypted &&
+    previous.plaintextSize === current.plaintextSize &&
+    previous.data.size === current.data.size && previous.data.type === current.data.type;
+}
+
+/** A signed retransmission may correct damaged metadata or bytes only for
+ * its own canonical slot. An intact conflicting digest remains authoritative
+ * evidence of different data; never overwrite it automatically. */
+export function mayRepairPersistedChunk(
+  row: Pick<PersistedChunkSnapshot, "key" | "fileId" | "from" | "index" | "digest">,
+  incoming: { key: string; fileId: string; from: string; index: number; digest: string },
+  actualOldDigest: string | undefined,
+): boolean {
+  if (row.key !== incoming.key || row.fileId !== incoming.fileId ||
+      row.from !== incoming.from || row.index !== incoming.index ||
+      incoming.key !== JSON.stringify([incoming.fileId, incoming.from, incoming.index])) return false;
+  if (actualOldDigest === row.digest && row.digest !== incoming.digest) return false;
+  return row.digest === incoming.digest || actualOldDigest === incoming.digest;
+}

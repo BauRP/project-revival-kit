@@ -56,8 +56,10 @@ import { NativeInboundReplay } from "./native-inbound-replay";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
-import { orderedCompleteChunkSet, matchesSignedChunkByteLength, belongsToChunkManifest } from "./media-chunks";
-import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeVerifiedLegacyChunk } from "./partial-chunk-vault";
+import { orderedCompleteChunkSet, matchesSignedChunkByteLength, belongsToChunkManifest,
+  samePersistedChunkSnapshot, mayRepairPersistedChunk } from "./media-chunks";
+import { sealIncomingChunk, readIncomingChunk, persistedChunkPlainSize, upgradeVerifiedLegacyChunk,
+  shouldEncryptPartialChunks, hasProtectedPartialChunkMarker } from "./partial-chunk-vault";
 import { validateSharedProfile, makeSharedProfile } from "./profile-wire";
 import { chooseProfileQueueAction, profileRetryDecision } from "./profile-sync-policy";
 import { remoteProfileDataKey, sealRemoteProfile } from "./protected-remote-profile";
@@ -1692,28 +1694,35 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
   // avoiding gigabytes of base64 strings for large attachments.
   const key = JSON.stringify([fileId, from, index]);
   const diskChunk = await dxdb.partial_chunks.get(key);
-  if (diskChunk && (diskChunk.from !== from ||
-      diskChunk.name !== entry.name || diskChunk.mimeType !== entry.mimeType ||
-      diskChunk.totalChunks !== chunks)) return;
-  // Repair an interrupted or corrupted disk write with a freshly verified
-  // chunk while refusing attempts to overwrite a valid chunk with new data.
-  const storedValid = diskChunk
-    ? await (async () => {
-        let bytes: Uint8Array | undefined;
-        try {
-          bytes = await readIncomingChunk(diskChunk);
-          return matchesChunkDigest(bytes, diskChunk.digest);
-        } catch { return false; }
-        finally { bytes?.fill(0); }
-      })()
-    : false;
-  if (diskChunk && storedValid && diskChunk.digest !== body.digest) return;
-  // Keep native Keystore/crypto outside IndexedDB transactions.
-  const protectedPayload = await sealIncomingChunk(key, chunkBytes);
+  let actualOldDigest: string | undefined;
+  let actualOldSize: number | undefined;
+  if (diskChunk) {
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = await readIncomingChunk(diskChunk);
+      actualOldDigest = chunkDigest(bytes);
+      actualOldSize = bytes.length;
+    } catch {
+      // Only the same recorded digest can justify a repair without a
+      // readable original. A key failure cannot enable plaintext fallback.
+    } finally { bytes?.fill(0); }
+    if (!mayRepairPersistedChunk(diskChunk,
+      { key, fileId, from, index, digest: String(body.digest) }, actualOldDigest)) return;
+  }
+  const storedValid = !!diskChunk && belongsToChunkManifest(diskChunk, entry) &&
+    actualOldDigest === diskChunk.digest && actualOldSize === chunkBytes.length;
+  const needsWrite = !storedValid || (shouldEncryptPartialChunks() && diskChunk?.encrypted !== 1);
+  if (blobRequests.get(fileId) !== pending || accountDeletionPending || stopping ||
+      !chatAllowsOutbound(await getChatPreferences(from))) return;
+  // Reuse verified duplicates without another encryption or disk write.
+  const protectedPayload = needsWrite ? await sealIncomingChunk(key, chunkBytes) : undefined;
+  if (diskChunk && hasProtectedPartialChunkMarker(diskChunk) &&
+      protectedPayload && protectedPayload.encrypted !== 1) return;
   // Atomically authorize the current parent message and write the chunk.
   // Deletion and consumed-media purges use this same lifecycle table, so a
   // delayed chunk cannot recreate unreferenced media after a user deletes it.
   const recipient = await ensureLocalIdentity();
+  if (!chatAllowsOutbound(await getChatPreferences(from))) return;
   const persisted = await dxdb.transaction("rw", [
     dxdb.messages, dxdb.lifecycle, dxdb.partial_chunks,
   ], async () => {
@@ -1741,12 +1750,9 @@ async function persistBlobChunk(from: string, body: Record<string, unknown>): Pr
       return mayPersistIncomingChunkFromRows(deleted, consumed);
     })) return false;
     const current = await dxdb.partial_chunks.get(key);
-    if (current && (current.from !== from || current.name !== entry.name ||
-        current.mimeType !== entry.mimeType ||
-        current.totalChunks !== chunks ||
-        current.digest !== String(body.digest))) return false;
-    if (!storedValid || !current ||
-        (protectedPayload.encrypted === 1 && current.encrypted !== 1)) {
+    if (!samePersistedChunkSnapshot(diskChunk, current) ||
+        blobRequests.get(fileId) !== pending || accountDeletionPending || stopping) return false;
+    if (protectedPayload) {
       await dxdb.partial_chunks.put({
         key, fileId, from, index, totalChunks: chunks,
         name: entry.name, mimeType: entry.mimeType,
@@ -1877,24 +1883,32 @@ async function assemblePersistedBlob(fileId: string, from: string,
 }
 
 /** Durable signed parent authority for initial and resumed requests. */
-async function authorizeIncomingTransfer(fileId: string, source: string,
-  manifest?: Pick<PartialReceive, "name" | "mimeType" | "totalChunks">): Promise<boolean> {
+async function authorizedIncomingParents(fileId: string, source: string,
+  manifest?: Pick<PartialReceive, "name" | "mimeType" | "totalChunks">): Promise<StoredMessage[]> {
   if (accountDeletionPending || stopping ||
-      !chatAllowsOutbound(await getChatPreferences(source))) return false;
+      !chatAllowsOutbound(await getChatPreferences(source))) return [];
   const owner = selfOnion;
-  if (!owner) return false;
+  if (!owner) return [];
   return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     if (owner !== selfOnion ||
         hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(source))) ||
-        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return false;
+        hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId)))) return [];
     const parents = await dxdb.messages.where("from").equals(source)
       .filter(msg => isExpectedIncomingAttachment(msg, source, owner, fileId) &&
         (msg.oneTimeConsumed === undefined || msg.oneTimeConsumed === false) &&
         (!manifest || matchesIncomingChunkManifest(msg, source, owner, fileId,
           manifest.name, manifest.mimeType, manifest.totalChunks, BLOB_CHUNK_BYTES))).toArray();
-    return hasAuthorizedAttachmentParent(parents, async parent =>
-      !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))));
+    const live: StoredMessage[] = [];
+    for (const parent of parents) {
+      if (!hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(parent.id))))
+        live.push(parent);
+    }
+    return live;
   });
+}
+async function authorizeIncomingTransfer(fileId: string, source: string,
+  manifest?: Pick<PartialReceive, "name" | "mimeType" | "totalChunks">): Promise<boolean> {
+  return (await authorizedIncomingParents(fileId, source, manifest)).length > 0;
 }
 
 /** Only request encrypted media from its authenticated message sender. */
@@ -1925,17 +1939,27 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
         // An attachment may contain 20,000+ verified chunks. Never call
         // toArray() on those Blob-bearing records during restart recovery:
         // that can retain an entire gigabyte in the WebView at once.
-        const keys: Array<{ key: string; index: number }> = [];
+        const parents = await authorizedIncomingParents(fileId, source);
+        if (!active()) return;
+        const owner = selfOnion;
+        if (!owner || !parents.length) { finishFailed(); return; }
+        type ResumePart = Pick<PartialReceive, "fileId" | "from" | "name" | "mimeType" | "totalChunks"> &
+          { key: string; index: number };
+        const keys: ResumePart[] = [];
+        const matchesParent = (row: ResumePart, parent: StoredMessage) =>
+          matchesIncomingChunkManifest(parent, source, owner, fileId,
+            row.name, row.mimeType, row.totalChunks, BLOB_CHUNK_BYTES);
         await dxdb.partial_chunks.where("fileId").equals(fileId).each((row) => {
           if (row.fileId === fileId && row.from === source &&
-              belongsToChunkManifest(row, row)) keys.push({ key: row.key, index: row.index });
+              belongsToChunkManifest(row, row) && parents.some(parent => matchesParent(row, parent))) {
+            keys.push({ key: row.key, index: row.index, fileId, from: source,
+              name: row.name, mimeType: row.mimeType, totalChunks: row.totalChunks });
+          }
         });
         keys.sort((a, b) => a.index - b.index);
-        const first = keys.length ? await dxdb.partial_chunks.get(keys[0].key) : undefined;
-        if (first && first.from === source &&
-            Number.isSafeInteger(first.totalChunks) &&
-            first.totalChunks >= 1 && first.totalChunks <= MAX_MEDIA_CHUNKS &&
-            await authorizeIncomingTransfer(fileId, source, first)) {
+        const first = keys[0];
+        if (first && active() && await authorizeIncomingTransfer(fileId, source, first)) {
+          const matchingParents = parents.filter(parent => matchesParent(first, parent));
           const received = new Set<number>();
           // Read a bounded number of parts at once. Verification and legacy
           // Keystore migration still occur before an index counts as saved.
@@ -1950,9 +1974,10 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
                   row.fileId !== fileId || row.from !== source ||
                   received.has(row.index)) continue;
               const size = persistedChunkPlainSize(row);
-              if (size < 0 || size > BLOB_CHUNK_BYTES ||
-                  (row.index !== first.totalChunks - 1 && size !== BLOB_CHUNK_BYTES))
-                continue;
+              if (!matchingParents.some(parent => matchesSignedChunkByteLength(
+                (parent.media as { size?: unknown } | undefined)?.size,
+                first.totalChunks, row.index, size, BLOB_CHUNK_BYTES,
+              ))) continue;
               let bytes: Uint8Array | undefined;
               try {
                 bytes = await readIncomingChunk(row);
@@ -1975,7 +2000,10 @@ export function onionRequestBlob(fileId: string, peer: string): Promise<boolean>
             received, updatedAt: Date.now() };
           const live = partialReceives.get(fileId);
           if (live) {
-            if (!mergeRecoveredTransferIndexes(live, recovered)) { finishFailed(); return; }
+            // A new signed live manifest wins over an old disk selection.
+            // Never abort the active owner because a competing disk snapshot
+            // happened to be scanned before its first chunk arrived.
+            mergeRecoveredTransferIndexes(live, recovered);
             partial = live;
           } else {
             partial = recovered;
