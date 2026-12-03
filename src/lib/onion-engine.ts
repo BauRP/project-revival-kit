@@ -45,7 +45,7 @@ import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation, revokedContactDispatchShouldWait } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
-import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
+import { textOutboxDisposition, PeerRetryWindow, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
 import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
@@ -54,6 +54,7 @@ import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
 import { TransportStartup, TransportObservationEpoch, waitForTransportTasks } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
+import { RawInboxRecovery } from "./raw-inbox-recovery";
 import { validateIncomingTextMessage } from "./inbound-message";
 import { chunkDigest, matchesChunkDigest } from "./chunk-integrity";
 import { inspectAttachmentBlob } from "./security-scan";
@@ -943,6 +944,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
 }
 
 const peerOutboxDrain = new PeerOutboxDrain(3);
+const peerRetryWindow = new PeerRetryWindow();
 const mayDrainPeerOutbox = () => !accountDeletionPending && !stopping && isTorNativeAvailable() && isTorServiceReady(torStatus);
 
 type QueuedPeerItem = { id: string; createdAt: number };
@@ -952,34 +954,33 @@ async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
   // Removed private frames must not consume the retry budget ahead of
   // deletion/control frames. Final socket admission reads the marker again.
   const revocation = await dxdb.lifecycle.get(removedContactKey(peer));
-  // Keep order within each peer while allowing unrelated peers to advance.
-  let attempts = 0;
-  for (const item of queue) {
-    if (!active() || attempts >= 16) return;
+  await peerRetryWindow.run(peer, queue, active, async item => {
     const current = await dxdb.outbox.get(item.id);
     if (!current || current.peer !== peer ||
-        (dueOnly && current.nextAttemptAt > Date.now())) continue;
+        (dueOnly && current.nextAttemptAt > Date.now())) return "skipped";
     if (revokedContactDispatchShouldWait(current.kind, revocation) ||
-        await shouldPauseBlockedUserDispatch(peer, current.kind)) continue;
-    if (!active()) return;
-    attempts++;
-    if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) return;
-  }
+        await shouldPauseBlockedUserDispatch(peer, current.kind)) return "skipped";
+    if (!active()) return "skipped";
+    return attemptOutboxOutcome(item.id);
+  }, () => console.warn("[onion] individual queued frame deferred"));
 }
 
 async function drainOutboxFor(peer: string): Promise<void> {
+  const current = observationEpoch.capture();
+  const active = () => current() && mayDrainPeerOutbox();
   await peerOutboxDrain.run(peer, async () => {
     const queue: QueuedPeerItem[] = [];
     await dxdb.outbox.where("peer").equals(peer).each(row => {
       queue.push({ id: row.id, createdAt: row.createdAt });
     });
     queue.sort((a, b) => a.createdAt - b.createdAt);
-    await retryPeerItems(peer, queue, mayDrainPeerOutbox, false);
-  }, mayDrainPeerOutbox);
+    await retryPeerItems(peer, queue, active, false);
+  }, active);
 }
 
 export async function drainOutbox(active: () => boolean = () => true): Promise<void> {
-  const allowed = () => active() && mayDrainPeerOutbox();
+  const current = observationEpoch.capture();
+  const allowed = () => active() && current() && mayDrainPeerOutbox();
   if (!allowed()) return;
   const now = Date.now();
   const byPeer = new Map<string, QueuedPeerItem[]>();
@@ -1067,6 +1068,22 @@ async function acceptRawFrame(raw: string): Promise<void> {
   });
 }
 
+async function recoverInboxRow(id: string, active: () => boolean): Promise<void> {
+  if (!active()) return;
+  await inboundFrameFlights.run(id, async () => {
+    const current = await dxdb.inbox_raw.get(id);
+    if (current && active()) await processInboxRecord(current.id, current.raw);
+  });
+}
+
+const rawInboxRecovery = new RawInboxRecovery({
+  keys: (after, limit) => after === undefined
+    ? dxdb.inbox_raw.orderBy("id").limit(limit).primaryKeys()
+    : dxdb.inbox_raw.where("id").above(after).limit(limit).primaryKeys(),
+  process: recoverInboxRow,
+  report: () => console.warn("[onion] retaining failed inbox row for live retry"),
+});
+
 /** Replay every unprocessed inbound frame (crash / power-loss recovery). */
 export async function recoverInbox(active: () => boolean = () => true): Promise<number> {
   if (!active()) return 0;
@@ -1078,16 +1095,8 @@ export async function recoverInbox(active: () => boolean = () => true): Promise<
   const ids = await dxdb.inbox_raw.orderBy("receivedAt").primaryKeys();
   for (const id of ids) {
     if (!active()) break;
-    const row = await dxdb.inbox_raw.get(id);
-    if (!active()) break;
-    if (!row) continue; // ACK/replay may have removed it concurrently.
     try {
-      await inboundFrameFlights.run(row.id, async () => {
-        // The live path may have processed and removed this row while it was
-        // waiting on the same frame lock. Never process a deleted stale copy.
-        const current = await dxdb.inbox_raw.get(row.id);
-        if (current && active()) await processInboxRecord(current.id, current.raw);
-      });
+      await recoverInboxRow(id, active);
     } catch (error) {
       console.warn("[onion] retaining failed inbox row for retry", error);
     }
@@ -1169,7 +1178,9 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
     }
     case "hello":
       await dxdb.inbox_raw.delete(rawId);
-      await drainOutboxFor(from);
+      // The committed hello can trigger tracked peer recovery without
+      // blocking the incoming queue on a slow outbound socket.
+      void drainOutboxFor(from).catch(() => console.warn("[onion] hello recovery deferred"));
       return;
     case "cover":
       // A valid, signed dummy frame; it is never a chat message and never
@@ -2161,6 +2172,13 @@ const pollLanes = new PollLanes((lane) => {
   console.warn("[onion] background lane failed", lane);
 });
 
+let lastRawRecoveryAt = Number.NEGATIVE_INFINITY;
+async function maintainRawInbox(active: () => boolean): Promise<void> {
+  if (!active() || stopping || accountDeletionPending) return;
+  lastRawRecoveryAt = performance.now();
+  await rawInboxRecovery.run(() => active() && !stopping && !accountDeletionPending);
+}
+
 async function maintainOutbound(active: () => boolean): Promise<void> {
   const ready = () => active() && !stopping && !accountDeletionPending && isTorServiceReady(torStatus);
   if (ready()) await drainOutbox(ready);
@@ -2175,6 +2193,7 @@ function wakeTransportRecovery(): void {
   pollLanes.wake("inbound", async active => {
     if (active()) await replayNativeInbound();
   });
+  pollLanes.wake("recovery", maintainRawInbox);
   wakeQueuedDispatch();
   if (isTorServiceReady(torStatus)) {
     void import("./outbox").then(({ wakeScheduledOutbox }) => {
@@ -2197,6 +2216,10 @@ function pollTick(): void {
     pollLanes.run("inbound", async (active) => {
       if (active()) await replayNativeInbound();
     });
+    // Retry sealed records stranded by transient JS/storage failures even
+    // if the native queue or Tor status has no new events.
+    if (performance.now() - lastRawRecoveryAt >= 30_000)
+      pollLanes.run("recovery", maintainRawInbox);
     // No automatic socket attempts while the local service is not verified.
     // A direct explicit send continues to use the existing durable path.
     pollLanes.run("outbound", maintainOutbound);
@@ -2282,6 +2305,7 @@ export function startPolling(): void {
       // Receiving already durable native frames does not depend on Tor
       // status I/O. Resume the tracked replay immediately on foreground.
       void replayNativeInbound(true).catch(() => console.warn("[onion] foreground inbox replay deferred"));
+      pollLanes.wake("recovery", maintainRawInbox);
       pollLanes.wake("status", async active => {
         const revision = torStatusRevision;
         const status = await TorTransport.getStatus().catch(() =>
@@ -2299,6 +2323,9 @@ export function startPolling(): void {
 export function stopPolling(): void {
   nativeReplay.stop();
   pollLanes.stop();
+  rawInboxRecovery.reset();
+  lastRawRecoveryAt = Number.NEGATIVE_INFINITY;
+  peerRetryWindow.clear();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   if (foregroundWake && typeof document !== "undefined")

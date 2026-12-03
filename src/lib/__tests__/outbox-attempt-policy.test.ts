@@ -31,3 +31,44 @@ describe("durable Tor retry eligibility", () => {
     expect(shouldStopPeerDrain("failed")).toBe(true);
   });
 });
+
+
+import { PeerRetryWindow } from "../outbox-attempt-policy";
+const queueItems = (count: number) => Array.from({length:count},(_,i)=>({id:String(i),createdAt:i}));
+describe("bounded fair peer retry recovery",()=>{
+  it("does not consume the socket budget for skipped local records",async()=>{
+    const gate=new PeerRetryWindow(), seen:string[]=[];
+    await gate.run("p",queueItems(24),()=>true,async item=>{
+      seen.push(item.id); return Number(item.id)<20?"skipped":"sent";
+    },()=>{});
+    expect(seen).toHaveLength(24);
+  });
+  it("resumes beyond a full skipped window even if its last row disappeared",async()=>{
+    const gate=new PeerRetryWindow(), seen:string[]=[];
+    const rows=queueItems(70);
+    const attempt=async(item:{id:string})=>{seen.push(item.id);return "skipped" as const;};
+    await gate.run("p",rows,()=>true,attempt,()=>{});
+    expect(seen).toHaveLength(64);
+    await gate.run("p",rows.filter(x=>x.id!=="63"),()=>true,attempt,()=>{});
+    expect(seen.slice(64)).toEqual(["64","65","66","67","68","69"]);
+  });
+  it("isolates record errors but stops on a real network failure",async()=>{
+    const gate=new PeerRetryWindow(), seen:string[]=[];
+    let failures=0;
+    await gate.run("p",queueItems(5),()=>true,async item=>{
+      seen.push(item.id);
+      if(item.id==="0")throw Error("vault");
+      return item.id==="2"?"failed":"sent";
+    },()=>{failures++;});
+    expect(seen).toEqual(["0","1","2"]);
+    expect(failures).toBe(1);
+  });
+  it("does not continue after stop during a pending attempt",async()=>{
+    const gate=new PeerRetryWindow(), seen:string[]=[];
+    let active=true;
+    await gate.run("p",queueItems(5),()=>active,async item=>{
+      seen.push(item.id);active=false;return "skipped";
+    },()=>{});
+    expect(seen).toEqual(["0"]);
+  });
+});

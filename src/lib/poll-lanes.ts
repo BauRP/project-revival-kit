@@ -1,6 +1,6 @@
 import { waitForTransportTasks } from "./transport-startup";
 
-type Lane = "status" | "inbound" | "outbound" | "media";
+type Lane = "status" | "inbound" | "outbound" | "media" | "recovery";
 type LaneWork = (active: () => boolean) => Promise<void>;
 
 /** Independent bounded single-flight maintenance lanes.
