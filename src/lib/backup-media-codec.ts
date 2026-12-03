@@ -4,6 +4,9 @@
  * concatenation remains EXACTLY the legacy encoded file representation.
  * No additional dependencies, no change to on-disk backup compatibility.
  */
+import type { BlobRecord } from "./dexie-db";
+import { createCompletedBlobReader, PROTECTED_BLOB_CHUNK_BYTES } from "./protected-blob-format";
+
 const BASE64_CHUNK_BYTES = 3 * 32 * 1024;
 const BASE64_CHUNK_CHARS = (BASE64_CHUNK_BYTES / 3) * 4;
 
@@ -15,37 +18,78 @@ function latin1(bytes: Uint8Array): string {
   return text;
 }
 
-export async function encodePortableMedia(blob: Blob): Promise<string> {
-  if (!(blob instanceof Blob)) throw new Error("Invalid backup Blob");
+/** Encode bounded owned byte ranges, authenticating even a zero-byte file. */
+async function encodeReader(size: number, read: (start: number, end: number) => Promise<Uint8Array>): Promise<string> {
   const segments: string[] = [];
-  for (let offset = 0; offset < blob.size; offset += BASE64_CHUNK_BYTES) {
-    const part = new Uint8Array(await blob.slice(
-      offset, Math.min(blob.size, offset + BASE64_CHUNK_BYTES),
-    ).arrayBuffer());
-    try { segments.push(btoa(latin1(part))); }
-    finally { part.fill(0); }
+  for (let offset = 0; offset < size || (size === 0 && offset === 0); offset += BASE64_CHUNK_BYTES) {
+    const end = Math.min(size, offset + BASE64_CHUNK_BYTES);
+    const part = await read(offset,end);
+    try {
+      if (part.length !== end-offset) throw new Error("Backup attachment range length mismatch");
+      segments.push(btoa(latin1(part)));
+    } finally { part.fill(0); }
   }
   return segments.join("");
 }
+export async function encodePortableMedia(blob: Blob): Promise<string> {
+  if (!(blob instanceof Blob)) throw new Error("Invalid backup Blob");
+  return encodeReader(blob.size,async (start,end)=>new Uint8Array(await blob.slice(start,end).arrayBuffer()));
+}
 
-/** Decodes at most 96 KiB of temporary data at a time (not the full media). */
+/** Export the immutable database snapshot directly from its authenticated
+ * reader, without constructing an additional full plaintext Blob. */
+export async function encodeStoredPortableMedia(row: BlobRecord,key: CryptoKey|null): Promise<string> {
+  const reader=createCompletedBlobReader(key,row);
+  try { return await encodeReader(row.size,reader.read); }
+  finally { reader.close(); }
+}
+
+function decodeCanonical(segment: string): string {
+  let decoded: string;
+  try { decoded=atob(segment); }
+  catch { throw new Error("Invalid backup Base64 data"); }
+  if (btoa(decoded)!==segment) throw new Error("Noncanonical backup Base64 data");
+  return decoded;
+}
+
+/** A bounded random-access reader for the existing portable Base64 format.
+ * Round outward to complete Base64 groups then copy only the requested bytes.
+ * The caller owns and must wipe the returned array. */
+export function portableMediaRangeReader(encoded: string,size: number) {
+  if (typeof encoded!=="string" || !Number.isSafeInteger(size) || size<0 ||
+      encoded.length!==4*Math.ceil(size/3))
+    throw new Error("Invalid backup attachment length");
+  return async (start: number,end: number): Promise<Uint8Array<ArrayBuffer>> => {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start<0 || end<start || end>size || end-start>PROTECTED_BLOB_CHUNK_BYTES)
+      throw new Error("Invalid backup attachment range");
+    if (start===end) return new Uint8Array(0);
+    const first=Math.floor(start/3)*3;
+    const last=Math.ceil(end/3)*3;
+    const decoded=decodeCanonical(encoded.slice(first/3*4,last/3*4));
+    if (decoded.length!==Math.min(size,last)-first) throw new Error("Backup attachment range length mismatch");
+    const bytes=new Uint8Array(end-start);
+    for(let i=0;i<bytes.length;i++) bytes[i]=decoded.charCodeAt(start-first+i);
+    return bytes;
+  };
+}
+
+/** Compose immutable Blob parts, wiping each mutable array immediately.
+ * Refuse internal padding or noncanonical data even outside import validation. */
 export function decodePortableMedia(encoded: string, mime: string): Blob {
   if (typeof encoded !== "string") throw new Error("Invalid backup attachment");
   if (encoded.length % 4 !== 0) throw new Error("Invalid backup Base64 alignment");
-  const parts: BlobPart[] = [];
-  try {
-    for (let offset = 0; offset < encoded.length; offset += BASE64_CHUNK_CHARS) {
-      let segment: string;
-      try { segment = atob(encoded.slice(offset, offset + BASE64_CHUNK_CHARS)); }
-      catch { throw new Error("Invalid backup Base64 data"); }
-      const bytes = new Uint8Array(segment.length);
+  const parts: Blob[] = [];
+  for (let offset = 0; offset < encoded.length; offset += BASE64_CHUNK_CHARS) {
+    const end=Math.min(encoded.length,offset+BASE64_CHUNK_CHARS);
+    const segment=decodeCanonical(encoded.slice(offset,end));
+    if (end<encoded.length && segment.length!==BASE64_CHUNK_BYTES)
+      throw new Error("Invalid internal backup Base64 padding");
+    const bytes = new Uint8Array(segment.length);
+    try {
       for (let i = 0; i < segment.length; i++) bytes[i] = segment.charCodeAt(i);
-      parts.push(bytes);
-    }
-    return new Blob(parts, { type: mime });
-  } finally {
-    // Blob construction copies the input. Clear owned chunks on success
-    // and on decoding failure, not the returned Blob.
-    for (const part of parts) if (part instanceof Uint8Array) part.fill(0);
+      parts.push(new Blob([bytes]));
+    } finally { bytes.fill(0); }
   }
+  return new Blob(parts, { type: mime });
 }

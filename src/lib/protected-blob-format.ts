@@ -28,7 +28,7 @@ export function validStoredBlobShape(row: Shape): boolean {
     /^[a-f0-9]{32}$/.test(row.storageId) && row.size <= MAX_BYTES &&
     row.data.type === PROTECTED_BLOB_MIME && row.data.size === row.size + count(row.size) * OVERHEAD;
 }
-function metadata(row: BlobRecord): void {
+function metadata(row: Omit<BlobRecord,"data">): void {
   if (!validBlobFileId(row.fileId) ||
       typeof row.name !== "string" || !row.name || row.name.length > 255 ||
       /[\u0000-\u001f\u007f]/.test(row.name) ||
@@ -49,27 +49,40 @@ export function newBlobGeneration(): string {
 export async function sealCompletedBlob(
   key: CryptoKey, row: BlobRecord, active: () => boolean = () => true,
 ): Promise<BlobRecord> {
-  const check = () => {
-    if (!active()) throw new Error("Attachment encryption cancelled");
-  };
-  check();
-  metadata(row);
+  if (!active()) throw new Error("Attachment encryption cancelled");
   if (isProtectedBlobRow(row) || !validStoredBlobShape(row))
     throw new Error("Cannot seal malformed attachment");
+  const {data,...source}=row;
+  return sealCompletedBlobFromReader(key,source,async (start,end)=>
+    new Uint8Array(await data.slice(start,end).arrayBuffer()),active);
+}
+
+/** Restore can feed authenticated encryption directly from portable Base64
+ * ranges; never retain a whole plaintext Blob alongside the encrypted result. */
+export async function sealCompletedBlobFromReader(
+  key: CryptoKey, row: Omit<BlobRecord,"data">,
+  read: (start:number,end:number)=>Promise<Uint8Array<ArrayBuffer>>,
+  active:()=>boolean=()=>true,
+): Promise<BlobRecord> {
+  const check=()=>{if(!active()) throw new Error("Attachment encryption cancelled");};
+  check();
+  metadata(row);
+  if (isProtectedBlobRow(row)) throw new Error("Cannot seal protected attachment metadata");
   const { legacyMigrationToken: _claim, ...source } = row;
-  const stored: BlobRecord = { ...source, encrypted: 1, storageId: newBlobGeneration() };
+  const stored: BlobRecord = { ...source, data:new Blob([]), encrypted: 1, storageId: newBlobGeneration() };
   const parts: BlobPart[] = [];
   for (let index = 0; index < count(row.size); index++) {
     check();
     const offset = index * PROTECTED_BLOB_CHUNK_BYTES;
-    const plain = await row.data.slice(offset, offset + PROTECTED_BLOB_CHUNK_BYTES).arrayBuffer();
-    const expected = new Uint8Array(plain);
+    const end=Math.min(row.size,offset+PROTECTED_BLOB_CHUNK_BYTES);
+    const expected=await read(offset,end);
     let actual: Uint8Array | undefined;
     try {
       check();
+      if (expected.length!==end-offset) throw new Error("Attachment source range length mismatch");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const cipher = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, plain,
+        { name: "AES-GCM", iv, additionalData: aad(stored, index), tagLength: 128 }, key, expected,
       );
       check();
       // Verify before a caller can commit the new representation.

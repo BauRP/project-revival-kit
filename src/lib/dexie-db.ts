@@ -22,7 +22,7 @@ import { decodePortableHistory } from "./backup-protected-history";
 import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
 import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
-import { encodePortableMedia, decodePortableMedia } from "./backup-media-codec";
+import { encodeStoredPortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting } from "./media-cache-policy";
 import { platform } from "./platform";
@@ -1018,7 +1018,6 @@ async function assertExportPreflight(): Promise<void> {
 }
 
 export async function exportDexieDump(): Promise<DexieDump> {
-  await assertExportPreflight();
   // A portable archive must represent ONE committed database state. Reading
   // each table outside a transaction may mix a deleted message with its
   // previously live attachment, or miss a newly added privacy tombstone.
@@ -1027,6 +1026,8 @@ export async function exportDexieDump(): Promise<DexieDump> {
   const { contacts: storedContacts, messages, outbox, lifecycle, blobs } = await dxdb.transaction(
     "r", [dxdb.contacts, dxdb.messages, dxdb.outbox, dxdb.lifecycle, dxdb.blobs],
     async () => {
+      // Budget and materialization use the same committed snapshot.
+      await assertExportPreflight();
       const [contacts, messages, outbox, lifecycle, blobs] = await Promise.all([
         dxdb.contacts.toArray(),
         dxdb.messages.toArray(),
@@ -1095,7 +1096,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
       name: b.name,
       size: b.size,
       storedAt: b.storedAt,
-      dataB64: await encodePortableMedia((await revealCompletedBlob(b)).data),
+      dataB64: await encodeStoredPortableMedia(b,isProtectedBlobRow(b) ? await dexieContactKey() : null),
     });
   }
   return {

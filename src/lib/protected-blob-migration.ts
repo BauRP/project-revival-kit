@@ -4,8 +4,8 @@
  * plaintext or silently leave an attachment missing.
  */
 import type { BlobRecord, DexieDump } from "./dexie-db";
-import { isProtectedBlobRow, validStoredBlobShape, sealCompletedBlob } from "./protected-blob-format";
-import { decodePortableMedia } from "./backup-media-codec";
+import { isProtectedBlobRow, validStoredBlobShape, sealCompletedBlobFromReader } from "./protected-blob-format";
+import { portableMediaRangeReader } from "./backup-media-codec";
 import { consumedMediaKey } from "./one-time-policy";
 
 export interface MediaReference { id: string; fileId?: string | null }
@@ -37,11 +37,12 @@ export async function prepareRestoredMedia(
     if (!selected.has(b.fileId)) continue;
     // Explicit fields only; portable input cannot supply local migration state.
     const mimeType = b.mimeType || "application/octet-stream";
-    const row: BlobRecord = {
+    const row: Omit<BlobRecord,"data"> = {
       fileId: b.fileId, mimeType, name: b.name, size: b.size,
-      storedAt: b.storedAt ?? 0, data: decodePortableMedia(b.dataB64, mimeType),
+      storedAt: b.storedAt ?? 0,
     };
-    prepared.set(b.fileId, await sealCompletedBlob(key, row));
+    prepared.set(b.fileId, await sealCompletedBlobFromReader(key,row,
+      portableMediaRangeReader(b.dataB64,b.size)));
   }
   return prepared;
 }

@@ -537,3 +537,8 @@ trivo-sync-elite-main/
 ## 97. Событийное восстановление очереди Tor (2026-12-03)
 
 - Verified not-ready→ready status wakes inbound replay and outbound drain immediately; queue-only text/scheduled/profile/reaction/control dispatch wakes the same durable outbox after commit, never awaits sockets. Foreground requests fresh native status via tracked lane before recovery; periodic polling remains fallback. PollLanes explicit wake coalesces to one pending callback per lane, generation-scoped, discarded on stop; periodic runs do not accumulate. Ready→not-ready invalidates old reachability observations, clears cached peers. No extra queue/identity/protocol/storage/dependency changes. Still requires active WebView for user outbound processing. Three regression tests. CI pending.
+
+
+## 98. Потоковая обработка резервных копий (2026-12-03)
+
+- Export reads the original immutable snapshot through createCompletedBlobReader, not a full decrypted Blob, including authenticated empty records. Android restore feeds bounded canonical Base64 ranges directly to the existing AES-GCM chunk container, validating exact length, round-trip and wiping each owned buffer. Browser restore composes immutable chunks and wipes mutable buffers immediately; rejects noncanonical and internally padded Base64. Export preflight count/size and materialization now share the same read transaction. Existing portable V3, encrypted binary format, atomic merge, privacy markers, size cap and keys unchanged. Archive JSON/Base64 still held in memory; no claim of unlimited streaming. Three targeted regressions; CI pending.
