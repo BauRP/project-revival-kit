@@ -174,3 +174,16 @@ it("reuses only the exact authenticated attachment parent and rejects corrupted 
   expect(await proofs.authenticate(consumed)).toBe(true);
   expect(proofs.matches(original)).toBe(false);
 });
+
+
+import { preserveConsumedMediaOnWrite } from "../one-time-policy";
+it("keeps protected text readable when the canonical consumption marker clears a late attachment",async()=>{
+  const k=await key(15);
+  const sealed=await prepareMessageBody(msg,async()=>k);
+  const consumed=preserveConsumedMediaOnWrite(sealed,undefined,{data:"damaged marker"});
+  const opened=await openMessageBody(consumed,async()=>k);
+  expect(opened.text).toBe(msg.text);
+  expect(opened.media).toBeUndefined();
+  expect(opened.oneTimeConsumed).toBe(true);
+  expect(sameMessageBody(consumed,sealed)).toBe(false);
+});

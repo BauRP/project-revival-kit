@@ -90,3 +90,15 @@ it("does not authorize malformed non-object persisted message rows", () => {
     expect(canExposeOrdinaryAttachment(row,100)).toBe(false);
   }
 });
+
+
+import { preserveConsumedMediaOnWrite } from "../one-time-policy";
+it("never restores consumed media through delayed local writes or new single-use references",()=>{
+  const original={id:"m",text:"hello",media:{fileId:"f"},oneTimeConsumed:false};
+  expect(preserveConsumedMediaOnWrite(original,undefined,undefined)).toBe(original);
+  for (const marker of [{data:{consumed:false}},{data:"damaged"}])
+    expect(preserveConsumedMediaOnWrite(original,undefined,marker)).toEqual({...original,media:undefined,oneTimeConsumed:true});
+  expect(preserveConsumedMediaOnWrite(original,{oneTimeConsumed:true},undefined))
+    .toEqual({...original,media:undefined,oneTimeConsumed:true});
+  expect(()=>preserveConsumedMediaOnWrite(original,{oneTimeConsumed:"true"},undefined)).toThrow();
+});

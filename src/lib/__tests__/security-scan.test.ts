@@ -346,3 +346,11 @@ it("rejects ambiguous provider filenames and additional active document roots",(
     expect(inspectAttachmentHeader("notes.txt","text/plain",new TextEncoder().encode(source)).safe).toBe(false);
   expect(simulateSecurityScan("holiday photo.jpg").safe).toBe(true);
 });
+
+
+it("rejects Windows alternate-stream names and disguised active shortcuts before opening",()=>{
+  for(const name of ["report.txt:payload","invoice.url","invoice.url.pdf","document.scf.txt","run.sct","control.cpl","script.jse","script.vbe","script.wsh"])
+    expect(simulateSecurityScan(name).safe).toBe(false);
+  expect(simulateSecurityScan("ordinary report.txt").safe).toBe(true);
+  expect(inspectAttachmentHeader("shortcut.url.txt","text/plain",new TextEncoder().encode("text")).safe).toBe(false);
+});

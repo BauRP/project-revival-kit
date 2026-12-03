@@ -163,11 +163,11 @@ export function simulateSecurityScan(
   if (normalized.trim() !== normalized || /[. ]$/.test(normalized) ||
       normalized.split(".").slice(1).some(part => part.length === 0 || part.trim() !== part))
     return { safe: false, threatType: "malware", fileName };
-  const dangerousExtension = /\.(exe|bat|cmd|scr|pif|vbs|js|mjs|cjs|wsf|com|ps1|psm1|sh|bash|command|reg|lnk|desktop|svg|svgz|html?|xhtml|hta|apk|jar|dex|so|dll|msi)$/i;
-  const dangerousMiddle = /\.(exe|bat|cmd|scr|pif|vbs|js|mjs|cjs|wsf|com|ps1|psm1|sh|bash|command|reg|lnk|desktop|hta|apk|jar|dex|so|dll|msi)\./i;
+  const dangerousExtension = /\.(exe|bat|cmd|scr|pif|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|com|ps1|psm1|sh|bash|command|reg|lnk|url|scf|sct|cpl|desktop|svg|svgz|html?|xhtml|hta|apk|jar|dex|so|dll|msi)$/i;
+  const dangerousMiddle = /\.(exe|bat|cmd|scr|pif|vbs|vbe|js|jse|mjs|cjs|wsf|wsh|com|ps1|psm1|sh|bash|command|reg|lnk|url|scf|sct|cpl|desktop|hta|apk|jar|dex|so|dll|msi)\./i;
   if (!normalized || normalized.length > 255 ||
       /[\u0000-\u001f\u007f\\/\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(normalized) ||
-      dangerousExtension.test(normalized) || dangerousMiddle.test(normalized))
+      /[:]/.test(normalized) || dangerousExtension.test(normalized) || dangerousMiddle.test(normalized))
     return { safe: false, threatType: "malware", fileName };
 
   return { safe: true, fileName };

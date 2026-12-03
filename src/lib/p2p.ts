@@ -9,7 +9,7 @@ import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateS
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
-import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
+import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat, isIndependentLifecycleRecord } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
@@ -145,10 +145,12 @@ export async function saveLocalMessage(msg: P2PMessage): Promise<void> {
     // message when reusing an existing ID. Edits retain their own update path.
     if (previous && (previous.from !== msg.from || previous.to !== msg.to))
       throw new Error("Local message ID belongs to another conversation");
-    const safe = previous
-      ? { ...prepared, status: advanceDeliveryStatus(previous.status, msg.status) }
-      : prepared;
-    await dxdb.messages.put(safe as unknown as StoredMessage);
+    const fileId=messageMediaFileId(prepared);
+    const marker=fileId ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
+    const safe=preserveConsumedMediaOnWrite(prepared,previous,marker);
+    await dxdb.messages.put(previous
+      ? {...safe,status:advanceDeliveryStatus(previous.status,msg.status)}
+      : safe);
   });
 }
 

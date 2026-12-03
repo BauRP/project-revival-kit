@@ -82,7 +82,7 @@ import { validateIncomingFriendRequest, shouldApplyIncomingFriendRequest } from 
 import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, redactLocalMessage, isExpectedIncomingAttachment, matchesIncomingChunkManifest, mayPersistIncomingChunkFromRows, hasAuthorizedAttachmentParent, mayShareOutgoingAttachment } from "./message-deletion-policy";
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody, AttachmentParentProofs } from "./protected-message-body";
-import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
+import { consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
@@ -1312,7 +1312,14 @@ async function commitDispatch(rawId: string, payload: Record<string, unknown>): 
         } else {
           const existing = await dxdb.messages.get(id);
           if (!existing) {
-            await dxdb.messages.add(preparedMessage!);
+            // A signed new message may reference an already consumed file.
+            // Preserve the text and single-use shell, not a renewed view.
+            // Ordinary shared references retain metadata for exact duplicate
+            // matching; the canonical marker still denies their media access.
+            const fileId=messageMediaFileId(preparedMessage);
+            const marker=fileId && validated.oneTimeView===true
+              ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
+            await dxdb.messages.add(preserveConsumedMediaOnWrite(preparedMessage!,undefined,marker));
             fresh = true;
           } else if (!duplicateMessageMatches(useAuthenticatedBody(existing, messageSnapshot, openedMessage), validated)) {
           // A collision from another sender is NOT a successful duplicate.

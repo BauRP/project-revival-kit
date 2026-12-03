@@ -81,3 +81,19 @@ export function canExposeOrdinaryAttachment(message: unknown, now = Date.now()):
   return !isPrivateOneTimeAttachment(row) && row.blocked !== true &&
     isMessageWithinRetention(row, now);
 }
+
+
+/** A delayed local writer must never restore previously consumed media.
+ * Accept only the canonical marker read by the caller in its transaction.
+ * Clearing the descriptor is a legal monotonic transition of body format 3.
+ * Do not silently repair malformed consumption flags. */
+export function preserveConsumedMediaOnWrite<T extends {media?:unknown;oneTimeConsumed?:unknown}>(
+  prepared:T, previous: {oneTimeConsumed?:unknown} | undefined, marker:unknown,
+): T {
+  for (const flag of [prepared.oneTimeConsumed,previous?.oneTimeConsumed])
+    if (flag!==undefined && typeof flag!=="boolean") throw new Error("Invalid consumption state");
+  if (prepared.oneTimeConsumed===true || previous?.oneTimeConsumed===true ||
+      hasStoredConsumedMediaMarker(marker))
+    return {...prepared,media:undefined,oneTimeConsumed:true};
+  return prepared;
+}
