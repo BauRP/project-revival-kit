@@ -42,7 +42,7 @@ export function scheduledMaintenanceWakeAt(item: ScheduledRetryState, now = Date
   return Math.min(delivery, item.deleteAt);
 }
 export function nextScheduledExpiryRetry<T extends ScheduledRetryState>(item: T, now: number,
-  authenticatedExpiry = false): T {
+  authenticatedExpiry = false): T & { expiryRetryAt: number } {
   if (!Number.isSafeInteger(now) || now <= 0 ||
       (!scheduledExpiryObserved(item, now) && !authenticatedExpiry) ||
       !Number.isSafeInteger(item.deleteAt) || item.deleteAt! <= item.scheduledAt)

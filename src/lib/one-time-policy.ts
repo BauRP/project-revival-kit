@@ -78,7 +78,7 @@ export function isPrivateOneTimeAttachment(message: unknown): boolean {
 export function canExposeOrdinaryAttachment(message: unknown, now = Date.now()): boolean {
   if (!message || typeof message !== "object" || Array.isArray(message)) return false;
   const row = message as Record<string, unknown>;
-  return !isPrivateOneTimeAttachment(row) && row.blocked !== true &&
+  return !isPrivateOneTimeAttachment(row) && (row.blocked === undefined || row.blocked === false) &&
     isMessageWithinRetention(row, now);
 }
 

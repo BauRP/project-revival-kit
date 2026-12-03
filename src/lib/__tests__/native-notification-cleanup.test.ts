@@ -13,7 +13,7 @@ vi.mock("@/lib/translation-config", () => ({
 vi.mock("@/lib/platform", () => ({ isNative: () => true }));
 vi.mock("@/lib/safe-storage", () => ({ isStorageAvailable: () => true }));
 
-import { clearPrivateNotifications, notifyIncomingMessage } from "../notifications";
+import { clearPrivateNotifications, notifyIncomingMessage, startNativeNotificationRecovery } from "../notifications";
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 describe("native notification cleanup", () => {
@@ -165,6 +165,64 @@ it("requires successful tray recovery after repeated withdrawal failure before n
   } finally {
     calls.getPending.mockResolvedValue({notifications:[]});
     calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+    await clearPrivateNotifications();
+    warn.mockRestore();
+  }
+});
+
+
+it("recovers a failed tray cleanup on foreground return without another incoming message",async()=>{
+  vi.useFakeTimers();
+  const doc=Object.assign(new EventTarget(),{hidden:true});
+  vi.stubGlobal("document",doc);
+  calls.getPending.mockRejectedValueOnce(Error("bridge unavailable")).mockResolvedValue({notifications:[]});
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  const stop=startNativeNotificationRecovery();
+  try {
+    await expect(clearPrivateNotifications()).rejects.toThrow("Unable to clear");
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(calls.getPending).toHaveBeenCalledOnce();
+    doc.hidden=false;
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.getPending).toHaveBeenCalledTimes(2);
+    expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(calls.getPending).toHaveBeenCalledTimes(2);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    stop();
+    calls.getPending.mockResolvedValue({notifications:[]});
+    await clearPrivateNotifications();
+    vi.useRealTimers();
+  }
+});
+
+it("withdraws another already-submitted alert when a concurrent withdrawal fails",async()=>{
+  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  calls.cancel.mockRejectedValueOnce(Error("busy")).mockRejectedValueOnce(Error("busy")).mockResolvedValue(undefined);
+  let first!:()=>void,second!:()=>void,enteredFirst!:()=>void,enteredSecond!:()=>void;
+  const a=new Promise<void>(resolve=>{enteredFirst=resolve;});
+  const b=new Promise<void>(resolve=>{enteredSecond=resolve;});
+  calls.schedule.mockImplementationOnce(()=>new Promise<void>(resolve=>{first=resolve;enteredFirst();}))
+    .mockImplementationOnce(()=>new Promise<void>(resolve=>{second=resolve;enteredSecond();}));
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  try {
+    const invalid=notifyIncomingMessage("Peer","Private",{},vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null));
+    await a;
+    const other=notifyIncomingMessage("Other","Private");
+    await b;
+    first();await invalid;
+    second();await other;
+    const id=calls.schedule.mock.calls[1][0].notifications[0].id;
+    expect(calls.cancel).toHaveBeenCalledTimes(3);
+    expect(calls.cancel).toHaveBeenLastCalledWith({notifications:[{id}]});
+  } finally {
     await clearPrivateNotifications();
     warn.mockRestore();
   }

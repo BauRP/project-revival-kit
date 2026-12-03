@@ -5,6 +5,7 @@ import type { P2PMessage } from "../p2p";
 const calls = vi.hoisted(() => ({
   subscribe: vi.fn(), unsubscribe: vi.fn(), meta: vi.fn(), message: vi.fn(),
   marker: vi.fn(), preferences: vi.fn(), blocked: vi.fn(), notify: vi.fn(),
+  recovery: vi.fn(), stopRecovery: vi.fn(),
 }));
 vi.mock("../p2p", () => ({ onP2PMessage: calls.subscribe, getChatMeta: calls.meta }));
 vi.mock("../dexie-db", () => ({
@@ -15,7 +16,8 @@ vi.mock("../dexie-db", () => ({
 }));
 vi.mock("../chat-preferences", () => ({ getChatPreferences: calls.preferences }));
 vi.mock("../contacts-filter", () => ({ shouldBlockIncoming: calls.blocked }));
-vi.mock("../notifications", () => ({ notifyIncomingMessage: calls.notify }));
+vi.mock("../notifications", () => ({ notifyIncomingMessage: calls.notify,
+  startNativeNotificationRecovery: calls.recovery }));
 
 import { startIncomingNotificationMonitor } from "../incoming-notifications";
 const self = onionFromPublicKey(new Uint8Array(32).fill(1));
@@ -32,6 +34,7 @@ beforeEach(() => {
     receive = callback;
     return calls.unsubscribe;
   });
+  calls.recovery.mockReturnValue(calls.stopRecovery);
   calls.meta.mockResolvedValue({ friendName: "Test peer" });
   calls.message.mockResolvedValue(message);
   calls.marker.mockResolvedValue(undefined);
@@ -52,6 +55,8 @@ describe("workspace-wide local notifications", () => {
     await receive(message);
     expect(calls.notify).toHaveBeenCalledOnce();
     expect(calls.unsubscribe).toHaveBeenCalledOnce();
+    expect(calls.recovery).toHaveBeenCalledOnce();
+    expect(calls.stopRecovery).toHaveBeenCalledOnce();
   });
   it("ignores foreign, silent, blocked, muted, expired and deleted messages", async () => {
     const stop = startIncomingNotificationMonitor(self);

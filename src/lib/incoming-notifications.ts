@@ -11,7 +11,7 @@ import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-polic
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
-import { notifyIncomingMessage } from "./notifications";
+import { notifyIncomingMessage, startNativeNotificationRecovery } from "./notifications";
 import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
 import { openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 
@@ -19,6 +19,7 @@ type Policy = Omit<NotificationPolicyInput, "enabled">;
 
 export function startIncomingNotificationMonitor(self: string): () => void {
   let active = true;
+  const stopRecovery = startNativeNotificationRecovery();
   const attempted = new Set<string>();
   const inFlight = new Set<string>();
   const unsubscribe = onP2PMessage(async (message: P2PMessage) => {
@@ -108,5 +109,6 @@ export function startIncomingNotificationMonitor(self: string): () => void {
     attempted.clear();
     inFlight.clear();
     unsubscribe();
+    stopRecovery();
   };
 }

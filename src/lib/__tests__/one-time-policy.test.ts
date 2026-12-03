@@ -102,3 +102,9 @@ it("never restores consumed media through delayed local writes or new single-use
     .toEqual({...original,media:undefined,oneTimeConsumed:true});
   expect(()=>preserveConsumedMediaOnWrite(original,{oneTimeConsumed:"true"},undefined)).toThrow();
 });
+
+it("does not expose ordinary attachments with a malformed persisted block flag",()=>{
+  for(const blocked of [null,"false","true",0,1,{},[]])
+    expect(canExposeOrdinaryAttachment({blocked},100)).toBe(false);
+  expect(canExposeOrdinaryAttachment({blocked:false},100)).toBe(true);
+});

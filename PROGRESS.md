@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-544 / `7a9f6f8885b9fd00109b53847ce531ae2dcc30af`, completed/success; +0,2 п.п. предыдущего пакета подтверждены один раз, 96,0%. Текущий A/B пакет: authenticated scheduled expiry reserves canonical tombstone before cleanup; monotonic expiry recovery after clock rollback, local-support admission and declined-sender backoff. Предварительно 96,2% (+0,2 п.п.), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-544 / `7a9f6f8885b9fd00109b53847ce531ae2dcc30af`, completed/success, 96,0%. Build-545 / `14bcbc64d972a4b09e98e346fc836c0758cd8c2a` completed/failure: 932/932 unit passed, TypeScript TS2339 в scheduled-policy.test.ts (generic return type), Android/publish skipped. Исправлена сигнатура результата без отключения теста. Текущий A/B пакет: foreground + 30s private notification recovery, concurrent stale alert withdrawal, fail-closed malformed attachment block flags. Предварительно 96,3% (+0,3 п.п. от Build-544, +0,1 текущего пакета), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **96,0%**, Build-544 success. Предварительно **96,2%** (+0,2 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **96,0%**, Build-544 success. Предварительно **96,3%** (+0,3 п.п. от подтверждённой базы, +0,1 текущего пакета); Build-545 failure, exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -52,11 +52,11 @@
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,6%** · 0
 
-**9. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **62,4%** · 0
+**9. Уведомления**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **62,2%** · 🟩 +1,0% (предв.) → 63,2%
 
-**10. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **62,2%** · 0
+**10. Одноразовые вложения**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **62,4%** · 🟩 +0,3% (предв.) → 62,7%
 
 **11. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,3%** · 0
@@ -88,9 +88,17 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 4, 17, 14, 8, 7, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 4, 17, 8, 14, 7, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 96,0% · **Предварительная:** 96,2% · **Прирост текущего пакета:** +0,2 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 96,0% · **Предварительная:** 96,3% · **Прирост текущего пакета:** +0,1 п.п. (предв.); предыдущие +0,2 п.п. не подтверждены.
+
+## 2026-12-03 — восстановление приватного tray и исправление Build-545
+
+- Build-545 exact 14bcbc64d972a4b09e98e346fc836c0758cd8c2a [failure](https://github.com/BauRP/project-revival-kit/actions/runs/47134108838): audit success, 932/932 unit, TS2339 scheduled-policy.test.ts:424; return type now T & { expiryRetryAt:number }, unchanged runtime behavior/tests. Android/publish not reached.
+- A/ID8: signed-in workspace owns native cleanup monitor, immediate visible startup/foreground wake and 30s visible-only retry when required, no bridge work for healthy tray, teardown removes listener/timer. Concurrent targeted withdrawal failure no longer exempts already submitted alerts from individual withdrawal unless global cleanup owns them. OS refusal/destroyed WebView still cannot guarantee cleanup.
+- B/ID14: ordinary attachment visibility rejects malformed block flags, literal false/undefined unchanged. No schema/wire/key changes. 3 new targeted tests plus monitor lifecycle assertion, 10 files. No local full checkout/Gradle/Vitest; exact CI pending.
+- Five-run comparison 541–545: 4/5 first-pass success, one TS failure after 932 unit passed; successful wall time 355/371/348/503s, mean 394.25s vs earlier 384.7s (+2.5%); failed 43s. Functional outcomes: profile retry, notification cleanup, inbox replay, reaction isolation, native listener repair, backup listing and schedule expiry (last pending full CI). No repeat of missing vi import; new generic type mismatch. No gates removed.
+- Preliminary ID8 +1,0, ID14 +0,3, overall +0,1 p.p.; cumulative 96,3% vs 96,0% confirmed. Autonomous user outbound when WebView destroyed remains unfinished. Personal devices separate.
 
 ## 2026-12-03 — необратимое истечение расписания и локальный допуск
 

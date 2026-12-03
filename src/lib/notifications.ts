@@ -68,6 +68,26 @@ export function clearPrivateNotifications(): Promise<void> {
   return work;
 }
 
+/** Recover a failed OS cleanup even if no new message arrives. The signed-in
+ * workspace owns this monitor; no work is scheduled after its teardown.
+ * A healthy tray causes no native bridge calls. */
+export function startNativeNotificationRecovery(): () => void {
+  if (!isNative() || typeof document === "undefined") return () => {};
+  const recover = () => {
+    if (document.hidden || !nativeCleanupRequired || clearingNotifications) return;
+    void clearPrivateNotifications().catch(() => {
+      console.warn("[notifications] private tray recovery deferred");
+    });
+  };
+  document.addEventListener("visibilitychange", recover);
+  const timer = setInterval(recover, 30_000);
+  recover();
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", recover);
+  };
+}
+
 /** Persist a notification setting before reporting the new state to the UI. */
 export function saveNotificationPreference(
   key: "trivo-notifications" | "trivo-hide-content", value: boolean,
@@ -114,7 +134,10 @@ export async function notifyIncomingMessage(
     return;
   }
   const revision = notificationRevision;
-  const stillCurrent = () => revision === notificationRevision && !clearingNotifications && !nativeCleanupRequired;
+  // Separate tray-wide ownership from admission. A concurrent withdrawal
+  // failure revokes admission but does not itself own other posted alerts.
+  const ownsWithdrawal = () => revision === notificationRevision && !clearingNotifications;
+  const stillCurrent = () => ownsWithdrawal() && !nativeCleanupRequired;
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
     return stillCurrent() && current !== null && shouldNotifyChat({
@@ -188,21 +211,21 @@ export async function notifyIncomingMessage(
     try { await pending; }
     catch (error) {
       // Android may already have posted the alert before a bridge rejection.
-      if (stillCurrent()) await withdrawNativeNotification(id);
+      if (ownsWithdrawal()) await withdrawNativeNotification(id);
       throw error;
     }
     finally { nativeSchedules.delete(pending); }
     // A global privacy cleanup already owns its own tray-wide withdrawal.
     // Otherwise verify the durable state again after native scheduling.
     // A failed recheck is not permission to keep a private alert visible.
-    if (stillCurrent()) {
+    if (ownsWithdrawal()) {
       let allowed = false;
       try {
         const permission = await LocalNotifications.checkPermissions();
         allowed = permission.display === "granted" && await allowedNow() &&
           (hidePreview || !preference("trivo-hide-content", true));
       } catch { /* fail closed */ }
-      if (!allowed && stillCurrent()) await withdrawNativeNotification(id);
+      if ((!allowed || !stillCurrent()) && ownsWithdrawal()) await withdrawNativeNotification(id);
     }
   } catch (error) {
     console.warn("[notifications] unable to show notification", error);
