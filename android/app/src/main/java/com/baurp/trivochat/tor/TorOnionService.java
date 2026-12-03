@@ -110,10 +110,12 @@ public class TorOnionService extends Service {
 
     private final ExecutorService workers = Executors.newCachedThreadPool();
     private volatile NativeAckQueue ackQueue;
-    private final ScheduledExecutorService ackWorker = Executors.newSingleThreadScheduledExecutor();
+    private static final int ACK_PARALLELISM = 3;
+    private final ScheduledExecutorService ackWorker = Executors.newScheduledThreadPool(ACK_PARALLELISM);
     private final Object ackSocketLock = new Object();
     private final NativeSocketPool outboundSockets = new NativeSocketPool(32);
-    private Socket ackSocket;
+    // Access only under ackSocketLock; separate from user-message sockets.
+    private final Set<Socket> ackSockets = new java.util.HashSet<>();
     // Never spawn an unbounded number of blocked socket workers on hostile or
     // unreliable Tor circuits. Connections rejected here are NOT ACKed.
     private final Semaphore inboundSlots = new Semaphore(24, true);
@@ -147,8 +149,9 @@ public class TorOnionService extends Service {
             createChannel();
             acquireWakeLock();
             registerTorStatusReceiver();
-            ackQueue = new NativeAckQueue(new NativeAckDisk(getApplicationContext()));
-            ackWorker.scheduleWithFixedDelay(this::retryCommittedAck, 0, 2, TimeUnit.SECONDS);
+            ackQueue = new NativeAckQueue(new NativeAckDisk(getApplicationContext()), ACK_PARALLELISM);
+            for (int i = 0; i < ACK_PARALLELISM; i++)
+                ackWorker.scheduleWithFixedDelay(this::retryCommittedAck, 0, 2, TimeUnit.SECONDS);
         } catch (Throwable startupFailure) {
             lastError = "Tor service initialization failed: "
                     + startupFailure.getClass().getSimpleName()
@@ -253,9 +256,7 @@ public class TorOnionService extends Service {
     private void shutdown() {
         shuttingDown = true;
         if (ackQueue != null) ackQueue.close();
-        synchronized (ackSocketLock) {
-            Socks5Client.closeQuietly(ackSocket);
-        }
+        closeAckSockets();
         ackWorker.shutdownNow();
         reconnectHandler.removeCallbacksAndMessages(null);
         reconnectTask = null;
@@ -719,7 +720,7 @@ public class TorOnionService extends Service {
     private void closeServerSocket() {
         listenerLoopRunning.set(false);
         outboundSockets.invalidate();
-        synchronized (ackSocketLock) { Socks5Client.closeQuietly(ackSocket); }
+        closeAckSockets();
         try {
             if (serverSocket != null) serverSocket.close();
         } catch (IOException ignored) {
@@ -766,7 +767,7 @@ public class TorOnionService extends Service {
         if (serverSocket == active) {
             listenerLoopRunning.set(false);
             outboundSockets.invalidate();
-            synchronized (ackSocketLock) { Socks5Client.closeQuietly(ackSocket); }
+            closeAckSockets();
             publishStatus();
         }
     }
@@ -821,6 +822,13 @@ public class TorOnionService extends Service {
         }
     }
 
+    private void closeAckSockets() {
+        synchronized (ackSocketLock) {
+            for (Socket socket : ackSockets) Socks5Client.closeQuietly(socket);
+            ackSockets.clear();
+        }
+    }
+
     private void retryCommittedAck() {
         if (!networkReady()) return;
         final long generation = networkEpoch();
@@ -834,7 +842,7 @@ public class TorOnionService extends Service {
             synchronized (ackSocketLock) {
                 if (!networkReady() || !outboundSockets.current(generation)
                         || !entry.owner.equals(onionAddress)) return;
-                ackSocket = socket;
+                ackSockets.add(socket);
             }
             accepted = Socks5Client.sendFrame(socket, socksPort, entry.peer, VIRTUAL_PORT,
                     entry.frame, 20_000);
@@ -843,9 +851,9 @@ public class TorOnionService extends Service {
         } finally {
             Socks5Client.closeQuietly(socket);
             synchronized (ackSocketLock) {
-                if (ackSocket == socket) ackSocket = null;
+                ackSockets.remove(socket);
             }
-            queue.finish(entry, accepted && outboundSockets.current(generation), System.currentTimeMillis());
+            queue.finish(entry, accepted && outboundSockets.current(generation) && networkReady(), System.currentTimeMillis());
         }
     }
 

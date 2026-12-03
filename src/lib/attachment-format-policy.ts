@@ -77,10 +77,14 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
           [0x17, 0x72, 0x45, 0x38, 0x50, 0x90].every((byte, i) => header[4 + i] === byte));
     case "avi":
       return header.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI ";
-    case "aac":
-      // ADTS sync and layer bits; verify frequency index and frame header size.
-      return header.length >= 7 && header[0] === 0xff && (header[1] & 0xf6) === 0xf0 &&
-        ((header[2] >> 2) & 15) < 13;
+    case "aac": {
+      // ADTS sync/layer, sampling rate and declared frame/header lengths.
+      if (header.length < 7 || header[0] !== 0xff || (header[1] & 0xf6) !== 0xf0 ||
+          ((header[2] >> 2) & 15) >= 13) return false;
+      const headerBytes = (header[1] & 1) !== 0 ? 7 : 9;
+      const frameBytes = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5);
+      return header.length >= headerBytes && frameBytes > headerBytes;
+    }
     case "ole":
       // Compound File Binary Format (legacy Office), not macro inspection.
       return header.length >= 512 && starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1) &&
@@ -107,7 +111,9 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
       // that reason, since the actual stream can start beyond our prefix.
       return ascii(0, 4) === "fLaC" || (ascii(0, 3) === "ID3" && header.length >= 10);
     case "ogg":
-      return ascii(0, 4) === "OggS" && header.length >= 27 && header[4] === 0;
+      // The full segment table fits inside our bounded inspection prefix.
+      return ascii(0, 4) === "OggS" && header.length >= 27 && header[4] === 0 &&
+        (header[5] & 0xf8) === 0 && header.length >= 27 + header[26];
     case "mp4":
       // ISO BMFF / QuickTime may start with a padding or media atom.
       return header.length >= 8 &&

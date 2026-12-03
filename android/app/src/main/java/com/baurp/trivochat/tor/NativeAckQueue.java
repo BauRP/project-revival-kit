@@ -9,6 +9,8 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /** Bounded service-owned retry queue for already committed delivery ACKs.
  * Contains only sealed frames. Not a persistent user-message outbox.
@@ -21,11 +23,11 @@ public final class NativeAckQueue {
     private static final int MAX_ATTEMPTS = 5;
     private static final long TTL_MS = 10 * 60_000L;
     private final ArrayDeque<Entry> pending = new ArrayDeque<>();
-    private Entry inFlight;
+    private final Map<Entry, Long> inFlight = new LinkedHashMap<>();
+    private final int parallelism;
     private boolean closed;
     private boolean loaded;
     private boolean dirty;
-    private long flightStarted;
     private final Store store;
     public static final int MAX_JOURNAL_BYTES = 3 * 1024 * 1024;
     public interface Store {
@@ -33,7 +35,12 @@ public final class NativeAckQueue {
         void write(byte[] bytes) throws IOException;
     }
     public NativeAckQueue() { this(null); }
-    public NativeAckQueue(Store store) { this.store = store; }
+    public NativeAckQueue(Store store) { this(store, 1); }
+    public NativeAckQueue(Store store, int parallelism) {
+        if (parallelism < 1 || parallelism > 3) throw new IllegalArgumentException("ACK parallelism");
+        this.store = store;
+        this.parallelism = parallelism;
+    }
 
     private boolean load() {
         if (loaded) return true;
@@ -48,10 +55,11 @@ public final class NativeAckQueue {
         if (store == null) { dirty = false; return true; }
         try {
             List<Entry> snapshot = new ArrayList<>(pending);
-            if (inFlight != null) {
-                Entry reserved = new Entry(inFlight.owner, inFlight.peer, inFlight.frame, inFlight.created);
-                reserved.attempts = inFlight.attempts + 1;
-                reserved.due = flightStarted + (2000L << inFlight.attempts);
+            for (Map.Entry<Entry, Long> flight : inFlight.entrySet()) {
+                Entry e = flight.getKey();
+                Entry reserved = new Entry(e.owner, e.peer, e.frame, e.created);
+                reserved.attempts = e.attempts + 1;
+                reserved.due = flight.getValue() + (2000L << e.attempts);
                 if (reserved.attempts < MAX_ATTEMPTS) snapshot.add(reserved);
             }
             store.write(encode(snapshot));
@@ -128,12 +136,13 @@ public final class NativeAckQueue {
                 || frame.length() > MAX_FRAME_CHARS || now < 0) return false;
         if (!load() || (dirty && !flush())) return false;
         pending.removeIf(e -> expired(e, now));
-        if (inFlight != null && inFlight.owner.equals(owner) && inFlight.peer.equals(peer)
-                && inFlight.frame.equals(frame)) return true;
+        for (Entry e : inFlight.keySet()) {
+            if (e.owner.equals(owner) && e.peer.equals(peer) && e.frame.equals(frame)) return true;
+        }
         for (Entry e : pending) {
             if (e.owner.equals(owner) && e.peer.equals(peer) && e.frame.equals(frame)) return true;
         }
-        if (pending.size() + (inFlight == null ? 0 : 1) >= MAX_ENTRIES) return false;
+        if (pending.size() + inFlight.size() >= MAX_ENTRIES) return false;
         Entry added = new Entry(owner, peer, frame, now);
         pending.addLast(added);
         if (flush()) return true;
@@ -142,19 +151,18 @@ public final class NativeAckQueue {
     }
 
     public synchronized Entry take(String owner, long now) {
-        if (closed || owner == null || inFlight != null || !load() || (dirty && !flush())) return null;
+        if (closed || owner == null || inFlight.size() >= parallelism || !load() || (dirty && !flush())) return null;
         boolean removed = false;
         Iterator<Entry> iter = pending.iterator();
         while (iter.hasNext()) {
             Entry e = iter.next();
             if (expired(e, now) || !owner.equals(e.owner)) {
                 iter.remove(); removed = true;
-            } else if (e.due <= now) {
+            } else if (e.due <= now && !peerBusy(e.peer)) {
                 iter.remove();
-                inFlight = e;
-                flightStarted = now;
+                inFlight.put(e, now);
                 if (flush()) return e;
-                inFlight = null;
+                inFlight.remove(e);
                 pending.addFirst(e);
                 return null;
             }
@@ -163,9 +171,13 @@ public final class NativeAckQueue {
         return null;
     }
 
+    private boolean peerBusy(String peer) {
+        for (Entry e : inFlight.keySet()) if (e.peer.equals(peer)) return true;
+        return false;
+    }
+
     public synchronized void finish(Entry e, boolean accepted, long now) {
-        if (inFlight != e || e == null) return;
-        inFlight = null;
+        if (e == null || inFlight.remove(e) == null) return;
         if (!closed && !accepted && !expired(e, now) && ++e.attempts < MAX_ATTEMPTS) {
             e.due = now + (2000L << (e.attempts - 1));
             pending.addLast(e);
@@ -179,6 +191,6 @@ public final class NativeAckQueue {
         if (loaded && dirty) flush();
         closed = true;
         pending.clear();
-        inFlight = null;
+        inFlight.clear();
     }
 }

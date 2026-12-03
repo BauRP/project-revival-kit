@@ -277,7 +277,7 @@ describe("legacy Office, AVI and AAC bounded format checks", () => {
     const avi = [...new TextEncoder().encode("RIFF0000AVI ")];
     expect(check("movie.avi","application/octet-stream",avi).safe).toBe(true);
     expect(check("movie.avi","video/x-msvideo",[...new TextEncoder().encode("RIFF0000WAVE")]).safe).toBe(false);
-    expect(check("voice.aac","audio/aac",[0xff,0xf1,0x50,0x80,0,0,0]).safe).toBe(true);
+    expect(check("voice.aac","audio/aac",[0xff,0xf1,0x50,0x80,1,0,0,0]).safe).toBe(true);
     expect(check("voice.aac","audio/aac",[0xff,0xf1,0x7c,0,0,0,0]).safe).toBe(false);
   });
   it("validates legacy Office container without claiming macro safety", () => {
@@ -372,4 +372,20 @@ it("validates TAR, XZ and BZIP2 headers without decompressing archives", () => {
   expect(check("report.bz2", "application/octet-stream", bz).safe).toBe(true);
   expect(check("report.bz2", "application/x-bzip2", bz.slice(0,4)).safe).toBe(false);
   expect(check("report.tar", "application/x-xz", xz).safe).toBe(false);
+});
+
+it("rejects impossible ADTS frame sizes and incomplete CRC headers", () => {
+  expect(inspectAttachmentHeader("voice.aac","audio/aac",new Uint8Array([0xff,0xf1,0x50,0x80,0,0,0])).safe).toBe(false);
+  expect(inspectAttachmentHeader("voice.aac","audio/aac",new Uint8Array([0xff,0xf0,0x50,0x80,2,0,0])).safe).toBe(false);
+  expect(inspectAttachmentHeader("voice.aac","audio/aac",new Uint8Array([0xff,0xf0,0x50,0x80,2,0,0,0,0])).safe).toBe(true);
+});
+it("rejects truncated Ogg segment tables and reserved header flags", () => {
+  const header=new Uint8Array(27);
+  header.set(new TextEncoder().encode("OggS"));
+  header[26]=2;
+  expect(inspectAttachmentHeader("voice.ogg","audio/ogg",header).safe).toBe(false);
+  const complete=new Uint8Array(29);complete.set(header);
+  expect(inspectAttachmentHeader("voice.ogg","audio/ogg",complete).safe).toBe(true);
+  complete[5]=8;
+  expect(inspectAttachmentHeader("voice.ogg","audio/ogg",complete).safe).toBe(false);
 });

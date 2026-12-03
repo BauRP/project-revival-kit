@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Независимые native ACK lanes и bounded проверка вложений (2026-12-03)
+
+- NativeAckQueue по умолчанию single flight, service parallelism=3, journal TAC1 unchanged; max one active per peer, all reservations in atomic snapshot, cap/dedup across pending+flights. Failed durable reservation not admitted. Finish operates on exact reserved entry, close clears RAM without erasing journal. Service fixed scheduled pool 3, all ACK sockets tracked under lock and closed on epoch invalidation/shutdown, accepted result gated by epoch/readiness. Existing bounded expiry/retry policy and signed committed ACK authority unchanged. No second user outbox or closed-WebView text sender.
+- Attachment format: ADTS declared frame length must exceed header, CRC header length checked; Ogg reserved flag bits/segment table completeness checked within prefix. No full decode or antivirus promise, no new permissions or dependencies.
+
 ### Живая recovery Dexie inbox и bounded peer retry (2026-12-03)
 
 - RawInboxRecovery использует существующий inbox_raw primary index, 16 keys/pass, независимая tracked recovery lane с 30s periodic admission и explicit foreground/readiness wake. Startup full recovery сохранена; оба маршрута используют per-frame single-flight и exact reread. Retained failures повторяются после wrap, stop инвалидирует lane, сбрасывает cursor; shutdown ждёт tracked work. Signed hello не держит inbound lane во время peer drain. Native queue/ACK authority не меняются.

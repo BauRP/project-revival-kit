@@ -104,6 +104,55 @@ public final class NativeAckQueueTest {
         assertEquals(0, NativeAckQueue.storedCount(store));
     }
 
+    @Test public void parallelServiceRetriesIsolatePeersAndPreserveEveryReservation() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store, 3);
+        String p2 = onion('c'), p3 = onion('d'), p4 = onion('e');
+        assertTrue(q.offer(owner, peer, "slow", 100));
+        assertTrue(q.offer(owner, peer, "same-peer", 100));
+        assertTrue(q.offer(owner, p2, "fast", 100));
+        assertTrue(q.offer(owner, p3, "third", 100));
+        assertTrue(q.offer(owner, p4, "fourth", 100));
+        NativeAckQueue.Entry slow = q.take(owner, 100);
+        NativeAckQueue.Entry fast = q.take(owner, 100);
+        NativeAckQueue.Entry third = q.take(owner, 100);
+        assertEquals("slow", slow.frame);
+        assertEquals("fast", fast.frame);
+        assertEquals("third", third.frame);
+        assertNull(q.take(owner, 100));
+        assertTrue(q.offer(owner, peer, "slow", 100));
+        assertEquals(5, NativeAckQueue.storedCount(store));
+        q.finish(fast, true, 101);
+        NativeAckQueue.Entry fourth = q.take(owner, 101);
+        assertEquals("fourth", fourth.frame);
+        q.close();
+        q.finish(slow, true, 102); // old worker cannot modify journal
+        NativeAckQueue restarted = new NativeAckQueue(store, 3);
+        assertEquals(4, NativeAckQueue.storedCount(store));
+        assertEquals("same-peer", restarted.take(owner, 102).frame);
+        assertEquals("third", restarted.take(owner, 2100).frame);
+        assertEquals("fourth", restarted.take(owner, 2101).frame);
+        assertNull(restarted.take(owner, 2101));
+    }
+
+    @Test public void failedSecondReservationDoesNotLoseFirstOrOpenSocketAdmission() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store, 3);
+        assertTrue(q.offer(owner, peer, "first", 100));
+        assertTrue(q.offer(owner, onion('c'), "second", 100));
+        NativeAckQueue.Entry first = q.take(owner, 100);
+        store.fail = true;
+        assertNull(q.take(owner, 100));
+        assertEquals(2, NativeAckQueue.storedCount(store));
+        store.fail = false;
+        NativeAckQueue.Entry second = q.take(owner, 101);
+        assertNotNull(second);
+        assertEquals("second", second.frame);
+        q.finish(second, true, 102);
+        q.finish(first, true, 103);
+        assertEquals(0, NativeAckQueue.storedCount(store));
+    }
+
     @Test public void rejectsBadRoutesAndNeverRestartsClosedWork() {
         NativeAckQueue q = new NativeAckQueue();
         assertFalse(q.offer(owner, "example.com", "one", 0));
