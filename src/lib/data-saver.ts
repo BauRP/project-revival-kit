@@ -58,8 +58,10 @@ export function isSystemDataSaverEnabled(): boolean {
   try {
     const connection = (navigator as any).connection ||
       (navigator as any).mozConnection || (navigator as any).webkitConnection;
-    return connection?.saveData === true;
-  } catch { return false; }
+    if (!connection) return false; // Older WebViews expose no system hint.
+    const hint = connection.saveData;
+    return hint !== undefined && hint !== false;
+  } catch { return true; } // An unreadable hint cannot authorize optional traffic.
 }
 export function shouldAutoDownload(_kind: "image" | "video" | "file" | "audio"): boolean {
   try {

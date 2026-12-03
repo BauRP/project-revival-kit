@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Восстановление приватности уведомлений и system saver (2026-12-03)
+
+- Native notification withdrawal retries exact pending/delivered removal once; persistent OS failure sets process-local cleanup requirement. New alerts require successful global tray cleanup, recovery event not posted; global cleanup still reports failure, no durable service worker or guarantee of removal when OS refuses. Existing revision checks preserved.
+- Malformed or throwing WebView system saver hint denies optional padding/cover and auto-download; absent API keeps previous compatibility. No native system status proof, permissions/schema/wire unchanged.
+
 ### Повторный допуск scheduled handoff и profile recovery (2026-12-03)
 
 - Mounted/headless scheduled sender uses same async stillAllowed passed through P2P into existing text commit after seal, outside Dexie transaction. Atomic cancellation/deletion marker remains final authority; no cross-database atomicity claim. Existing keyed text mutation tails exposed to shutdown barrier, no second queue or wire/schema change.

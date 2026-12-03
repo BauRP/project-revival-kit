@@ -28,6 +28,9 @@ function preference(key: string, fallback: boolean): boolean {
 // waits for native schedules already submitted before clearing the OS tray.
 let notificationRevision = 0;
 let clearingNotifications: Promise<void> | null = null;
+// Failed tray cleanup remains an admission barrier until the next successful
+// cleanup. Do not add new previews while an old private alert is unresolved.
+let nativeCleanupRequired = false;
 const nativeSchedules = new Set<Promise<unknown>>();
 const browserNotifications = new Set<Notification>();
 
@@ -41,6 +44,7 @@ export function clearPrivateNotifications(): Promise<void> {
     browserNotifications.clear();
     await Promise.allSettled([...nativeSchedules]);
     if (!isNative()) return;
+    nativeCleanupRequired = true;
     // Both pending and delivered alerts can contain a previous private preview.
     // Attempt both even if one OS call fails, and report incomplete cleanup.
     // Cancel pending first: an alert could otherwise move to delivered
@@ -54,6 +58,7 @@ export function clearPrivateNotifications(): Promise<void> {
     catch { failed = true; }
     if (failed)
       throw new Error("Unable to clear all previous notifications");
+    nativeCleanupRequired = false;
   });
   clearingNotifications = work;
   const finish = () => {
@@ -77,17 +82,22 @@ export function saveNotificationPreference(
  * Both pending and delivered stores must be checked: Android may already
  * have moved the alert from one to the other. */
 async function withdrawNativeNotification(id: number): Promise<void> {
-  // Cancel pending first, then inspect delivered alerts. A concurrent
-  // query could miss an alert moving into the tray during cancellation.
-  let failed = false;
-  try { await LocalNotifications.cancel({ notifications: [{ id }] }); }
-  catch { failed = true; }
-  try {
-    const delivered = await LocalNotifications.getDeliveredNotifications();
-    const own = delivered.notifications.filter(row => row.id === id);
-    if (own.length) await LocalNotifications.removeDeliveredNotifications({ notifications: own });
-  } catch { failed = true; }
-  if (failed) throw new Error("Unable to withdraw stale notification");
+  // A transient bridge failure must not abandon a stale private alert.
+  // Repeat the entire pending-then-delivered sequence once. Neither pass
+  // touches unrelated alerts. A persistent failure requires tray cleanup.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let failed = false;
+    try { await LocalNotifications.cancel({ notifications: [{ id }] }); }
+    catch { failed = true; }
+    try {
+      const delivered = await LocalNotifications.getDeliveredNotifications();
+      const own = delivered.notifications.filter(row => row.id === id);
+      if (own.length) await LocalNotifications.removeDeliveredNotifications({ notifications: own });
+    } catch { failed = true; }
+    if (!failed) return;
+  }
+  nativeCleanupRequired = true;
+  throw new Error("Unable to withdraw stale notification");
 }
 
 /** Respect privacy preferences BEFORE constructing any notification payload. */
@@ -96,8 +106,15 @@ export async function notifyIncomingMessage(
   recheck?: () => Promise<Omit<NotificationPolicyInput, "enabled"> | null>,
 ): Promise<void> {
   if (clearingNotifications) return;
+  // Recover a failed OS privacy cleanup before admitting another alert.
+  // A concurrent cleanup supersedes this event; do not replay stale content.
+  if (isNative() && nativeCleanupRequired) {
+    try { await clearPrivateNotifications(); }
+    catch { return; }
+    return;
+  }
   const revision = notificationRevision;
-  const stillCurrent = () => revision === notificationRevision && !clearingNotifications;
+  const stillCurrent = () => revision === notificationRevision && !clearingNotifications && !nativeCleanupRequired;
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
     return stillCurrent() && current !== null && shouldNotifyChat({

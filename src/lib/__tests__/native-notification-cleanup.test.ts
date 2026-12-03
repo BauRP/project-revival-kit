@@ -44,6 +44,8 @@ describe("native notification cleanup", () => {
     calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
     await expect(clearPrivateNotifications()).rejects.toThrow("Unable to clear");
     expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+    calls.getPending.mockResolvedValue({notifications:[]});
+    await clearPrivateNotifications();
   });
 });
 
@@ -122,4 +124,48 @@ it("withdraws a posted preview if Android permission or preview privacy changes"
   calls.schedule.mockImplementation(async()=>{hidden=true;});
   await notifyIncomingMessage("Peer","Private");
   expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id:calls.schedule.mock.calls[1][0].notifications[0].id}]});
+});
+
+
+it("retries a transient per-alert withdrawal failure without clearing unrelated alerts",async()=>{
+  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.cancel.mockRejectedValueOnce(Error("bridge busy")).mockResolvedValue(undefined);
+  calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+  const recheck=vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+  await notifyIncomingMessage("Peer","Private",{},recheck);
+  const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+  expect(calls.cancel).toHaveBeenCalledTimes(2);
+  expect(calls.cancel).toHaveBeenNthCalledWith(1,{notifications:[{id}]});
+  expect(calls.cancel).toHaveBeenNthCalledWith(2,{notifications:[{id}]});
+  expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
+});
+
+it("requires successful tray recovery after repeated withdrawal failure before new alerts",async()=>{
+  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.cancel.mockRejectedValue(Error("OS unavailable"));
+  calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+  calls.getPending.mockRejectedValue(Error("OS unavailable"));
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  try {
+    const recheck=vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce(null);
+    await notifyIncomingMessage("Peer","Private",{},recheck);
+    expect(calls.cancel).toHaveBeenCalledTimes(2);
+    await notifyIncomingMessage("Other","Second");
+    expect(calls.schedule).toHaveBeenCalledTimes(1);
+    calls.getPending.mockResolvedValue({notifications:[]});
+    await notifyIncomingMessage("Other","Recovery event");
+    expect(calls.schedule).toHaveBeenCalledTimes(1);
+    await notifyIncomingMessage("Other","Fresh");
+    expect(calls.schedule).toHaveBeenCalledTimes(2);
+  } finally {
+    calls.getPending.mockResolvedValue({notifications:[]});
+    calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+    await clearPrivateNotifications();
+    warn.mockRestore();
+  }
 });
