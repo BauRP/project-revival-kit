@@ -47,7 +47,7 @@ import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
-import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -384,7 +384,8 @@ export async function onionSendCoverFrame(active: () => boolean = () => true): P
       !coverAttemptBudget.available(performance.now()) || !await coverQueueIdle())
     return false;
   const owner = selfOnion;
-  const permitted = () => active() && !!owner && selfOnion === owner &&
+  const epochCurrent = observationEpoch.capture();
+  const permitted = () => active() && epochCurrent() && !!owner && selfOnion === owner &&
     isTorPaddingEnabled() && isTorServiceReady(torStatus) && coverTransportIdle();
   const candidates = coverPeerCandidates(
     [...reachability.keys()].filter(onionIsConnectedTo), owner,
@@ -410,7 +411,8 @@ export async function onionSendCoverFrame(active: () => boolean = () => true): P
     // and never send more than one dummy frame per invocation.
     if (!permitted()) return false;
     if (!await allowed(peer)) continue;
-    if (!await coverQueueIdle() || !permitted() || !onionIsConnectedTo(peer)) return false;
+    if (!await coverFinalAdmission(coverQueueIdle, () => allowed(peer), permitted) ||
+        !permitted() || !onionIsConnectedTo(peer)) return false;
     // Reserve immediately before socket admission; even overlapping direct
     // callers cannot exceed this process-local attempt budget.
     if (!coverAttemptBudget.reserve(performance.now())) return false;
@@ -612,11 +614,12 @@ async function queueDispatch(
           hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id))))
         throw new Error("Original message was deleted before it could be queued");
       if (kind === "history_protection" &&
+          (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(to))) ||
           !isCurrentHistoryProtectionDispatch(
             await dxdb.lifecycle.get(`history-protection::local::${to}`),
             to, payload.enabled, payload.updatedAt,
-          ))
-        throw new Error("History protection changed before encrypted dispatch");
+          )))
+        throw new Error("History protection changed or contact removed before encrypted dispatch");
       if (kind === "message_reaction") {
         // Encryption may finish after the user toggled a newer reaction.
         // Only the current authenticated local event may enter the outbox.

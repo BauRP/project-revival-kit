@@ -90,3 +90,27 @@ export function chooseHistoryProtectionQueueAction(
   return { ...(current ? { reuseId: current.id } : {}),
     retireIds: pending.filter(row => row.id !== current?.id).map(row => row.id) };
 }
+
+/** Recover local toggles that committed before their signed outbox frame.
+ * Invalid records are isolated and never converted to a disabling toggle.
+ * A stop/reconnect prevents admission of further records from the old scan. */
+export async function recoverHistoryProtectionPage(
+  rows: readonly {key?:unknown;chatKey?:unknown;messageId?:unknown;updatedAt?:unknown;data?:unknown}[],
+  self: string,
+  validPeer: (peer:string)=>boolean,
+  publish: (peer:string,state:{enabled:boolean;updatedAt:number})=>Promise<void>,
+  active: ()=>boolean,
+): Promise<number> {
+  let failed=0;
+  for (const row of rows) {
+    if (!active()) break;
+    try {
+      const peer=row.messageId;
+      if (typeof peer!=="string" || peer===self || !validPeer(peer)) throw new Error("Invalid recovery peer");
+      const state=readHistoryProtectionAuthority(row,peer,"local");
+      if (!state) throw new Error("Missing recovery state");
+      if (active()) await publish(peer,state);
+    } catch { failed++; }
+  }
+  return failed;
+}

@@ -101,3 +101,30 @@ it("requires canonical identity and revision on the live destructive-action boun
     expect(deniedByStoredHistoryProtection(bad,{pinnedAt:10},"peer")).toBe(false);
   }
 });
+
+import { recoverHistoryProtectionPage } from "../history-protection-policy";
+describe("recover committed history protection after restart",()=>{
+  const row=(peer:string,enabled=true)=>({key:"history-protection::local::"+peer,
+    chatKey:"history-protection-local",messageId:peer,updatedAt:12,data:{enabled,updatedAt:12}});
+  it("recovers both enabled and disabled choices, skips damaged rows and self",async()=>{
+    const seen:string[]=[];
+    const failed=await recoverHistoryProtectionPage([row("a"),{...row("bad"),updatedAt:13},
+      row("self"),row("b",false)],"self",()=>true,async(peer,state)=>{
+      seen.push(peer+":"+state.enabled);
+    },()=>true);
+    expect(seen).toEqual(["a:true","b:false"]);
+    expect(failed).toBe(2);
+  });
+  it("isolates a failed peer and stops starting new work after revocation",async()=>{
+    let active=true;
+    const seen:string[]=[];
+    const failed=await recoverHistoryProtectionPage([row("a"),row("b"),row("c")],
+      "self",()=>true,async(peer)=>{
+        seen.push(peer);
+        if(peer==="a")throw new Error("queue unavailable");
+        active=false;
+      },()=>active);
+    expect(failed).toBe(1);
+    expect(seen).toEqual(["a","b"]);
+  });
+});

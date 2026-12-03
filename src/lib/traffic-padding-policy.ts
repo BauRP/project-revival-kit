@@ -107,3 +107,14 @@ export function coverMayUseTransport(
 ): boolean {
   return outgoing === 0 && dispatching === 0 && downloading === 0 && hasDue === false;
 }
+
+/** A second authority read follows the asynchronous storage-idle check.
+ * The final synchronous permission check includes the original Tor epoch. */
+export async function coverFinalAdmission(
+  idle: ()=>Promise<boolean>, authorized: ()=>Promise<boolean>, permitted: ()=>boolean,
+): Promise<boolean> {
+  try {
+    return permitted() && await idle() && permitted() &&
+      await authorized() && permitted();
+  } catch { return false; }
+}

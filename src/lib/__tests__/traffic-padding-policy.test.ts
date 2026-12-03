@@ -116,3 +116,15 @@ describe("optional Tor traffic budget", () => {
     expect(coverMayUseTransport(0,0,0,true)).toBe(false);
   });
 });
+
+import { coverFinalAdmission } from "../traffic-padding-policy";
+it("does not spend optional traffic after late revocation or a failed queue read",async()=>{
+  let permitted=true, authorized=true;
+  expect(await coverFinalAdmission(async()=>{authorized=false;return true;},
+    async()=>authorized,()=>permitted)).toBe(false);
+  expect(await coverFinalAdmission(async()=>true,async()=>{permitted=false;return true;},
+    ()=>permitted)).toBe(false);
+  expect(await coverFinalAdmission(async()=>{throw new Error("storage unavailable");},
+    async()=>true,()=>true)).toBe(false);
+  expect(await coverFinalAdmission(async()=>true,async()=>true,()=>true)).toBe(true);
+});

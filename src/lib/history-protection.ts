@@ -8,10 +8,13 @@
  */
 import { dxdb, type LifecycleRecord } from "./dexie-db";
 import { isValidOnion } from "./onion-id";
-import { onionOnConnectionChange, onionRegisterIncomingListener, onionSendDispatch } from "./onion-engine";
-import { ProfileReconnectGate } from "./profile-sync-policy";
+import { onionOnConnectionChange, onionOnStatus, onionRegisterIncomingListener, onionSendDispatch, onionSelfAddress } from "./onion-engine";
+import { ProfileReconnectGate, createProfileRecovery } from "./profile-sync-policy";
+import { isTorServiceReady } from "./tor-status-policy";
+import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
+import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { readHistoryProtectionAuthority } from "./history-protection-policy";
+import { readHistoryProtectionAuthority, recoverHistoryProtectionPage } from "./history-protection-policy";
 
 export interface HistoryProtectionState {
   enabled: boolean;
@@ -117,10 +120,11 @@ export async function setLocalHistoryProtection(
  * interrupted before persistence. Duplicate updates are idempotent on receipt.
  */
 const publishQueue = new KeyedSerialQueue();
-async function publishHistoryProtection(peer: string, state: HistoryProtectionState): Promise<void> {
+async function publishHistoryProtection(peer: string, state: HistoryProtectionState, active: () => boolean = () => true): Promise<void> {
   await publishQueue.run(peer, async () => {
+    if (!active()) return;
     const current = await getLocalHistoryProtection(peer);
-    if (current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
+    if (!active() || current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
     await onionSendDispatch(peer, {
       type: "history_protection",
       id: crypto.randomUUID(),
@@ -143,6 +147,32 @@ onionOnConnectionChange((peer, connected) => {
     }
   })().catch(() => console.warn("[history-protection] reconnect sync failed"));
 });
+
+// A readiness transition must recover a committed toggle even when no chat
+// is mounted and no peer reconnect event has occurred yet. Read only the
+// reserved local namespace using bounded primary-key pages.
+const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
+  const active = () => epochActive() && onionSelfAddress() === self;
+  const prefix = "history-protection::local::";
+  let after = prefix;
+  let failed = 0;
+  while (active()) {
+    const rows = await dxdb.lifecycle.where("key")
+      .between(after, prefix + "\uffff", false, false).limit(32).toArray();
+    if (!active() || !rows.length) break;
+    after = rows[rows.length - 1].key;
+    failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state) => {
+      if (!active() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) ||
+          !chatAllowsOutbound(await getChatPreferences(peer)) || !active()) return;
+      if (!reconnectGate.begin(peer,state.updatedAt,Date.now())) return;
+      try { await publishHistoryProtection(peer,state,active); }
+      catch (error) { reconnectGate.failed(peer,state.updatedAt); throw error; }
+    },active);
+    if (rows.length < 32) break;
+  }
+  if (failed && active()) console.warn("[history-protection] some recovery records deferred");
+}, () => console.warn("[history-protection] readiness recovery deferred"));
+onionOnStatus(status => recoverOnReady(isTorServiceReady(status) ? status.onion : null));
 
 const localListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
 const remoteListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
