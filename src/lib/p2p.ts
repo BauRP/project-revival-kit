@@ -110,7 +110,8 @@ onionRegisterIncomingListener((payload) => {
  * Returns true when the peer's hidden service accepted the bytes ('sent');
  * 'delivered' arrives later via onDeliveryUpdate.
  */
-export async function sendP2PMessage(toOnion: string, message: P2PMessage, queueOnly = false): Promise<boolean> {
+export async function sendP2PMessage(toOnion: string, message: P2PMessage, queueOnly = false,
+  beforeCommit?: () => Promise<boolean>): Promise<boolean> {
   const stored: P2PMessage = { ...message, to: toOnion, status: "pending" };
   if (!isMessageWithinRetention(stored)) throw new Error("Message retention deadline passed");
   // Local-only chats (built-in support bot) never touch the network.
@@ -123,7 +124,9 @@ export async function sendP2PMessage(toOnion: string, message: P2PMessage, queue
   const { url: _u, ...mediaNoUrl } = stored.media || ({} as NonNullable<P2PMessage["media"]>);
   void _u;
   const wire = { ...stored, media: stored.media ? { ...mediaNoUrl, url: "" } : undefined };
-  return onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire }, queueOnly);
+  return beforeCommit
+    ? onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire }, queueOnly, beforeCommit)
+    : onionSendTextMessage(stored as unknown as StoredMessage, { type: "text_message", ...wire }, queueOnly);
 }
 
 export function connectToPeer(onion: string): void {

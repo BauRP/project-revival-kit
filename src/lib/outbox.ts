@@ -565,7 +565,7 @@ async function fireDue() {
             status: "pending",
             silent: dispatch.silent,
             deleteAt: dispatch.deleteAt,
-          }, true);
+          }, true, stillAllowed);
         }
         await updateScheduledIfCurrent(current, (store) => {
           store.delete(current.id);

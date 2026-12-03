@@ -136,3 +136,36 @@ it("recovers one current profile per ready epoch without overlapping old work", 
   ready("owner");
   expect(seen).toHaveLength(2);
 });
+
+it("retries a failed profile recovery without a reconnect and stops after success", async () => {
+  vi.useFakeTimers();
+  try {
+    const recover = vi.fn().mockRejectedValueOnce(Error("storage unavailable")).mockResolvedValue(undefined);
+    const report = vi.fn();
+    const ready = createProfileRecovery(recover, report);
+    ready("owner");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(report).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(recover).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300000);
+    expect(recover).toHaveBeenCalledTimes(2);
+    ready(null);
+  } finally { vi.useRealTimers(); }
+});
+it("revokes failed recovery timers on disconnect or owner change", async () => {
+  vi.useFakeTimers();
+  try {
+    const recover = vi.fn().mockRejectedValueOnce(Error("offline")).mockResolvedValue(undefined);
+    const ready = createProfileRecovery(recover, () => {});
+    ready("old");
+    await vi.advanceTimersByTimeAsync(0);
+    ready(null);
+    ready("new");
+    await vi.advanceTimersByTimeAsync(300000);
+    expect(recover.mock.calls.map(call => call[0])).toEqual(["old","new"]);
+    ready(null);
+  } finally { vi.useRealTimers(); }
+});

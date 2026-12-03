@@ -1570,7 +1570,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         await sendP2PMessage(chatId, {
           id: item.id, from: sender, to: chatId, text: item.text,
           timestamp: item.scheduledAt, status: "pending", silent: item.silent, deleteAt: item.deleteAt,
-        }, true);
+        }, true, stillAllowed);
         setMessages((prev) => prev.some((m) => m.id === item.id) ? prev : [
           ...prev, { id: item.id, text: item.text, sent: true,
             time: new Date(item.scheduledAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),

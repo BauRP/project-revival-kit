@@ -143,6 +143,12 @@ export function createProfileRecovery(
   let generation = 0;
   let running = false;
   let pending = false;
+  let failures = 0;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  const cancelRetry = () => {
+    if (retry !== undefined) clearTimeout(retry);
+    retry = undefined;
+  };
   const drain = async () => {
     if (running) return;
     running = true;
@@ -152,8 +158,24 @@ export function createProfileRecovery(
         const expected = owner;
         const revision = generation;
         const active = () => owner === expected && generation === revision;
-        try { await recover(expected, active); }
-        catch { if (active()) onError(); }
+        try {
+          await recover(expected, active);
+          if (active()) failures = 0;
+        } catch {
+          if (active()) {
+            onError();
+            // Retry only unsuccessful passes, not every successful status
+            // event. Re-read the durable current profile on each pass.
+            const delay = Math.min(300_000, 5_000 * 2 ** Math.min(failures++, 6));
+            cancelRetry();
+            retry = setTimeout(() => {
+              retry = undefined;
+              if (!active()) return;
+              pending = true;
+              void drain();
+            }, delay);
+          }
+        }
       }
     } finally { running = false; }
   };
@@ -161,6 +183,8 @@ export function createProfileRecovery(
     if (owner === readyOwner) return;
     owner = readyOwner;
     generation++;
+    cancelRetry();
+    failures = 0;
     pending = owner !== null;
     if (pending) void drain();
   };

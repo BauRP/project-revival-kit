@@ -62,3 +62,10 @@ export async function finishCommittedTextDispatch(
   try { return await attempt(); }
   catch { onError(); return false; }
 }
+
+/** Scheduled callers recheck the exact encrypted row and current recipient
+ * policy after asynchronous preparation, outside the Dexie transaction.
+ * Cancellation tombstones remain the authoritative atomic final gate. */
+export async function assertTextHandoffAllowed(guard?: () => Promise<boolean>): Promise<void> {
+  if (guard && !await guard()) throw new Error("Scheduled handoff no longer authorized");
+}

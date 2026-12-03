@@ -5,6 +5,10 @@
 export class KeyedSerialQueue {
   private readonly tails = new Map<string, Promise<void>>();
 
+  /** Include queued and running mutations in the owner's shutdown barrier.
+   * Admission must be closed by the caller before taking this snapshot. */
+  get activeFlights(): Promise<void>[] { return [...this.tails.values()]; }
+
   run<T>(key: string, action: () => Promise<T>): Promise<T> {
     const previous = this.tails.get(key) ?? Promise.resolve();
     const task = previous.catch(() => undefined).then(action);

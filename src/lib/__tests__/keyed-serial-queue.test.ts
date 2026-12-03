@@ -45,3 +45,20 @@ describe("Tor media chunks are serialized per file", () => {
     expect(await queue.run("broken", async () => "later")).toBe("later");
   });
 });
+
+it("exposes the full queued mutation tail to an account deletion barrier", async () => {
+  const queue = new KeyedSerialQueue();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const first = queue.run("message", async()=>gate);
+  const second = queue.run("message", async()=>{throw Error("cancelled");});
+  const rejected = expect(second).rejects.toThrow("cancelled");
+  let idle = false;
+  const barrier = Promise.all(queue.activeFlights).then(()=>{idle=true;});
+  await Promise.resolve();
+  expect(idle).toBe(false);
+  release();
+  await Promise.all([first,rejected,barrier]);
+  expect(idle).toBe(true);
+  expect(queue.activeFlights).toHaveLength(0);
+});

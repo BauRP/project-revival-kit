@@ -72,3 +72,11 @@ describe("scheduled durable handoff", () => {
     expect(failures).toBe(1);
   });
 });
+
+import { assertTextHandoffAllowed } from "../dispatch-commit";
+it("requires the latest scheduled authority after asynchronous encryption",async()=>{
+  await expect(assertTextHandoffAllowed()).resolves.toBeUndefined();
+  await expect(assertTextHandoffAllowed(async()=>true)).resolves.toBeUndefined();
+  await expect(assertTextHandoffAllowed(async()=>false)).rejects.toThrow("no longer authorized");
+  await expect(assertTextHandoffAllowed(async()=>{throw Error("storage unavailable");})).rejects.toThrow("storage unavailable");
+});

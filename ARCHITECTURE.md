@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Повторный допуск scheduled handoff и profile recovery (2026-12-03)
+
+- Mounted/headless scheduled sender uses same async stillAllowed passed through P2P into existing text commit after seal, outside Dexie transaction. Atomic cancellation/deletion marker remains final authority; no cross-database atomicity claim. Existing keyed text mutation tails exposed to shutdown barrier, no second queue or wire/schema change.
+- Profile readiness recovery retries only failed passes with exponential 5s–5min delay; epoch/owner change clears timer, success stops retries; current protected profile reread and existing per-peer gates retained. Closed WebView outbound still not implemented.
+
 ### Независимые native ACK lanes и bounded проверка вложений (2026-12-03)
 
 - NativeAckQueue по умолчанию single flight, service parallelism=3, journal TAC1 unchanged; max one active per peer, all reservations in atomic snapshot, cap/dedup across pending+flights. Failed durable reservation not admitted. Finish operates on exact reserved entry, close clears RAM without erasing journal. Service fixed scheduled pool 3, all ACK sockets tracked under lock and closed on epoch invalidation/shutdown, accepted result gated by epoch/readiness. Existing bounded expiry/retry policy and signed committed ACK authority unchanged. No second user outbox or closed-WebView text sender.

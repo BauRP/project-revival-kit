@@ -84,7 +84,7 @@ import { deletedMessageKey, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KE
 import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from "./inbound-identity";
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody, AttachmentParentProofs } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
-import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, type DispatchCommitResult } from "./dispatch-commit";
+import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, assertTextHandoffAllowed, type DispatchCommitResult } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
 
@@ -497,6 +497,7 @@ export async function onionSendTextMessage(
   message: StoredMessage,
   wire: Record<string, unknown>,
   queueOnly = false,
+  beforeCommit?: () => Promise<boolean>,
 ): Promise<boolean> {
   if (accountDeletionPending) throw new Error("Account deletion in progress");
   if (!isValidDispatchId(message.id) || !isValidOnion(message.to) ||
@@ -509,6 +510,7 @@ export async function onionSendTextMessage(
     const snapshot = await dxdb.messages.get(id);
     const opened = snapshot ? await openMessageBody(snapshot) : undefined;
     const frame = await seal(to, { kind: "dispatch", id, body: { payload: { ...wire, id } } });
+    await assertTextHandoffAllowed(beforeCommit);
     const now = Date.now();
     if (accountDeletionPending) throw new Error("Account deletion in progress");
     return dxdb.transaction("rw", [dxdb.messages, dxdb.outbox, dxdb.lifecycle], async () => {
@@ -2352,6 +2354,7 @@ function stopTransport(): Promise<void> {
     // In-flight sealed dispatch/ACK result writes also need to finish.
     await waitForTransportTasks([
       ...peerOutboxDrain.activeFlights,
+      ...textCommitQueue.activeFlights,
       ...outboxFlights.values(),
       ...[...dispatchInFlight.values()].map(row => row.promise),
     ]);
