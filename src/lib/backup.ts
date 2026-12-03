@@ -16,7 +16,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, newestBackupFilename, pendingBackupFilename, listLocalBackupEntries, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -72,6 +72,7 @@ export interface BackupExportResult {
   written: "native" | "download";
   path?: string;
   filename: string;
+  sizeBytes: number;
 }
 
 /**
@@ -109,29 +110,19 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
     // Never expose a partially written archive as the newest valid backup.
     // Same-directory rename publishes the file only after the encrypted
     // payload was fully written. A failed write leaves prior copies intact.
-    const pending = pendingBackupFilename(filename);
-    try {
-      await Filesystem.writeFile({
-        path: pending,
-        data: json,
-        directory: Directory.Documents,
-        encoding: Encoding.UTF8,
-        recursive: true,
-      });
-      await Filesystem.rename({
-        from: pending,
-        to: filename,
-        directory: Directory.Documents,
-        toDirectory: Directory.Documents,
-      });
-    } catch (error) {
-      try {
-        await Filesystem.deleteFile({ path: pending, directory: Directory.Documents });
-      } catch { /* preserve the original write error */ }
-      throw error;
-    }
+    await publishVerifiedBackup(filename,json.length,{
+      write: async path => {
+        await Filesystem.writeFile({path,data:json,directory:Directory.Documents,
+          encoding:Encoding.UTF8,recursive:true});
+      },
+      stat: path => Filesystem.stat({path,directory:Directory.Documents}),
+      rename: async (from,to) => {
+        await Filesystem.rename({from,to,directory:Directory.Documents,toDirectory:Directory.Documents});
+      },
+      removePending: async path => { await Filesystem.deleteFile({path,directory:Directory.Documents}); },
+    });
     const saved = await Filesystem.getUri({ path: filename, directory: Directory.Documents });
-    return { written: "native", path: saved.uri, filename };
+    return { written: "native", path: saved.uri, filename, sizeBytes: json.length };
   }
 
   // Browser fallback: trigger a download.
@@ -144,7 +135,7 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return { written: "download", filename };
+  return { written: "download", filename, sizeBytes: json.length };
 }
 
 /**
@@ -173,9 +164,7 @@ async function readEncryptedBackup(
   if (options.source === "picker" && filename !== undefined)
     throw new Error("Conflicting backup sources");
   if (isNative() && options.source !== "picker") {
-    const fileToRead = filename ?? newestBackupFilename(
-      (await Filesystem.readdir({ path: "", directory: Directory.Documents })).files.map((f) => f.name),
-    );
+    const fileToRead = filename ?? (await listAvailableBackups())[0]?.filename;
     if (!fileToRead) throw new Error("No local Trivo backup found");
     if (!isSafeBackupFilename(fileToRead)) throw new Error("Invalid backup filename");
     // Check the native Documents entry BEFORE readFile() materializes all

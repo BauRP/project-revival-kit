@@ -71,6 +71,10 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Публикация и ротация резервных копий (2026-12-03)
+
+- Native portable backup: V2 ASCII JSON sizeBytes, write pending -> stat type/file + exact size -> rename -> stat final type/file + exact size -> success. On failure cleanup only pending; never delete final from failure handler. Size проверяет полноту длины, не ciphertext digest/пароль, не гарантирует отсутствие внешней замены или overwrite. V1/V2 format/KDF unchanged. Automatic rotation repeats saved-file size check before each deletion, aborts on mismatch; admission checks visible immediately before export, in-flight completion may continue. Default restore picks first entry from existing validated file listing, explicit filename never substituted; existing authenticated decrypt remains mandatory. No native closed-WebView backup worker or outbound queue added.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 

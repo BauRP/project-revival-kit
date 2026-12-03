@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pendingBackupFilename, 
   createDatedBackupFilename, isSafeBackupFilename, newestBackupFilename,
   automaticBackupsToPrune, isAutomaticBackupFilename,
@@ -81,5 +81,39 @@ describe("rotation retains the archive just created", () => {
       file("TrivoBackup.tvc"),file(names[2]+".pending")];
     expect(safeAutomaticBackupsToPrune(rows,names[0],1000,2)).toEqual([names[1]]);
     expect(safeAutomaticBackupsToPrune(rows,names[8],1000,1)).toEqual([]);
+  });
+});
+
+import { publishVerifiedBackup } from "../backup-files";
+describe("verified encrypted archive publication",()=>{
+  const name="TrivoBackup.tvc";
+  const fixture=()=>({
+    write:vi.fn(async(_path:string)=>{}),
+    stat:vi.fn(async(_path:string)=>({type:"file",size:128})),
+    rename:vi.fn(async(_from:string,_to:string)=>{}),
+    removePending:vi.fn(async(_path:string)=>{}),
+  });
+  it("checks pending and final sizes before reporting success",async()=>{
+    const io=fixture();
+    await publishVerifiedBackup(name,128,io);
+    expect(io.stat.mock.calls).toEqual([[name+".pending"],[name]]);
+    expect(io.stat.mock.invocationCallOrder[0]).toBeLessThan(io.rename.mock.invocationCallOrder[0]);
+    expect(io.rename.mock.invocationCallOrder[0]).toBeLessThan(io.stat.mock.invocationCallOrder[1]);
+    expect(io.removePending).not.toHaveBeenCalled();
+  });
+  it("does not publish a partial write or delete an existing final archive",async()=>{
+    const io=fixture();
+    io.stat.mockResolvedValueOnce({type:"file",size:127});
+    await expect(publishVerifiedBackup(name,128,io)).rejects.toThrow("incomplete");
+    expect(io.rename).not.toHaveBeenCalled();
+    expect(io.removePending).toHaveBeenCalledExactlyOnceWith(name+".pending");
+  });
+  it("reports a final size mismatch or missing publication instead of successful backup",async()=>{
+    for(const final of [{type:"file",size:127},{type:"directory",size:128}]){
+      const io=fixture();
+      io.stat.mockResolvedValueOnce({type:"file",size:128}).mockResolvedValueOnce(final);
+      await expect(publishVerifiedBackup(name,128,io)).rejects.toThrow("incomplete");
+      expect(io.removePending).toHaveBeenCalledExactlyOnceWith(name+".pending");
+    }
   });
 });

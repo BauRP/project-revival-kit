@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
-  readFile: vi.fn(), stat: vi.fn(), decrypt: vi.fn(), currentIdentity: vi.fn(),
+  readFile: vi.fn(), stat: vi.fn(), readdir: vi.fn(), decrypt: vi.fn(), currentIdentity: vi.fn(),
   validateIdentity: vi.fn((x: unknown) => x),
   readPayload: vi.fn(), assertMatching: vi.fn(),
   importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(), restorePreferences: vi.fn(),
 }));
 
 vi.mock("@capacitor/filesystem", () => ({
-  Filesystem: { readFile: calls.readFile, stat: calls.stat },
+  Filesystem: { readFile: calls.readFile, stat: calls.stat, readdir: calls.readdir },
   Directory: { Documents: "DOCUMENTS" },
   Encoding: { UTF8: "utf8" },
 }));
@@ -169,4 +169,16 @@ describe("restore privacy before exposing recovered history", () => {
     await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Different identity");
     expect(calls.restorePreferences).not.toHaveBeenCalled();
   });
+});
+
+it("chooses the newest eligible completed archive rather than a newer directory or empty file",async()=>{
+  const older="TrivoBackup-2026-11-01T00-00-00-000Z-00000000.tvc";
+  calls.readdir.mockResolvedValueOnce({files:[
+    {name:older,type:"file",size:2048},
+    {name:"TrivoBackup-2026-11-02T00-00-00-000Z-00000000.tvc",type:"directory",size:2048},
+    {name:"TrivoAutoBackup-2026-11-03T00-00-00-000Z-00000000.tvc",type:"file",size:0},
+  ]});
+  calls.assertMatching.mockImplementation(()=>undefined);
+  await expect(importBackup("password")).resolves.toEqual({identityChanged:false});
+  expect(calls.readFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({path:older}));
 });

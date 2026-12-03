@@ -11,7 +11,7 @@ import { isNative } from "./platform";
 import { getTotalBlobBytes } from "./dexie-db";
 import { exportBackup } from "./backup";
 import { Filesystem, Directory } from "@capacitor/filesystem";
-import { safeAutomaticBackupsToPrune, createDatedBackupFilename } from "./backup-files";
+import { safeAutomaticBackupsToPrune, createDatedBackupFilename, assertPublishedBackupSize } from "./backup-files";
 import { backupOperationGate } from "./backup-operation-gate";
 import { MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 
@@ -129,12 +129,12 @@ export function runAutomaticBackupIfDue(): Promise<void> {
       // stale automatic export was still writing a NEW archive afterwards.
       // The user-visible disable completes only after an in-flight export.
       // Cross-WebView settings still use IndexedDB compare-and-swap.
-      const committedState = await changeAutoBackupPreference(async (): Promise<{ state: AutoBackupState; filename: string } | null> => {
-        if (wiping) return null;
+      const committedState = await changeAutoBackupPreference(async (): Promise<{ state: AutoBackupState; filename: string; sizeBytes: number } | null> => {
+        if (wiping || document.hidden) return null;
         const beforeExport = await dbGetStrict<unknown>("settings", KEY);
         if (!isAutoBackupState(beforeExport) ||
             beforeExport.sealed !== state.sealed ||
-            beforeExport.lastSavedAt !== state.lastSavedAt) return null;
+            beforeExport.lastSavedAt !== state.lastSavedAt || document.hidden || wiping) return null;
         const saved = await exportBackup(plaintext, createDatedBackupFilename(new Date(), "auto"));
         const committed = { ...state, lastSavedAt: Date.now() };
         try {
@@ -143,7 +143,7 @@ export function runAutomaticBackupIfDue(): Promise<void> {
           if (error instanceof ConcurrentProtectedWriteError) return null;
           throw error;
         }
-        return { state: committed, filename: saved.filename };
+        return { state: committed, filename: saved.filename, sizeBytes: saved.sizeBytes };
       });
       if (!committedState) return;
       lastFailedAt = 0;
@@ -154,7 +154,9 @@ export function runAutomaticBackupIfDue(): Promise<void> {
           if (wiping) return;
           await backupOperationGate.run(async () => {
             const { files } = await Filesystem.readdir({ path: "", directory: Directory.Documents });
-            const { state: savedState, filename: savedFilename } = committedState;
+            const { state: savedState, filename: savedFilename, sizeBytes } = committedState;
+            // Refuse rotation if the just-written archive vanished or was truncated.
+            assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes);
             for (const filename of safeAutomaticBackupsToPrune(files, savedFilename, MAX_BACKUP_FILE_BYTES, 7)) {
               if (wiping) return;
               const current = await dbGetStrict<unknown>("settings", KEY);
@@ -164,6 +166,8 @@ export function runAutomaticBackupIfDue(): Promise<void> {
               const stat = await Filesystem.stat({ path: filename, directory: Directory.Documents });
               if (stat.type !== "file" || !Number.isSafeInteger(stat.size) ||
                   stat.size <= 0 || stat.size > MAX_BACKUP_FILE_BYTES) continue;
+              if (wiping) return;
+              assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes);
               if (wiping) return;
               await Filesystem.deleteFile({ path: filename, directory: Directory.Documents });
             }

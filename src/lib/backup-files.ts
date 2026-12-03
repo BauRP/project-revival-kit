@@ -84,3 +84,35 @@ export function safeAutomaticBackupsToPrune(
   return copies.filter(entry => entry.filename !== savedFilename)
     .slice(keep - 1).map(entry => entry.filename);
 }
+
+/** New V2 envelopes are ASCII JSON, so their string length is their exact
+ * byte count. A size check is not a password/authentication check. */
+export function assertPublishedBackupSize(stat: {type?:unknown;size?:unknown}, expectedBytes: number): void {
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0 ||
+      stat?.type !== "file" || stat.size !== expectedBytes)
+    throw new Error("Encrypted backup write is incomplete");
+}
+export async function publishVerifiedBackup(
+  filename: string, expectedBytes: number,
+  io: {
+    write: (pending:string)=>Promise<void>;
+    stat: (path:string)=>Promise<{type?:unknown;size?:unknown}>;
+    rename: (pending:string,final:string)=>Promise<void>;
+    removePending: (pending:string)=>Promise<void>;
+  },
+): Promise<void> {
+  const pending = pendingBackupFilename(filename);
+  if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0)
+    throw new Error("Invalid encrypted backup size");
+  try {
+    await io.write(pending);
+    assertPublishedBackupSize(await io.stat(pending),expectedBytes);
+    await io.rename(pending,filename);
+    assertPublishedBackupSize(await io.stat(filename),expectedBytes);
+  } catch (error) {
+    // Never delete the final path: a failed rename or stat might refer to
+    // an earlier valid archive. Automatic rotation must not run on failure.
+    try { await io.removePending(pending); } catch { /* preserve original error */ }
+    throw error;
+  }
+}
