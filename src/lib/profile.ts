@@ -157,8 +157,10 @@ export function saveMyProfile(
     await saveStoredLocalProfile(next, current);
     localProfile = next;
     publishProfile(next);
-    void publishProfileToContacts(next).catch((error) =>
-      console.warn("[profile] Tor synchronization unavailable", error));
+    void publishProfileToContacts(next).catch((error) => {
+      console.warn("[profile] Tor synchronization unavailable", error);
+      recoverProfileOnReady.requestRetry(next.userId);
+    });
     localListeners.forEach((callback) => {
       try { callback(next); } catch { /* isolate listeners */ }
     });
@@ -191,7 +193,11 @@ export async function republishMyProfile(userId: string): Promise<void> {
   const profile = await loadMyProfile(userId);
   if (profile.updatedAt > 0) {
     publishProfile(profile);
-    await publishProfileToContacts(profile);
+    try { await publishProfileToContacts(profile); }
+    catch (error) {
+      recoverProfileOnReady.requestRetry(profile.userId);
+      throw error;
+    }
   }
 }
 
@@ -357,7 +363,7 @@ async function publishProfileToPeer(peer: string, profile: UserProfile, active: 
     try {
       await onionSendDispatch(peer, {
         type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
-      }, true);
+      }, true, active);
     } catch (error) {
       profileReconnectGate.failed(peer, current.updatedAt);
       throw error;
@@ -376,7 +382,11 @@ onionOnConnectionChange((peer, connected) => {
     if (self === peer) return;
     const profile = await loadMyProfile(self);
     if (profile.updatedAt <= 0) return;
-    await publishProfileToPeer(peer, profile);
+    try { await publishProfileToPeer(peer, profile); }
+    catch (error) {
+      recoverProfileOnReady.requestRetry(self);
+      throw error;
+    }
   })().catch((error) => console.warn("[profile] reconnect synchronization deferred", error));
 });
 

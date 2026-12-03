@@ -114,10 +114,21 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
       // The full segment table fits inside our bounded inspection prefix.
       return ascii(0, 4) === "OggS" && header.length >= 27 && header[4] === 0 &&
         (header[5] & 0xf8) === 0 && header.length >= 27 + header[26];
-    case "mp4":
+    case "mp4": {
       // ISO BMFF / QuickTime may start with a padding or media atom.
-      return header.length >= 8 &&
-        ["ftyp", "moov", "mdat", "free", "skip", "wide"].includes(ascii(4, 4));
+      if (header.length < 8) return false;
+      const type = ascii(4, 4);
+      if (!["ftyp", "moov", "mdat", "free", "skip", "wide"].includes(type)) return false;
+      const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+      const size = view.getUint32(0);
+      // A zero-size box extends to EOF; ftyp needs an explicit major brand
+      // and minor version. A 64-bit extended size must include its header.
+      if (size === 0) return type !== "ftyp";
+      const minimum = type === "ftyp" ? 16 : 8;
+      if (size !== 1) return size >= minimum;
+      if (header.length < 16) return false;
+      return view.getUint32(8) > 0 || view.getUint32(12) >= minimum + 8;
+    }
     case "ebml":
       return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
         header[2] === 0xdf && header[3] === 0xa3;

@@ -389,3 +389,13 @@ it("rejects truncated Ogg segment tables and reserved header flags", () => {
   complete[5]=8;
   expect(inspectAttachmentHeader("voice.ogg","audio/ogg",complete).safe).toBe(false);
 });
+
+
+it("rejects impossible ISO BMFF box sizes and incomplete extended headers",()=>{
+  const atom=(size:number,type:string,rest:number[]=[])=>[0,0,0,size,...new TextEncoder().encode(type),...rest];
+  for(const bytes of [atom(4,"mdat"),atom(8,"ftyp"),atom(0,"ftyp"),atom(1,"moov"),atom(1,"mdat",[0,0,0,0,0,0,0,8])])
+    expect(check("video.mp4","video/mp4",bytes).safe).toBe(false);
+  expect(check("video.mp4","video/mp4",atom(16,"ftyp",[0,0,0,0,0,0,0,0])).safe).toBe(true);
+  expect(check("video.mp4","video/mp4",atom(1,"mdat",[0,0,0,0,0,0,0,16])).safe).toBe(true);
+  expect(check("video.mp4","video/mp4",atom(0,"mdat")).safe).toBe(true);
+});

@@ -160,7 +160,7 @@ export function createProfileRecovery(
         const active = () => owner === expected && generation === revision;
         try {
           await recover(expected, active);
-          if (active()) failures = 0;
+          if (active()) { failures = 0; cancelRetry(); }
         } catch {
           if (active()) {
             onError();
@@ -179,7 +179,7 @@ export function createProfileRecovery(
       }
     } finally { running = false; }
   };
-  return (readyOwner: string | null) => {
+  const setReady = (readyOwner: string | null) => {
     if (owner === readyOwner) return;
     owner = readyOwner;
     generation++;
@@ -188,4 +188,14 @@ export function createProfileRecovery(
     pending = owner !== null;
     if (pending) void drain();
   };
+  // An edit/reconnect publication can fail after the readiness pass already
+  // succeeded. Request a new durable scan without manufacturing a reconnect
+  // or interrupting an existing backoff. Foreign/offline requests are ignored.
+  return Object.assign(setReady, {
+    requestRetry(expectedOwner: string) {
+      if (owner === null || owner !== expectedOwner || retry !== undefined) return;
+      pending = true;
+      void drain();
+    },
+  });
 }

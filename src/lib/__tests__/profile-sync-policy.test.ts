@@ -169,3 +169,43 @@ it("revokes failed recovery timers on disconnect or owner change", async () => {
     ready(null);
   } finally { vi.useRealTimers(); }
 });
+
+
+it("recovers a failed edit after the initial readiness pass already succeeded", async()=>{
+  vi.useFakeTimers();
+  try {
+    const recover=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error("busy")).mockResolvedValue(undefined);
+    const ready=createProfileRecovery(recover,()=>{});
+    ready("owner");
+    await vi.advanceTimersByTimeAsync(0);
+    ready.requestRetry("foreign");
+    expect(recover).toHaveBeenCalledTimes(1);
+    ready.requestRetry("owner");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(recover).toHaveBeenCalledTimes(2);
+    ready.requestRetry("owner");
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(recover).toHaveBeenCalledTimes(3);
+    ready(null);
+    ready.requestRetry("owner");
+    await vi.advanceTimersByTimeAsync(300000);
+    expect(recover).toHaveBeenCalledTimes(3);
+  } finally {vi.useRealTimers();}
+});
+
+it("coalesces edit failure requests during a running readiness scan",async()=>{
+  let finish!:()=>void;
+  const pending=new Promise<void>(resolve=>{finish=resolve;});
+  const recover=vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+  const ready=createProfileRecovery(recover,()=>{});
+  ready("owner");
+  ready.requestRetry("owner");
+  ready.requestRetry("owner");
+  expect(recover).toHaveBeenCalledTimes(1);
+  finish();
+  for(let i=0;i<12;i++)await Promise.resolve();
+  expect(recover).toHaveBeenCalledTimes(2);
+  ready(null);
+});

@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Profile edit recovery, late dispatch admission и BMFF (2026-12-03)
+
+- Profile recovery receives an owner-scoped retry request after failed edit/republish/reconnect publication, coalesces with existing running scan and respects retry timer. Pass reopens current protected profile; epoch guard reaches queueDispatch and is checked after lookup/compaction before insertion. Profile replacement on retry captures network epoch. Final durable outbox read includes contacts and current membership, with a preceding late block preference check. No competing queue or atomic claim across protected preference storage/Dexie/network.
+- ISO BMFF header verification checks 32-bit and extended-size first box minimums and explicit ftyp size; bounded prefix check only, no full decoding. Wire/schema/key/permissions unchanged.
+
 ### Native listener same-port recovery и конфликтные backup metadata (2026-12-03)
 
 - Tor local listener uses loopback-only bind with SO_REUSEADDR before bind. On current accept failure invalidate outbound/ACK sockets, close failed listener and publish unavailable. Main-handler bounded 3/6/12s retry uses failed socket identity as guard, reopens published port without ADD_ONION; exhaustion escalates to existing original-key daemon recovery. Synchronized listener install/close/repair prevents stale workers changing replacement. No autonomous user outbound or proof of remote reachability.

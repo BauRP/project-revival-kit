@@ -544,8 +544,9 @@ export async function onionSendDispatch(
   peer: string,
   payload: Record<string, unknown>,
   queueOnly = false,
+  active: () => boolean = () => true,
 ): Promise<boolean> {
-  return queueDispatch(peer, payload, queueOnly);
+  return queueDispatch(peer, payload, queueOnly, active);
 }
 
 /** Restore an already committed reaction into the existing sealed Dexie
@@ -581,6 +582,7 @@ async function queueDispatch(
   }
   const work = (async () => {
     const previous = await dxdb.outbox.get(id);
+    if (!active() || accountDeletionPending) throw new Error("Dispatch cancelled");
     if (previous && kind !== "message_reaction") {
       if (previous.peer !== to || previous.kind !== kind)
         throw new Error("Dispatch ID already belongs to a different destination or event");
@@ -676,9 +678,11 @@ async function queueDispatch(
         const pending = await dxdb.outbox.where("peer").equals(to)
           .filter((row) => row.kind === "profile_update").toArray();
         const action = chooseProfileQueueAction(pending, profileRevision);
+        if (!active() || accountDeletionPending) throw new Error("Profile publication cancelled");
         // Reuse the exact sealed frame and immutable event ID while pending.
         // Never replace a newer committed snapshot with an older callback.
         await dxdb.outbox.bulkDelete(action.retireIds);
+        if (!active() || accountDeletionPending) throw new Error("Profile publication cancelled");
         if (action.reuseId !== undefined) return action.reuseId;
       }
       if (kind === "history_protection") {
@@ -691,6 +695,7 @@ async function queueDispatch(
         await dxdb.outbox.bulkDelete(action.retireIds);
         if (action.reuseId !== undefined) return action.reuseId;
       }
+      if (!active() || accountDeletionPending) throw new Error("Dispatch cancelled");
       await dxdb.outbox.add({
         id, peer: to, kind: kind as OutboxKind, frame: sealed, status: "pending",
         attempts: 0, nextAttemptAt: now, createdAt: now, updatedAt: now,
@@ -779,7 +784,8 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       if (decision === "replace") {
         // Queue-only: atomic compaction preserves the old frame if sealing
         // fails, and avoids recursive network dispatch in this retry lane.
-        await queueDispatch(rec.peer, { type: "profile_update", id: crypto.randomUUID(), profile: shared }, true);
+        await queueDispatch(rec.peer, { type: "profile_update", id: crypto.randomUUID(), profile: shared }, true,
+          () => networkCurrent() && mayDrainPeerOutbox() && owner === selfOnion);
         return "skipped";
       }
       // A local profile edit may have committed during the async checks.
@@ -887,11 +893,13 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   // work. A removed peer must not receive old private frames. Keep the
   // sealed queue retryable; explicit re-adding the peer may restore access.
   // Privacy control events (deletion, acknowledgments) remain independent.
-  const currentFrame = await dxdb.transaction("r", [dxdb.outbox, dxdb.lifecycle, dxdb.messages], async () => {
+  if (await shouldPauseBlockedUserDispatch(rec.peer, rec.kind)) return "skipped";
+  const currentFrame = await dxdb.transaction("r", [dxdb.outbox, dxdb.lifecycle, dxdb.messages, dxdb.contacts], async () => {
     const current = await dxdb.outbox.get(id);
     if (!current || !sameOutboxFrameForResult(current, rec)) return false;
     if (revokedContactDispatchShouldWait(rec.kind,
       await dxdb.lifecycle.get(removedContactKey(rec.peer)))) return false;
+    if (rec.kind === "profile_update") return hasActiveProfileContact(rec.peer);
     if (rec.kind === "history_protection")
       return historyProtectionRetryDecision(
         await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
