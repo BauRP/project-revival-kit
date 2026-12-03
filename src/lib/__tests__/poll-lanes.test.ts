@@ -108,3 +108,56 @@ it("keeps media retries independent of a slow message drain and includes them in
   await idle;
   expect(settled).toBe(true);
 });
+
+
+it("coalesces explicit wakes into one follow-up without accumulating periodic polls", async () => {
+  const lanes = new PollLanes(vi.fn());
+  let release!: () => void;
+  const first = vi.fn(() => new Promise<void>(resolve => { release = resolve; }));
+  const next = vi.fn(async () => {});
+  lanes.start();
+  lanes.run("outbound", first);
+  await flush();
+  for (let i=0;i<20;i++) {
+    lanes.run("outbound", next);
+    lanes.wake("outbound", next);
+  }
+  expect(next).not.toHaveBeenCalled();
+  release();
+  await flush();
+  expect(next).toHaveBeenCalledTimes(1);
+  lanes.stop();
+});
+
+it("discards old explicit wakes on stop and allows only a fresh generation wake", async () => {
+  const lanes=new PollLanes(vi.fn());
+  let finish!:()=>void;
+  lanes.start();
+  lanes.run("outbound",()=>new Promise<void>(resolve=>{finish=resolve;}));
+  await flush();
+  const old=vi.fn(async()=>{}), fresh=vi.fn(async()=>{});
+  lanes.wake("outbound",old);
+  lanes.stop();
+  lanes.start();
+  lanes.wake("outbound",fresh);
+  finish();
+  await flush();
+  expect(old).not.toHaveBeenCalled();
+  expect(fresh).toHaveBeenCalledTimes(1);
+  lanes.stop();
+});
+
+it("never starts a queued wake during account shutdown even if the old work fails",async()=>{
+  const lanes=new PollLanes(vi.fn());
+  let reject!: (reason:unknown)=>void;
+  lanes.start();
+  lanes.run("inbound",()=>new Promise<void>((_,fail)=>{reject=fail;}));
+  await flush();
+  const next=vi.fn(async()=>{});
+  lanes.wake("inbound",next);
+  lanes.stop();
+  const idle=lanes.waitForIdle();
+  reject(new Error("bridge unavailable"));
+  await idle;
+  expect(next).not.toHaveBeenCalled();
+});

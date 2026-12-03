@@ -532,3 +532,8 @@ trivo-sync-elite-main/
 ## 96. Подключение аутентификации родителей к Tor-передаче (2026-12-03)
 
 - Outgoing requests authenticate live parent before reading attachment, then compare its snapshot and privacy markers before every chunk. Incoming request owns bounded proof cache (16 snapshots), authenticates outside Dexie, rechecks live rows and requires authenticated parent at chunk write. Completed receive independently authenticates candidate before expensive blob preparation and compares exact proof at commit. One-time and queued text use directional snapshot checks. No new schema, wire, key or dependencies; legacy compatible, corrupt candidates rejected. Exact CI pending.
+
+
+## 97. Событийное восстановление очереди Tor (2026-12-03)
+
+- Verified not-ready→ready status wakes inbound replay and outbound drain immediately; queue-only text/scheduled/profile/reaction/control dispatch wakes the same durable outbox after commit, never awaits sockets. Foreground requests fresh native status via tracked lane before recovery; periodic polling remains fallback. PollLanes explicit wake coalesces to one pending callback per lane, generation-scoped, discarded on stop; periodic runs do not accumulate. Ready→not-ready invalidates old reachability observations, clears cached peers. No extra queue/identity/protocol/storage/dependency changes. Still requires active WebView for user outbound processing. Three regression tests. CI pending.

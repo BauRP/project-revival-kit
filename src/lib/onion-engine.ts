@@ -122,6 +122,7 @@ let signingSecret: string | null = null;
 let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
+let foregroundWake: (() => void) | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
 const observationEpoch = new TransportObservationEpoch();
@@ -203,9 +204,20 @@ export function onionOnDelivery(cb: (messageId: string, state: DeliveryState) =>
 }
 
 function notifyStatus(status: TorStatus): void {
+  const wasReady = isTorServiceReady(torStatus);
   torStatusRevision++;
   torStatus = verifyLocalTorStatus(status, selfOnion);
+  const ready = isTorServiceReady(torStatus);
+  if (wasReady && !ready) {
+    // A locally disconnected Tor cannot certify a reachable peer. Delayed
+    // socket/probe results from the previous connection must not revive it.
+    observationEpoch.invalidate();
+    const peers = [...reachability.keys()];
+    reachability.clear();
+    for (const peer of peers) safeEach(connectionListeners, peer, false);
+  }
   safeEach(statusListeners, torStatus);
+  if (!wasReady && ready) wakeTransportRecovery();
 }
 function markReachable(peer: string, ok: boolean): void {
   if (accountDeletionPending || stopping || !isValidOnion(peer)) return;
@@ -512,8 +524,9 @@ export async function onionSendTextMessage(
       return false;
     });
   });
-  // The durable outbox owns the message after commit. Scheduled sends
-  // release their scheduler immediately; the tracked Tor poll ships them.
+  // The durable outbox owns the message after commit. Wake the tracked
+  // lane for queue-only handoff, without awaiting any remote socket.
+  if (queueOnly && !alreadyDelivered) wakeQueuedDispatch();
   return finishCommittedTextDispatch(alreadyDelivered, queueOnly, () => attemptOutbox(id),
     () => console.warn("[onion] committed dispatch retry deferred"));
 }
@@ -562,7 +575,8 @@ async function queueDispatch(
     if (previous && kind !== "message_reaction") {
       if (previous.peer !== to || previous.kind !== kind)
         throw new Error("Dispatch ID already belongs to a different destination or event");
-      return queueOnly ? false : attemptOutbox(id);
+      if (queueOnly) { wakeQueuedDispatch(); return false; }
+      return attemptOutbox(id);
     }
     const profileRevision = kind === "profile_update"
       ? validateSharedProfile(payload.profile, await ensureLocalIdentity())?.updatedAt
@@ -675,7 +689,9 @@ async function queueDispatch(
       });
       return id;
     });
-    return queueOnly || queuedId === null ? false : attemptOutbox(queuedId);
+    if (queuedId === null) return false;
+    if (queueOnly) { wakeQueuedDispatch(); return false; }
+    return attemptOutbox(queuedId);
   })();
   dispatchInFlight.set(id, { peer: to, kind, promise: work });
   try {
@@ -2090,6 +2106,23 @@ const pollLanes = new PollLanes((lane) => {
   console.warn("[onion] background lane failed", lane);
 });
 
+async function maintainOutbound(active: () => boolean): Promise<void> {
+  const ready = () => active() && !stopping && !accountDeletionPending && isTorServiceReady(torStatus);
+  if (ready()) await drainOutbox(ready);
+}
+function wakeQueuedDispatch(): void {
+  if (stopping || accountDeletionPending || !isTorNativeAvailable() ||
+      !isTorServiceReady(torStatus)) return;
+  pollLanes.wake("outbound", maintainOutbound);
+}
+function wakeTransportRecovery(): void {
+  if (stopping || accountDeletionPending || !isTorNativeAvailable()) return;
+  pollLanes.wake("inbound", async active => {
+    if (active()) await replayNativeInbound();
+  });
+  wakeQueuedDispatch();
+}
+
 function pollTick(): void {
   if (!pollLanes.running) return;
   if (isTorNativeAvailable()) {
@@ -2106,11 +2139,7 @@ function pollTick(): void {
     });
     // No automatic socket attempts while the local service is not verified.
     // A direct explicit send continues to use the existing durable path.
-    pollLanes.run("outbound", async (active) => {
-      const ready = () => active() && isTorServiceReady(torStatus);
-      if (!ready()) return;
-      await drainOutbox(ready);
-    });
+    pollLanes.run("outbound", maintainOutbound);
     // A congested message queue must not starve a resumed download, nor
     // may a slow download hold the outgoing message maintenance lane.
     pollLanes.run("media", async (active) => {
@@ -2184,6 +2213,23 @@ export function startPolling(): void {
   nativeReplay.start();
   pollLanes.start();
   pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
+  // Android can throttle WebView timers. A foreground transition requests
+  // an immediate verified status read and recovery, not another outbox.
+  if (typeof document !== "undefined") {
+    foregroundWake = () => {
+      if (document.hidden || stopping || accountDeletionPending ||
+          !pollLanes.running || !isTorNativeAvailable()) return;
+      pollLanes.wake("status", async active => {
+        const revision = torStatusRevision;
+        const status = await TorTransport.getStatus().catch(() =>
+          unavailableTorStatus("Native Tor status unavailable"));
+        if (!active() || !isCurrentTorStatusRead(revision, torStatusRevision)) return;
+        notifyStatus(status);
+        wakeTransportRecovery();
+      });
+    };
+    document.addEventListener("visibilitychange", foregroundWake);
+  }
   pollTick();
 }
 
@@ -2192,6 +2238,9 @@ export function stopPolling(): void {
   pollLanes.stop();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  if (foregroundWake && typeof document !== "undefined")
+    document.removeEventListener("visibilitychange", foregroundWake);
+  foregroundWake = null;
 }
 
 /** Account deletion must detect a failed stop, not silently continue
