@@ -346,3 +346,14 @@ export function scheduledHandoffDisposition(
   if (message.status==="delivered" || message.status==="read" || queued) return "committed";
   return "pending";
 }
+
+/** Cancellation and the outgoing history/frame commit share one database
+ * transaction scope. A prior tombstone wins; an existing history or frame
+ * is never removed by a schedule cancellation, even if it looks stale. */
+export function scheduledCancellationDisposition(
+  message: unknown, queued: unknown, marker: unknown,
+): "reserve" | "cancelled" | "handed-off" {
+  if (marker !== undefined) return "cancelled";
+  if (message !== undefined || queued !== undefined) return "handed-off";
+  return "reserve";
+}

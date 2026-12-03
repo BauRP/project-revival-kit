@@ -45,7 +45,7 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
     <>
       {open && (
         <div
-          className="fixed inset-0 z-[100] bg-black flex items-center justify-center"
+          className="fixed inset-0 z-[100] bg-black flex items-center justify-center overflow-hidden"
           onClick={handleDismiss}
           role="dialog"
           aria-label="One-time view media"
@@ -84,6 +84,7 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
                 src={url}
                 alt=""
                 draggable={false}
+                onError={handleDismiss}
                 className="max-w-full max-h-[90vh] object-contain"
               />
             ) : mediaType === "video" ? (
@@ -97,11 +98,12 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
                 disableRemotePlayback
                 className="max-w-full max-h-[90vh]"
                 onEnded={handleDismiss}
+                onError={handleDismiss}
               />
             ) : mediaType === "audio" ? (
               <audio src={url} autoPlay controls controlsList="nodownload noremoteplayback"
                 ref={(element) => { element?.setAttribute("disableremoteplayback", ""); }}
-                onEnded={handleDismiss} />
+                onEnded={handleDismiss} onError={handleDismiss} />
             ) : (
               <div className="text-white/70 text-sm">Unsupported one-time media</div>
             )}

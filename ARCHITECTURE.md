@@ -56,6 +56,11 @@
 - Reaction hydration: authenticate parent outside transaction в bounded batches, re-read exact snapshot and deletion marker inside transaction; damaged parent cannot authorize preview. Revoked contact pending reaction retained, not dispatched on recovery. No schema/wire changes.
 - Native notifications recheck OS permission and current preview eligibility after scheduling; browser after construction. Only affected alert withdrawn, no changes to message commit/ACK. OS race cannot guarantee zero transient exposure; closed-WebView native notification delivery remains separate. Existing mandatory CI unchanged.
 
+### Устойчивая отмена расписания и одноразовый просмотр (2026-12-03, CI ожидается)
+
+- Для пользовательской отмены ready remote schedule: аутентификация schedule и exact-row reread, затем reserveScheduledCancellation в rw scope messages/outbox/lifecycle. Отсутствие history/frame допускает canonical local deleted-message marker, наличие любого history/frame без marker означает handoff/conflict и отказ отмены; уже существующий marker авторитетен. Marker записан до best-effort CAS cleanup отдельной schedule DB. Outgoing text commit читает тот же marker в том же scope: один победитель при гонке, без второго источника очереди. Старые/не-ready строки и local support сохраняют прежний exact-row CAS. Общая атомарность двух IndexedDB не заявляется, marker гарантирует отсутствие позднего enqueue при его успешной записи; cleanup может отложиться. Нет смены wire/DB version/keys.
+- One-time viewer: pagehide закрывает текущую сессию и освобождает изолированный URL через существующего владельца; media error вызывает тот же dismiss для image/video/audio. Burn-before-display, irreversible consumed marker и native FLAG_SECURE остаются без изменений. Нативная автономная отправка при закрытом WebView по-прежнему не завершена. Обязательные CI прежние.
+
 ## 1. Обзор архитектуры
 **Trivo Sync Elite** (`com.baurp.trivochat`) — это защищенное децентрализованное мобильное и веб-приложение (мессенджер) с асинхронной P2P-синхронизацией, сквозным шифрованием (E2EE) и возможностью анонимизации трафика.
 

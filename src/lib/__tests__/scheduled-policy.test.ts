@@ -399,3 +399,17 @@ describe("damaged reserved schedule markers", () => {
     }
   });
 });
+
+import { scheduledCancellationDisposition } from "../scheduled-policy";
+describe("durable cancellation arbitration",()=>{
+  it("reserves cancellation only before history and frame admission",()=>{
+    expect(scheduledCancellationDisposition(undefined,undefined,undefined)).toBe("reserve");
+    expect(scheduledCancellationDisposition({},undefined,undefined)).toBe("handed-off");
+    expect(scheduledCancellationDisposition(undefined,{},undefined)).toBe("handed-off");
+    expect(scheduledCancellationDisposition({}, {}, undefined)).toBe("handed-off");
+  });
+  it("honors a canonical marker even if its payload is damaged",()=>{
+    expect(scheduledCancellationDisposition(undefined,undefined,{})).toBe("cancelled");
+    expect(scheduledCancellationDisposition({}, {}, {data:{deleted:true}})).toBe("cancelled");
+  });
+});

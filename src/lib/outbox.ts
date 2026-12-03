@@ -4,6 +4,7 @@ import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
+import { reserveScheduledCancellation } from "./scheduled-cancellation";
 // Local outbox for Scheduled Send (Turn 2).
 //
 // Persists pending messages in IndexedDB so a page reload doesn't lose them.
@@ -748,13 +749,36 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
     const row = await tx<ScheduledItem | undefined>("readonly",
       store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
     if (closed || !row || !matchesScheduledSelection(selection, row)) return false;
-    if (classifyScheduledRow(row,isNative())==="ready" && await reconcileScheduledHandoff(row)) {
+    const ready = classifyScheduledRow(row,isNative()) === "ready";
+    if (ready && await reconcileScheduledHandoff(row)) {
       // Already handed off, or irreversibly deleted. Remove only the stale
       // schedule, never the authoritative history or encrypted dispatch.
       if (!closed) await updateScheduledIfCurrent(row,store=>{store.delete(selection.id);});
       return false;
     }
     if (closed) return false;
+    if (ready && !isLocalSupportPeer(row.chatId)) {
+      // Authenticate the selected schedule BEFORE creating any durable marker.
+      // The marker and outgoing message/frame admission share the same Dexie
+      // transaction scope, even when another WebView is firing this schedule.
+      const text = await revealScheduledItem(row);
+      validateScheduledItem({...row,text});
+      const latest = await tx<ScheduledItem | undefined>("readonly",
+        store => store.get(row.id) as IDBRequest<ScheduledItem | undefined>);
+      if (closed || !sameScheduledState(row, latest)) return false;
+      const result = await reserveScheduledCancellation(row.id, () => !closed);
+      if (result === "handed-off") return false;
+      // The durable marker is authoritative now. An interrupted cleanup
+      // cannot authorize a send; normal handoff reconciliation removes it.
+      try {
+        if (!closed) await updateScheduledIfCurrent(row,store=>{store.delete(row.id);});
+      } catch {
+        console.warn("[outbox] cancelled schedule cleanup deferred");
+      }
+      return true;
+    }
+    // Damaged/non-ready rows cannot dispatch. Preserve the exact-row CAS,
+    // and never create a deletion marker from unauthenticated metadata.
     return updateScheduledIfCurrent(row, store => { store.delete(selection.id); });
   });
   scheduleNextWake();

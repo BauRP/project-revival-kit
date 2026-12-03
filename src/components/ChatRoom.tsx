@@ -1333,8 +1333,12 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   useLayoutEffect(() => {
     const hide = () => { if (document.hidden) closeOneTimeMessage(); };
     document.addEventListener("visibilitychange", hide);
+    // pagehide also fires on navigation into the back/forward cache, where
+    // React may remain mounted and visibilitychange is not sufficient.
+    window.addEventListener("pagehide", closeOneTimeMessage);
     return () => {
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", closeOneTimeMessage);
       closeOneTimeMessage();
     };
   }, [chatId, closeOneTimeMessage]);
