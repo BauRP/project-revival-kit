@@ -164,6 +164,11 @@ export async function notifyIncomingMessage(
     });
     nativeSchedules.add(pending);
     try { await pending; }
+    catch (error) {
+      // Android may already have posted the alert before a bridge rejection.
+      if (stillCurrent()) await withdrawNativeNotification(id);
+      throw error;
+    }
     finally { nativeSchedules.delete(pending); }
     // A global privacy cleanup already owns its own tray-wide withdrawal.
     // Otherwise verify the durable state again after native scheduling.

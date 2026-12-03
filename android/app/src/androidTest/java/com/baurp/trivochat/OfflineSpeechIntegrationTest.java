@@ -59,7 +59,13 @@ public class OfflineSpeechIntegrationTest {
                     // requirement for a synthetic voice.
                     assertTrue("Expected count words",words.toString().matches("(?s).*\\b(one|two|three|four|five)\\b.*"));
                 } else if(language.equals("ru")) {
-                    assertTrue("Expected Russian count words",words.toString().matches("(?sU).*\\b(один|два|три|четыре|пять)\\b.*"));
+                    // Android ICU does not support Java's (?U) flag.
+                    boolean recognized=false;
+                    for(String word:words.toString().trim().split("\\s+")) {
+                        if ("один".equals(word) || "два".equals(word) || "три".equals(word) ||
+                            "четыре".equals(word) || "пять".equals(word)) recognized=true;
+                    }
+                    assertTrue("Expected Russian count words",recognized);
                 }
             }
         }

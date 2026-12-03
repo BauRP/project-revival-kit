@@ -33,3 +33,10 @@ export function isRemovedContactMarker(row: unknown): row is ReturnType<typeof c
 export function hasStoredContactRevocation(row: unknown): boolean {
   return row !== undefined;
 }
+
+/** Pause private queued content, not deletion or protocol control events. */
+export function revokedContactDispatchShouldWait(kind: string, marker: unknown): boolean {
+  return hasStoredContactRevocation(marker) &&
+    (kind === "text_message" || kind === "message_reaction" ||
+     kind === "profile_update" || kind === "history_protection");
+}

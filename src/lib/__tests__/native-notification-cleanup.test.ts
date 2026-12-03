@@ -86,3 +86,24 @@ describe("late per-message native notification withdrawal", () => {
     expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
   });
 });
+
+
+it("withdraws its own alert after native scheduling rejection",async()=>{
+  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockRejectedValue(new Error("bridge response lost"));
+  calls.cancel.mockResolvedValue(undefined);
+  calls.getDeliveredNotifications.mockImplementation(async()=>{
+    const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+    return {notifications:[{id,title:"Own"},{id:id===1?2:1,title:"Other"}]};
+  });
+  calls.removeDeliveredNotifications.mockResolvedValue(undefined);
+  const warn=vi.spyOn(console,"warn").mockImplementation(()=>{});
+  try {
+    await notifyIncomingMessage("Peer","Private");
+    const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
+    expect(calls.removeDeliveredNotifications).toHaveBeenCalledExactlyOnceWith({notifications:[{id,title:"Own"}]});
+    expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
+  } finally {warn.mockRestore();}
+});

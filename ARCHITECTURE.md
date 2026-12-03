@@ -456,3 +456,8 @@ trivo-sync-elite-main/
 ## 82. Исправление native speech bridge и восстановление вложений (2026-12-03)
 
 - Build-504 native bridge failed in speech lifecycle while direct recognizer/Keystore tests and APK smoke passed. Fixed value-based job ID matching before atomic cleanup using slot reference; actual bridge scenario exercises successive jobs after finish and cancel. Initial/retry attachment request authority is shared and rechecked after sealing, cancelled owners cannot overwrite live progress; merge exact recovered manifest indexes, isolate invalid chunks, serialize recovered assembly with inbound writes, check current request and revocation in chunk commit. Clear owned verification buffers and retain valid persisted chunks. No schema/wire/dependency changes; exact CI pending.
+
+
+## 83. Отложенные сообщения, отзыв уведомлений и исправление CI (2026-12-03)
+
+- Scheduled admission and Tor retries honor durable removed-contact authority; encrypted pending schedules retain identity and attempt count, privacy control events remain eligible. Final text socket gate includes current retention and delivery state. Native scheduling rejection triggers targeted withdrawal. Build-505 unsupported Android ICU regex replaced with exact Russian count-word token check; build-506 large blob timeout addressed through length/all-byte comparison rather than generic deep equality, same full data checked. Two focused regressions; exact CI pending, no schema/wire/dependency changes.

@@ -41,7 +41,7 @@ import {
   type StoredMessage,
 } from "./dexie-db";
 import { updateLegacySetting } from "./legacy-setting-cas";
-import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
+import { removedContactKey, hasStoredContactRevocation, revokedContactDispatchShouldWait } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, shouldStopPeerDrain, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
@@ -834,18 +834,17 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
   // work. A removed peer must not receive old private frames. Keep the
   // sealed queue retryable; explicit re-adding the peer may restore access.
   // Privacy control events (deletion, acknowledgments) remain independent.
-  const currentFrame = await dxdb.transaction("r", [dxdb.outbox, dxdb.lifecycle], async () => {
+  const currentFrame = await dxdb.transaction("r", [dxdb.outbox, dxdb.lifecycle, dxdb.messages], async () => {
     const current = await dxdb.outbox.get(id);
     if (!current || !sameOutboxFrameForResult(current, rec)) return false;
-    if (rec.kind === "text_message" || rec.kind === "message_reaction" ||
-        rec.kind === "profile_update" || rec.kind === "history_protection") {
-      if (hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(rec.peer)))) return false;
-    }
+    if (revokedContactDispatchShouldWait(rec.kind,
+      await dxdb.lifecycle.get(removedContactKey(rec.peer)))) return false;
     if (rec.kind === "history_protection")
       return historyProtectionRetryDecision(
         await dxdb.lifecycle.get(`history-protection::local::${rec.peer}`), rec.peer, current).kind === "send";
     if (rec.kind === "text_message")
-      return !hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)));
+      return textOutboxDisposition(await dxdb.messages.get(id), current, selfOnion,
+        hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(id)))) === "send";
     return true;
   });
   if (!currentFrame) return "skipped";
@@ -886,6 +885,9 @@ type QueuedPeerItem = { id: string; createdAt: number };
 
 async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
   active: () => boolean, dueOnly: boolean): Promise<void> {
+  // Removed private frames must not consume the retry budget ahead of
+  // deletion/control frames. Final socket admission reads the marker again.
+  const revocation = await dxdb.lifecycle.get(removedContactKey(peer));
   // Keep order within each peer while allowing unrelated peers to advance.
   let attempts = 0;
   for (const item of queue) {
@@ -893,7 +895,8 @@ async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
     const current = await dxdb.outbox.get(item.id);
     if (!current || current.peer !== peer ||
         (dueOnly && current.nextAttemptAt > Date.now())) continue;
-    if (await shouldPauseBlockedUserDispatch(peer, current.kind)) continue;
+    if (revokedContactDispatchShouldWait(current.kind, revocation) ||
+        await shouldPauseBlockedUserDispatch(peer, current.kind)) continue;
     if (!active()) return;
     attempts++;
     if (shouldStopPeerDrain(await attemptOutboxOutcome(item.id))) return;

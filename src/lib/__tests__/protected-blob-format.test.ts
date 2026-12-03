@@ -23,7 +23,11 @@ describe("completed attachment encryption", () => {
     expect(isMatchingReceivedCache(sealed, input)).toBe(true);
     const opened = await openCompletedBlob(k, sealed);
     expect(opened.encrypted).toBeUndefined();
-    expect(new Uint8Array(await opened.data.arrayBuffer())).toEqual(bytes);
+    // Avoid Vitest's generic deep equality walking a million array keys.
+    // Still check every byte and the exact length, not a sampled digest.
+    const actual = new Uint8Array(await opened.data.arrayBuffer());
+    expect(actual.length).toBe(bytes.length);
+    expect(actual.every((byte,index) => byte === bytes[index])).toBe(true);
   });
   it("authenticates empty files and rejects missing or foreign keys", async () => {
     const k = await key(2);

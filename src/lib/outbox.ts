@@ -2,6 +2,8 @@ import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDispla
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
+import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
+import { isLocalSupportPeer } from "./local-only-peer-policy";
 // Local outbox for Scheduled Send (Turn 2).
 //
 // Persists pending messages in IndexedDB so a page reload doesn't lose them.
@@ -373,6 +375,14 @@ export function registerSender(chatId: string, send: Sender): () => void {
   };
 }
 
+/** Removal is a privacy pause, even when legacy preferences say unblocked. */
+async function scheduledRecipientAvailable(peer: string): Promise<boolean> {
+  if (!chatAllowsOutbound(await getChatPreferences(peer))) return false;
+  if (isLocalSupportPeer(peer)) return true;
+  const { dxdb } = await import("./dexie-db");
+  return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)));
+}
+
 let firingDue = false;
 async function fireDue() {
   // Only valid, individually authenticated bound Android rows may dispatch.
@@ -408,7 +418,7 @@ async function fireDue() {
         // The recipient may have been blocked after this schedule was saved.
         // Keep the durable schedule for future unblocking; do not dispatch it
         // to either a mounted sender or the fallback P2P path.
-        if (!scheduledRetentionExpired(current) && !chatAllowsOutbound(await getChatPreferences(current.chatId))) {
+        if (!scheduledRetentionExpired(current) && !await scheduledRecipientAvailable(current.chatId)) {
           // A block is not a network failure. Preserve retry attempts and
           // keep the durable encrypted item available after unblocking.
           await updateScheduledIfCurrent(current, (store, latest) => {
@@ -442,7 +452,7 @@ async function fireDue() {
           );
           if (closed || !latest || !sameScheduledState(current, latest) ||
               scheduledWakeAt(latest) > Date.now()) return false;
-          const allowed = chatAllowsOutbound(await getChatPreferences(current.chatId));
+          const allowed = await scheduledRecipientAvailable(current.chatId);
           if (closed || await retireExpired()) return false;
           if (!allowed) {
             await updateScheduledIfCurrent(current, (store, row) => {

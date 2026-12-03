@@ -33,3 +33,14 @@ describe("fail-closed profile sharing revocation", () => {
     expect(hasStoredContactRevocation(undefined)).toBe(false);
   });
 });
+
+
+import { revokedContactDispatchShouldWait } from "../contact-removal-policy";
+it("pauses removed peer private frames but preserves control traffic",()=>{
+  for(const kind of ["text_message","message_reaction","profile_update","history_protection"]) {
+    expect(revokedContactDispatchShouldWait(kind,{})).toBe(true);
+    expect(revokedContactDispatchShouldWait(kind,undefined)).toBe(false);
+  }
+  for(const kind of ["message_lifecycle","read_receipt","friend_remove"])
+    expect(revokedContactDispatchShouldWait(kind,{})).toBe(false);
+});
