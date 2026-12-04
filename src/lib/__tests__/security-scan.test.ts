@@ -399,3 +399,17 @@ it("rejects impossible ISO BMFF box sizes and incomplete extended headers",()=>{
   expect(check("video.mp4","video/mp4",atom(1,"mdat",[0,0,0,0,0,0,0,16])).safe).toBe(true);
   expect(check("video.mp4","video/mp4",atom(0,"mdat")).safe).toBe(true);
 });
+
+
+it("rejects container headers declaring a first box or AAC frame beyond actual file size",()=>{
+  const atom=(size:number,type:string,rest:number[]=[])=>new Uint8Array([0,0,0,size,...new TextEncoder().encode(type),...rest]);
+  const ordinary=atom(64,"mdat");
+  expect(inspectAttachmentHeader("video.mp4","video/mp4",ordinary,63).safe).toBe(false);
+  expect(inspectAttachmentHeader("video.mp4","video/mp4",ordinary,64).safe).toBe(true);
+  const extended=atom(1,"mdat",[0,0,0,1,0,0,0,32]);
+  expect(inspectAttachmentHeader("video.mp4","video/mp4",extended,1024).safe).toBe(false);
+  expect(inspectAttachmentHeader("video.mp4","video/mp4",extended,0x100000020).safe).toBe(true);
+  const aac=new Uint8Array([0xff,0xf1,0x50,0x80,2,0,0]);
+  expect(inspectAttachmentHeader("voice.aac","audio/aac",aac,15).safe).toBe(false);
+  expect(inspectAttachmentHeader("voice.aac","audio/aac",aac,16).safe).toBe(true);
+});

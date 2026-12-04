@@ -43,7 +43,7 @@ const EXTENSION: Record<string, Family> = {
 function lookup(map: Record<string, Family>, value: string): Family | undefined {
   return Object.prototype.hasOwnProperty.call(map, value) ? map[value] : undefined;
 }
-function matchesFamily(family: Family, header: Uint8Array): boolean {
+function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
   const starts = (...bytes: number[]) => bytes.every((byte, i) => header[i] === byte);
@@ -83,7 +83,8 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
           ((header[2] >> 2) & 15) >= 13) return false;
       const headerBytes = (header[1] & 1) !== 0 ? 7 : 9;
       const frameBytes = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5);
-      return header.length >= headerBytes && frameBytes > headerBytes;
+      return header.length >= headerBytes && frameBytes > headerBytes &&
+        (sizeBytes === undefined || frameBytes <= sizeBytes);
     }
     case "ole":
       // Compound File Binary Format (legacy Office), not macro inspection.
@@ -125,9 +126,16 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
       // and minor version. A 64-bit extended size must include its header.
       if (size === 0) return type !== "ftyp";
       const minimum = type === "ftyp" ? 16 : 8;
-      if (size !== 1) return size >= minimum;
+      if (size !== 1) return size >= minimum &&
+        (sizeBytes === undefined || size <= sizeBytes);
       if (header.length < 16) return false;
-      return view.getUint32(8) > 0 || view.getUint32(12) >= minimum + 8;
+      const high = view.getUint32(8), low = view.getUint32(12);
+      if (high === 0 && low < minimum + 8) return false;
+      if (sizeBytes === undefined) return true;
+      // Compare high/low words without losing precision for a malformed
+      // 64-bit length larger than JavaScript's safe integer range.
+      const maxHigh = Math.floor(sizeBytes / 0x100000000);
+      return high < maxHigh || (high === maxHigh && low <= sizeBytes % 0x100000000);
     }
     case "ebml":
       return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
@@ -142,12 +150,14 @@ function matchesFamily(family: Family, header: Uint8Array): boolean {
   }
 }
 export function matchesDeclaredAttachmentFormat(
-  name: string, mime: string, header: Uint8Array,
+  name: string, mime: string, header: Uint8Array, sizeBytes?: number,
 ): boolean {
+  if (sizeBytes !== undefined && (!Number.isSafeInteger(sizeBytes) || sizeBytes < header.length))
+    return false;
   const extension = name.match(/\.([a-z0-9]+)$/)?.[1] ?? "";
   const byName = lookup(EXTENSION, extension);
   const byMime = lookup(MIME, mime);
   if (byName && byMime && byName !== byMime) return false;
   const expected = byMime ?? byName;
-  return !expected || matchesFamily(expected, header);
+  return !expected || matchesFamily(expected, header, sizeBytes);
 }

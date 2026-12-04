@@ -14,7 +14,7 @@ import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarke
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
-import { assertTextHandoffAllowed } from "./dispatch-commit";
+import { assertTextHandoffAllowed, planLocalScheduledTextCommit } from "./dispatch-commit";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { mergeConversationRows } from "./conversation-index-policy";
 import {
@@ -138,6 +138,10 @@ export function connectToPeer(onion: string): void {
 
 export async function saveLocalMessage(msg: P2PMessage, beforeCommit?: () => Promise<boolean>): Promise<void> {
   const prepared = await prepareMessageBody(msg as unknown as StoredMessage);
+  // Authenticate an existing scheduled local record before entering the
+  // transaction. Retry must not overwrite its private body or metadata.
+  const snapshot = beforeCommit ? await dxdb.messages.get(msg.id) : undefined;
+  const opened = snapshot ? await openMessageBody(snapshot) : undefined;
   await assertTextHandoffAllowed(beforeCommit);
   // Legacy/local-only callers must obey the same deletion tombstones as the
   // authenticated Tor ingress. A delayed save cannot resurrect erased data.
@@ -148,6 +152,18 @@ export async function saveLocalMessage(msg: P2PMessage, beforeCommit?: () => Pro
     if (hasStoredDeletedMessageMarker(erased))
       throw new Error("Cannot save a locally deleted message");
     const previous = await dxdb.messages.get(msg.id);
+    if (beforeCommit) {
+      if (!!snapshot !== !!previous || (snapshot && previous &&
+          (!sameMessageBody(snapshot, previous) || !sameMessageBody(previous, snapshot))))
+        throw new Error("Scheduled local history changed during authentication");
+      const authenticated = previous ? useAuthenticatedBody(previous, snapshot, opened) : undefined;
+      const decision = planLocalScheduledTextCommit(msg, authenticated, false);
+      if (decision === "existing" && previous) {
+        const status = advanceDeliveryStatus(previous.status, msg.status);
+        if (status !== previous.status) await dxdb.messages.put({...previous,status});
+        return;
+      }
+    }
     // A legacy or local-only writer must never overwrite another author's
     // message when reusing an existing ID. Edits retain their own update path.
     if (previous && (previous.from !== msg.from || previous.to !== msg.to))
@@ -155,6 +171,8 @@ export async function saveLocalMessage(msg: P2PMessage, beforeCommit?: () => Pro
     const fileId=messageMediaFileId(prepared);
     const marker=fileId ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
     const safe=preserveConsumedMediaOnWrite(prepared,previous,marker);
+    if (beforeCommit && !isMessageWithinRetention(msg))
+      throw new Error("Scheduled message expired before local commit");
     await dxdb.messages.put(previous
       ? {...safe,status:advanceDeliveryStatus(previous.status,msg.status)}
       : safe);

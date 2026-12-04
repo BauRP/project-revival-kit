@@ -391,8 +391,8 @@ async function scheduledRecipientAvailable(peer: string): Promise<boolean> {
  * resurrect an erased message or present an already handed-off item as
  * cancellable. No crypto or native calls run inside a live transaction. */
 async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string): Promise<boolean> {
-  // Local support chat is not a Tor dispatch; preserve its existing sender.
-  if (isLocalSupportPeer(row.chatId)) return false;
+  // Local support still owns its existing bot/composer side effects. But a
+  // canonical deletion marker must retire its schedule just like Tor.
   const [{dxdb},{deletedMessageKey,hasStoredDeletedMessageMarker},
     {openMessageBody,sameMessageBody},{ensureLocalIdentity}] = await Promise.all([
     import("./dexie-db"),import("./message-deletion-policy"),
@@ -406,6 +406,7 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
   });
   const snapshot=await read();
   if (snapshot.deleted) return true;
+  if (isLocalSupportPeer(row.chatId)) return false;
   if (!snapshot.message && !snapshot.queued) return false;
   if (!snapshot.message) throw new Error("Scheduled handoff has no matching history");
   const text=plaintext ?? await revealScheduledItem(row);
@@ -504,6 +505,9 @@ async function fireDue() {
           // Reserve the existing canonical tombstone BEFORE removing an
           // authenticated expired schedule. A concurrent late handoff may
           // already own history; never erase that history here.
+          const latest = await tx<ScheduledItem | undefined>("readonly",
+            store => store.get(current.id) as IDBRequest<ScheduledItem | undefined>);
+          if (closed || !sameScheduledState(current, latest)) return true;
           await reserveScheduledCancellation(current.id, () => !closed);
           if (!closed) await updateScheduledIfCurrent(current, store => { store.delete(current.id); });
           return true;

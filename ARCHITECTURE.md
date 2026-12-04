@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Scheduled local text identity и actual attachment size (2026-12-04)
+
+- Guarded scheduled local text save opens prior private body outside Dexie, compares both directions of exact snapshot and immutable message identity inside transaction. Exact duplicate preserves stored body and only advances status; conflicting or expired record rejects. Canonical tombstone reconciles local-support schedules, expired schedule reread precedes reservation. Cross-database atomicity and exactly-once bot reply not claimed.
+- Blob attachment inspection supplies actual size to MP4/AAC header policy, including high/low comparison for extended size. Header-only callers remain compatible; full decode, archive inspection and antivirus not claimed.
+
 ### Published listener recovery и reaction retry (2026-12-04)
 
 - ADD_ONION uses captured control and listener port; synchronized publication checks control/socket identity and current readiness before committing status. If accept failed during the control command, the original closed socket still owns the published port and enters same-port repair. Replaced sockets cannot install stale publication. Duplicate STATUS_ON uses existing publication; bounded repair covers runtime bind failures. This is local liveness, not remote reachability.

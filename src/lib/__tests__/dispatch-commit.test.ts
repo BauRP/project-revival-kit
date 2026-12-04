@@ -80,3 +80,16 @@ it("requires the latest scheduled authority after asynchronous encryption",async
   await expect(assertTextHandoffAllowed(async()=>false)).rejects.toThrow("no longer authorized");
   await expect(assertTextHandoffAllowed(async()=>{throw Error("storage unavailable");})).rejects.toThrow("storage unavailable");
 });
+
+
+import { planLocalScheduledTextCommit } from "../dispatch-commit";
+it("preserves authenticated scheduled local history on retries without overwriting collisions",()=>{
+  const msg={id:"local",from:"self",to:"support",timestamp:100,text:"private",silent:true,deleteAt:500};
+  expect(planLocalScheduledTextCommit(msg,undefined,false,200)).toBe("insert");
+  expect(planLocalScheduledTextCommit(msg,{...msg},false,200)).toBe("existing");
+  for(const existing of [{...msg,text:"other"},{...msg,timestamp:101},
+    {...msg,silent:false},{...msg,deleteAt:600},{...msg,media:{id:"file"}}])
+    expect(()=>planLocalScheduledTextCommit(msg,existing,false,200)).toThrow("collision");
+  expect(()=>planLocalScheduledTextCommit(msg,msg,true,200)).toThrow("removed");
+  expect(()=>planLocalScheduledTextCommit(msg,msg,false,500)).toThrow("expired");
+});

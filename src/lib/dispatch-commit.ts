@@ -69,3 +69,23 @@ export async function finishCommittedTextDispatch(
 export async function assertTextHandoffAllowed(guard?: () => Promise<boolean>): Promise<void> {
   if (guard && !await guard()) throw new Error("Scheduled handoff no longer authorized");
 }
+
+
+/** A scheduled local-only message uses the same authenticated identity
+ * contract as a Tor text handoff, but has no network frame. Reuse an exact
+ * existing body; never overwrite a conflicting or expired local record. */
+export function planLocalScheduledTextCommit(
+  incoming: InboundIdentityMessage,
+  existing: InboundIdentityMessage | undefined,
+  deleted: boolean,
+  now = Date.now(),
+): "insert" | "existing" {
+  if (deleted || !isMessageWithinRetention(incoming, now) ||
+      (existing && !isMessageWithinRetention(existing, now)))
+    throw new Error("Scheduled local message removed or expired");
+  if (!existing) return "insert";
+  if (!duplicateMessageMatches(existing, incoming) ||
+      !duplicateMessageMatches(incoming, existing))
+    throw new Error("Scheduled local message ID collision");
+  return "existing";
+}

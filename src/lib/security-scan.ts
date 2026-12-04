@@ -207,7 +207,7 @@ export function imageFilenameMatchesMime(fileName: string, detectedMime: string)
 }
 
 export function inspectAttachmentHeader(
-  fileName: string, declaredMime: string, header: Uint8Array,
+  fileName: string, declaredMime: string, header: Uint8Array, sizeBytes?: number,
 ): ScanResult {
   // A signed Tor payload may still contain malformed runtime types.
   // Reject without calling .normalize(), .toLowerCase() or reading bytes.
@@ -277,7 +277,7 @@ export function inspectAttachmentHeader(
     if (!detectedImage || normalMime !== detectedImage) return blocked();
   }
   // Verify known document/audio/video container signatures as well as images.
-  if (!matchesDeclaredAttachmentFormat(name, mime, header)) return blocked();
+  if (!matchesDeclaredAttachmentFormat(name, mime, header, sizeBytes)) return blocked();
   // A matching header is not a full parser or proof of absence of malware.
   return { safe: true, fileName };
 }
@@ -332,7 +332,7 @@ export async function inspectAttachmentBlob(
   const header = await readAttachmentHeader(blob, 20_000, signal);
   try {
     checkAttachmentAbort(signal);
-    return inspectAttachmentHeader(name, mimeType, header);
+    return inspectAttachmentHeader(name, mimeType, header, blob.size);
   } finally { header.fill(0); }
 }
 
