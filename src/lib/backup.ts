@@ -16,7 +16,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -164,7 +164,8 @@ async function readEncryptedBackup(
   if (options.source === "picker" && filename !== undefined)
     throw new Error("Conflicting backup sources");
   if (isNative() && options.source !== "picker") {
-    const fileToRead = filename ?? (await listAvailableBackups())[0]?.filename;
+    const selected = filename === undefined ? (await listAvailableBackups())[0] : undefined;
+    const fileToRead = filename ?? selected?.filename;
     if (!fileToRead) throw new Error("No local Trivo backup found");
     if (!isSafeBackupFilename(fileToRead)) throw new Error("Invalid backup filename");
     // Check the native Documents entry BEFORE readFile() materializes all
@@ -175,12 +176,16 @@ async function readEncryptedBackup(
     });
     assertBackupFileSize(stats.size);
     if (stats.type !== "file" || stats.size === 0) throw new Error("Backup file is unavailable or empty");
+    if (selected) assertBackupReadUnchanged(
+      {type:"file",size:selected.size,mtime:selected.modifiedAt}, stats);
     const res = await Filesystem.readFile({
       path: fileToRead,
       directory: Directory.Documents,
       encoding: Encoding.UTF8,
     });
     json = typeof res.data === "string" ? res.data : await (res.data as Blob).text();
+    const after = await Filesystem.stat({path:fileToRead,directory:Directory.Documents});
+    assertBackupReadUnchanged(stats,after,json.length);
   } else {
     json = await pickBackupFileAsText();
   }

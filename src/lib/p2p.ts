@@ -6,7 +6,7 @@
 
 import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./storage";
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
-import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, authenticateSummarySource, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
+import { mergeIncomingChatSummary, mergeOutgoingChatSummary, mergeRecoveredScheduledSummary, isSummaryMessageId, summarySourceState, authenticateSummarySource, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
@@ -28,6 +28,7 @@ import {
 import { isCanonicalFriendOnion } from "./friend-request-policy";
 import { isValidOnion } from "./onion-id";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
+import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 
 export interface P2PMessage {
   id: string;
@@ -482,6 +483,21 @@ export async function recordOutgoingChatSummary(input: OutgoingChatSummary): Pro
   if (state === "unavailable") return;
   await mutateChatMeta(input.friendId, (current) =>
     mergeOutgoingChatSummary(current, { ...input, text: safeSummaryText(input.text, state) }));
+}
+
+/** Recovery of an already committed scheduled Tor message. Unlike a new
+ * contact action, this only updates the protected preview cache. The
+ * authoritative history and removal markers remain the final read guard. */
+export async function recordScheduledChatSummary(
+  input: OutgoingChatSummary, active: () => boolean,
+): Promise<void> {
+  if (!active() || !isCanonicalFriendOnion(input.friendId)) return;
+  const state = await readSummarySource(input.friendId, input.messageId);
+  if (state !== "visible" || !active() ||
+      hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(input.friendId)))) return;
+  if (!active()) return;
+  await mutateStoredChatMeta(input.friendId, current =>
+    active() ? mergeRecoveredScheduledSummary(current, input) : undefined);
 }
 
 /** A summary lives in a separate legacy DB. Revalidate it against the

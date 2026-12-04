@@ -153,3 +153,22 @@ export async function publishVerifiedBackup(
     throw error;
   }
 }
+
+
+/** A read is not an atomic filesystem snapshot. Detect provider-reported
+ * replacement/truncation before parsing or applying any backup data.
+ * Decoded UTF-16 units may be fewer than the actual UTF-8 byte count. */
+export function assertBackupReadUnchanged(
+  before: {type?:unknown;size?:unknown;mtime?:unknown},
+  after: {type?:unknown;size?:unknown;mtime?:unknown},
+  decodedLength?: number,
+): void {
+  if (before.type !== "file" || after.type !== "file" ||
+      typeof before.size !== "number" || !Number.isSafeInteger(before.size) ||
+      before.size <= 0 || after.size !== before.size ||
+      (typeof before.mtime === "number" && Number.isSafeInteger(before.mtime) &&
+        before.mtime > 0 && after.mtime !== before.mtime) ||
+      (decodedLength !== undefined && (!Number.isSafeInteger(decodedLength) ||
+        decodedLength <= 0 || decodedLength > before.size)))
+    throw new Error("Backup file changed during read");
+}

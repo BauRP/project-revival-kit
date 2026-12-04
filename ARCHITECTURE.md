@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Scheduled Tor preview recovery and native backup read guard (2026-12-04)
+
+- Both mounted and headless Tor schedules reconcile the exact authenticated committed history/frame before deleting the schedule. Repair protected local preview using immutable schedule time; do not overwrite equal/newer or already represented events, do not modify membership. Preview failures retain schedule for retry without resending the committed frame. Local support bot side effects and cross-database atomicity remain outside this guarantee.
+- Native backup read compares default listing with pre-read stat, then pre/post file type, size, available modification time and decoded length before parsing and applying encrypted data. Existing authenticated restore remains mandatory; no atomic file snapshot or same-stat substitution guarantee.
+
 ### Tor provisioning gate and backup timestamp guard (2026-12-04)
 
 - Native provisioning requires both binder and bootstrap signal, single flight with generation-fenced coalesced wake, current service/control/socket snapshots and bounded pre-ADD retry 3/6/12s. An uncertain ADD command result is not automatically retried in the same generation. Off/disconnect/stop invalidate pending work; actual network availability still depends on Tor.

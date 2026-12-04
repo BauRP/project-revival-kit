@@ -414,11 +414,22 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
   const opened=await openMessageBody(snapshot.message);
   const latest=await read();
   if (latest.deleted) return true;
-  if (!latest.message || !sameMessageBody(snapshot.message,latest.message))
+  if (!latest.message || !sameMessageBody(snapshot.message,latest.message) ||
+      !sameMessageBody(latest.message,snapshot.message))
     throw new Error("Scheduled handoff changed during authentication");
   const state=scheduledHandoffDisposition({...row,text},self,
     {...opened,status:latest.message.status},latest.queued,false);
   if (state==="conflict") throw new Error("Scheduled handoff identity conflict");
+  if (state==="committed" && !closed) {
+    // The message/frame already belong to Dexie. Finish the local preview
+    // before retiring this schedule, including recovery after a crash.
+    // No second send and no contact membership change.
+    const { recordScheduledChatSummary } = await import("./p2p");
+    if (!closed) await recordScheduledChatSummary({
+      friendId:row.chatId, friendName:row.chatId.slice(0,8),
+      messageId:row.id, text, timestamp:row.scheduledAt,
+    }, () => !closed);
+  }
   return state==="committed";
 }
 
@@ -581,7 +592,13 @@ async function fireDue() {
             deleteAt: dispatch.deleteAt,
           }, true, stillAllowed);
         }
-        await updateScheduledIfCurrent(current, (store) => {
+        // Both mounted and headless Tor sends finish through the same
+        // authenticated reconciliation. A failed preview write leaves the
+        // schedule for recovery, never creates another outgoing frame.
+        if (!isLocalSupportPeer(current.chatId) &&
+            !await reconcileScheduledHandoff(current,decrypted))
+          throw new Error("Scheduled handoff not durably committed");
+        if (!closed) await updateScheduledIfCurrent(current, (store) => {
           store.delete(current.id);
         });
       });

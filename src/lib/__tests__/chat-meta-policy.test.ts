@@ -113,3 +113,16 @@ it("authenticates the exact protected preview source and refuses a changed or un
   count=0;
   await expect(authenticateSummarySource(async()=>++count===1?{row,state}:{row:undefined,state:"unavailable"},async r=>r)).resolves.toBe("unavailable");
 });
+
+
+import { mergeRecoveredScheduledSummary } from "../chat-meta-policy";
+it("repairs a missing scheduled preview without replacing a newer or already committed one",()=>{
+  const input={friendId,friendName:"Fallback",text:"scheduled",timestamp:400,messageId:"schedule"};
+  const recovered=mergeRecoveredScheduledSummary(initial(),input)!;
+  expect(recovered).toMatchObject({lastMessage:"scheduled",lastMessageId:"schedule",lastMessageTime:400,
+    unread:2,friendName:"Friend",friendAvatar:"avatar"});
+  expect(mergeRecoveredScheduledSummary(undefined,input)?.lastMessageId).toBe("schedule");
+  expect(mergeRecoveredScheduledSummary(recovered,input)).toBeUndefined();
+  expect(mergeRecoveredScheduledSummary({...initial(),lastMessageTime:400},input)).toBeUndefined();
+  expect(mergeRecoveredScheduledSummary({...initial(),lastMessageTime:500},input)).toBeUndefined();
+});

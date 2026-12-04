@@ -124,3 +124,15 @@ export async function authenticateSummarySource(
     throw new Error("Chat preview source changed during authentication");
   return latest.state;
 }
+
+
+/** An already committed scheduled text is only a repair of the preview
+ * cache. Do not replace an equal-time/different event or a newer preview,
+ * and do not churn encryption on an exact replay. */
+export function mergeRecoveredScheduledSummary(
+  previous: ChatMeta | undefined, input: OutgoingChatSummary,
+): ChatMeta | undefined {
+  if (previous && (previous.lastMessageId === input.messageId ||
+      previous.lastMessageTime >= input.timestamp)) return undefined;
+  return mergeOutgoingChatSummary(previous,input);
+}

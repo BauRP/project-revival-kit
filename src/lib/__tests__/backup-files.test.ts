@@ -157,3 +157,16 @@ it("does not prune a same-size archive modified after listing or an inconsistent
   expect(matchesBackupPruneCandidate(candidate,{type:"file",size:100})).toBe(false);
   expect(listLocalBackupEntries([row,{...row,mtime:1001}],1000)).toEqual([]);
 });
+
+
+import { assertBackupReadUnchanged } from "../backup-files";
+it("rejects a replaced native archive before restoring any data",()=>{
+  const before={type:"file",size:100,mtime:1000};
+  expect(()=>assertBackupReadUnchanged(before,{...before},90)).not.toThrow();
+  for(const after of [{...before,size:99},{...before,mtime:1001},
+    {type:"file",size:100},{...before,type:"directory"}])
+    expect(()=>assertBackupReadUnchanged(before,after,90)).toThrow("changed");
+  expect(()=>assertBackupReadUnchanged(before,before,101)).toThrow("changed");
+  expect(()=>assertBackupReadUnchanged(before,before,0)).toThrow("changed");
+  expect(()=>assertBackupReadUnchanged({type:"file",size:100},{type:"file",size:100},90)).not.toThrow();
+});
