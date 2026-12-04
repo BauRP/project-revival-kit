@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Durable tray cleanup intent and authenticated summary source (2026-12-04)
+
+- Native notification cleanup persists only a non-sensitive pending flag in existing DOM preferences before global cleanup and after persistent per-alert withdrawal failure. Successful pending/delivered cleanup removes flag; existing visible monitor and admission read it after restart. Storage failure falls back to process-local guard; no guarantee if process dies before targeted failure is recorded or OS refuses cleanup.
+- Chat summary source checks authenticate protected body outside Dexie then compare exact symmetric current snapshot and current lifecycle markers. Transient auth failure hides preview on read without destructive cache update. Legacy plaintext and separate cache DB remain compatible.
+
 ### Authenticated ACK history and reconnect profile recovery (2026-12-04)
 
 - Bounded signed ACK processing captures exact durable frame/body pair, authenticates message outside transaction, then checks frame identity, symmetric body snapshot, deletion marker, participants and retention inside write transaction. Auth failures preserve raw encrypted ACK and corresponding frame; healthy siblings commit, duplicate replay skips already retired frames. No new status event for expired/deleted/absent/already acknowledged rows. Socket result uses the same pre-send body snapshot fence. Legacy plaintext and immutable ID contract unchanged.

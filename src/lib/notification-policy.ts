@@ -81,3 +81,11 @@ export function notificationPreferenceUnavailable(key: string, fallback: boolean
   if (key === "trivo-hide-content") return true;
   return fallback;
 }
+
+
+// Only non-sensitive cleanup intent is persisted. The OS tray owns actual
+// alerts; this flag is not a second notification store.
+export const NATIVE_TRAY_CLEANUP_KEY = "trivo-native-tray-cleanup-v1";
+export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boolean {
+  return storage.getItem(NATIVE_TRAY_CLEANUP_KEY) !== null;
+}

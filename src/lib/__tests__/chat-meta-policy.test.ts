@@ -96,3 +96,20 @@ describe("chat previews respect durable message privacy", () => {
     expect(repairSummaryPreview(undefined,snapshot,"")).toBeUndefined();
   });
 });
+
+
+import { authenticateSummarySource } from "../chat-meta-policy";
+import { prepareMessageBody } from "../protected-message-body";
+import { importLocalRecordKey } from "../local-record-crypto";
+it("authenticates the exact protected preview source and refuses a changed or unreadable body",async()=>{
+  const key=await importLocalRecordKey(new Uint8Array(32).fill(5));
+  const row=await prepareMessageBody({id:"m",from:"self",to:friendId,timestamp:100,status:"sent",text:"private"},async()=>key);
+  const state="visible" as const;
+  const read=async()=>({row,state});
+  await expect(authenticateSummarySource(read,async()=>{throw Error("key unavailable");})).rejects.toThrow("key unavailable");
+  await expect(authenticateSummarySource(read,async r=>r)).resolves.toBe("visible");
+  let count=0;
+  await expect(authenticateSummarySource(async()=>({row:++count===1?row:{...row,to:"other"},state}),async r=>r)).rejects.toThrow("changed");
+  count=0;
+  await expect(authenticateSummarySource(async()=>++count===1?{row,state}:{row:undefined,state:"unavailable"},async r=>r)).resolves.toBe("unavailable");
+});

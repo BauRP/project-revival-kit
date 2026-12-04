@@ -2,7 +2,7 @@
 import type { ChatMeta } from "./p2p";
 import type { StoredMessage } from "./dexie-db";
 import { isMessageWithinRetention } from "./message-retention";
-import { hasProtectedMessageBody } from "./protected-message-body";
+import { hasProtectedMessageBody, openMessageBody, sameMessageBody } from "./protected-message-body";
 import { isPrivateOneTimeAttachment } from "./one-time-policy";
 
 export interface IncomingChatSummary {
@@ -100,4 +100,27 @@ export function repairSummaryPreview(
   // Keep the ordering timestamp and event ID, unread count and concurrent
   // profile fields. Never overwrite a newer message with a stale cleanup.
   return { ...current, lastMessage: safeText };
+}
+
+
+type SummarySourceSnapshot = {
+  row: StoredMessage | undefined;
+  state: ReturnType<typeof summarySourceState>;
+};
+/** Do not authorize a cached preview from unreadable ciphertext or from
+ * a replaced row. Transient failure throws so read callers hide the text
+ * without permanently erasing an otherwise valid cached preview. */
+export async function authenticateSummarySource(
+  read: () => Promise<SummarySourceSnapshot>,
+  authenticate: (row: StoredMessage) => Promise<StoredMessage> = openMessageBody,
+): Promise<ReturnType<typeof summarySourceState>> {
+  const initial = await read();
+  if (!initial.row || initial.state === "unavailable") return "unavailable";
+  if (!hasProtectedMessageBody(initial.row)) return initial.state;
+  await authenticate(initial.row);
+  const latest = await read();
+  if (!latest.row || latest.state === "unavailable") return "unavailable";
+  if (!sameMessageBody(initial.row,latest.row) || !sameMessageBody(latest.row,initial.row))
+    throw new Error("Chat preview source changed during authentication");
+  return latest.state;
 }

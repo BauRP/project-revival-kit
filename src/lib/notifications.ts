@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, storedTrayCleanupRequired, type NotificationPolicyInput } from "./notification-policy";
 
 function preference(key: string, fallback: boolean): boolean {
   // The boot guard may replace blocked DOM storage with a fresh in-memory
@@ -34,9 +34,30 @@ let nativeCleanupRequired = false;
 const nativeSchedules = new Set<Promise<unknown>>();
 const browserNotifications = new Set<Notification>();
 
+function trayCleanupRequired(): boolean {
+  if (nativeCleanupRequired) return true;
+  try {
+    return isStorageAvailable("localStorage") && storedTrayCleanupRequired(localStorage);
+  } catch { return false; }
+}
+function requireNativeTrayCleanup(): void {
+  nativeCleanupRequired = true;
+  try {
+    if (isStorageAvailable("localStorage"))
+      localStorage.setItem(NATIVE_TRAY_CLEANUP_KEY, "pending");
+  } catch { /* retain the in-process barrier even if durable storage fails */ }
+}
+function finishNativeTrayCleanup(): void {
+  try {
+    if (isStorageAvailable("localStorage")) localStorage.removeItem(NATIVE_TRAY_CLEANUP_KEY);
+  } catch { /* a retained marker conservatively requests cleanup again */ }
+  nativeCleanupRequired = false;
+}
+
 export function clearPrivateNotifications(): Promise<void> {
   notificationRevision++;
   if (clearingNotifications) return clearingNotifications;
+  if (isNative()) requireNativeTrayCleanup();
   const work = Promise.resolve().then(async () => {
     for (const notification of browserNotifications) {
       try { notification.close(); } catch { /* browser may have closed it */ }
@@ -44,7 +65,6 @@ export function clearPrivateNotifications(): Promise<void> {
     browserNotifications.clear();
     await Promise.allSettled([...nativeSchedules]);
     if (!isNative()) return;
-    nativeCleanupRequired = true;
     // Both pending and delivered alerts can contain a previous private preview.
     // Attempt both even if one OS call fails, and report incomplete cleanup.
     // Cancel pending first: an alert could otherwise move to delivered
@@ -58,7 +78,7 @@ export function clearPrivateNotifications(): Promise<void> {
     catch { failed = true; }
     if (failed)
       throw new Error("Unable to clear all previous notifications");
-    nativeCleanupRequired = false;
+    finishNativeTrayCleanup();
   });
   clearingNotifications = work;
   const finish = () => {
@@ -74,7 +94,7 @@ export function clearPrivateNotifications(): Promise<void> {
 export function startNativeNotificationRecovery(): () => void {
   if (!isNative() || typeof document === "undefined") return () => {};
   const recover = () => {
-    if (document.hidden || !nativeCleanupRequired || clearingNotifications) return;
+    if (document.hidden || !trayCleanupRequired() || clearingNotifications) return;
     void clearPrivateNotifications().catch(() => {
       console.warn("[notifications] private tray recovery deferred");
     });
@@ -116,7 +136,7 @@ async function withdrawNativeNotification(id: number): Promise<void> {
     } catch { failed = true; }
     if (!failed) return;
   }
-  nativeCleanupRequired = true;
+  requireNativeTrayCleanup();
   throw new Error("Unable to withdraw stale notification");
 }
 
@@ -128,7 +148,7 @@ export async function notifyIncomingMessage(
   if (clearingNotifications) return;
   // Recover a failed OS privacy cleanup before admitting another alert.
   // A concurrent cleanup supersedes this event; do not replay stale content.
-  if (isNative() && nativeCleanupRequired) {
+  if (isNative() && trayCleanupRequired()) {
     try { await clearPrivateNotifications(); }
     catch { return; }
     return;
@@ -137,7 +157,7 @@ export async function notifyIncomingMessage(
   // Separate tray-wide ownership from admission. A concurrent withdrawal
   // failure revokes admission but does not itself own other posted alerts.
   const ownsWithdrawal = () => revision === notificationRevision && !clearingNotifications;
-  const stillCurrent = () => ownsWithdrawal() && !nativeCleanupRequired;
+  const stillCurrent = () => ownsWithdrawal() && (!isNative() || !trayCleanupRequired());
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
     return stillCurrent() && current !== null && shouldNotifyChat({

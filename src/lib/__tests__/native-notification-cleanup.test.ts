@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls = vi.hoisted(() => ({
   checkPermissions: vi.fn(), schedule: vi.fn(), getPending: vi.fn(),
@@ -14,11 +14,21 @@ vi.mock("@/lib/platform", () => ({ isNative: () => true }));
 vi.mock("@/lib/safe-storage", () => ({ isStorageAvailable: () => true }));
 
 import { clearPrivateNotifications, notifyIncomingMessage, startNativeNotificationRecovery } from "../notifications";
+import { NATIVE_TRAY_CLEANUP_KEY } from "../notification-policy";
+let cleanupMarker: string | null;
+function stubPreferences(read: (key: string) => string | null = () => "true") {
+  vi.stubGlobal("localStorage", {
+    getItem: (key:string) => key === NATIVE_TRAY_CLEANUP_KEY ? cleanupMarker : read(key),
+    setItem: (key:string,value:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=value; },
+    removeItem: (key:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=null; },
+  });
+}
+beforeEach(()=>{ cleanupMarker=null; stubPreferences(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 describe("native notification cleanup", () => {
   it("clears pending and delivered notifications after a native schedule settles", async () => {
-    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    stubPreferences();
     calls.checkPermissions.mockResolvedValue({ display: "granted" });
     let release!: () => void;
     let started!: () => void;
@@ -52,7 +62,7 @@ describe("native notification cleanup", () => {
 
 describe("late per-message native notification withdrawal", () => {
   it("withdraws only the invalidated alert when native scheduling completes", async () => {
-    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    stubPreferences();
     calls.checkPermissions.mockResolvedValue({ display: "granted" });
     let release!: () => void;
     let entered!: () => void;
@@ -75,7 +85,7 @@ describe("late per-message native notification withdrawal", () => {
     expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
   });
   it("leaves an eligible alert alone and fails closed on a rejected final recheck", async () => {
-    vi.stubGlobal("localStorage", { getItem: () => "true" });
+    stubPreferences();
     calls.checkPermissions.mockResolvedValue({display:"granted"});
     calls.schedule.mockResolvedValue(undefined);
     calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
@@ -91,7 +101,7 @@ describe("late per-message native notification withdrawal", () => {
 
 
 it("withdraws its own alert after native scheduling rejection",async()=>{
-  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  stubPreferences();
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.schedule.mockRejectedValue(new Error("bridge response lost"));
   calls.cancel.mockResolvedValue(undefined);
@@ -112,7 +122,7 @@ it("withdraws its own alert after native scheduling rejection",async()=>{
 
 it("withdraws a posted preview if Android permission or preview privacy changes", async () => {
   let hidden=false;
-  vi.stubGlobal("localStorage",{getItem:(key:string)=>key==="trivo-hide-content"?String(hidden):"true"});
+  stubPreferences((key:string)=>key==="trivo-hide-content"?String(hidden):"true");
   calls.checkPermissions.mockResolvedValueOnce({display:"granted"}).mockResolvedValueOnce({display:"denied"});
   calls.schedule.mockResolvedValue(undefined);
   calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
@@ -128,7 +138,7 @@ it("withdraws a posted preview if Android permission or preview privacy changes"
 
 
 it("retries a transient per-alert withdrawal failure without clearing unrelated alerts",async()=>{
-  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  stubPreferences();
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.schedule.mockResolvedValue(undefined);
   calls.cancel.mockRejectedValueOnce(Error("bridge busy")).mockResolvedValue(undefined);
@@ -143,7 +153,7 @@ it("retries a transient per-alert withdrawal failure without clearing unrelated 
 });
 
 it("requires successful tray recovery after repeated withdrawal failure before new alerts",async()=>{
-  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  stubPreferences();
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.schedule.mockResolvedValue(undefined);
   calls.cancel.mockRejectedValue(Error("OS unavailable"));
@@ -200,7 +210,7 @@ it("recovers a failed tray cleanup on foreground return without another incoming
 });
 
 it("withdraws another already-submitted alert when a concurrent withdrawal fails",async()=>{
-  vi.stubGlobal("localStorage",{getItem:()=>"true"});
+  stubPreferences();
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
   calls.getPending.mockResolvedValue({notifications:[]});
@@ -226,4 +236,21 @@ it("withdraws another already-submitted alert when a concurrent withdrawal fails
     await clearPrivateNotifications();
     warn.mockRestore();
   }
+});
+
+
+it("recovers a persisted cleanup intent before admitting a fresh alert",async()=>{
+  cleanupMarker="pending"; // previous WebView stopped before OS cleanup
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.removeAllDeliveredNotifications.mockRejectedValueOnce(Error("OS busy")).mockResolvedValue(undefined);
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  await notifyIncomingMessage("Peer","old");
+  expect(cleanupMarker).toBe("pending");
+  expect(calls.schedule).not.toHaveBeenCalled();
+  await notifyIncomingMessage("Peer","recovery event");
+  expect(cleanupMarker).toBeNull();
+  expect(calls.schedule).not.toHaveBeenCalled();
+  await notifyIncomingMessage("Peer","fresh");
+  expect(calls.schedule).toHaveBeenCalledOnce();
 });

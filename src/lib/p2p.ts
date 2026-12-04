@@ -6,7 +6,7 @@
 
 import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./storage";
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
-import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
+import { mergeIncomingChatSummary, mergeOutgoingChatSummary, isSummaryMessageId, summarySourceState, authenticateSummarySource, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
 import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
@@ -461,13 +461,13 @@ export async function mutateChatMeta(
 
 async function readSummarySource(peer: string, id: unknown): Promise<ReturnType<typeof summarySourceState>> {
   if (!isSummaryMessageId(id)) return "unavailable";
-  return dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
+  return authenticateSummarySource(() => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     const row = await dxdb.messages.get(id);
     const deleted = await dxdb.lifecycle.get(deletedMessageKey(id));
     const fileId = messageMediaFileId(row);
     const consumed = fileId ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
-    return summarySourceState(peer, id, row, deleted, consumed);
-  });
+    return {row, state: summarySourceState(peer, id, row, deleted, consumed)};
+  }));
 }
 
 export async function recordIncomingChatSummary(input: IncomingChatSummary): Promise<void> {
