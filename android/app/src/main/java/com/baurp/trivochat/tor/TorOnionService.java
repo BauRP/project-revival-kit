@@ -120,7 +120,9 @@ public class TorOnionService extends Service {
     private final Semaphore inboundSlots = new Semaphore(24, true);
     private final Set<Socket> inboundClients = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean listenerLoopRunning = new AtomicBoolean(false);
-    private final AtomicBoolean onionProvisioning = new AtomicBoolean(false);
+    // All provisioning gate transitions share the service monitor. The
+    // control commands themselves remain on the worker, outside that lock.
+    private final TorProvisioningGate provisioning = new TorProvisioningGate();
 
     private volatile ServerSocket serverSocket;
     private static final String LISTENER_RECOVERY_ERROR = "Tor local listener recovering";
@@ -254,7 +256,10 @@ public class TorOnionService extends Service {
     }
 
     private void shutdown() {
-        shuttingDown = true;
+        synchronized (this) {
+            shuttingDown = true;
+            provisioning.invalidate();
+        }
         if (ackQueue != null) ackQueue.close();
         closeAckSockets();
         ackWorker.shutdownNow();
@@ -404,6 +409,8 @@ public class TorOnionService extends Service {
                 lastError = null;
                 updateNotification("Bootstrapping Tor circuits…");
                 publishStatus();
+                // STATUS_ON can precede Android's binder callback.
+                requestTorReady();
             } catch (Throwable connectionFailure) {
                 torBound = false;
                 running = false;
@@ -421,6 +428,7 @@ public class TorOnionService extends Service {
         public void onServiceDisconnected(ComponentName name) {
             try {
                 synchronized (TorOnionService.this) {
+                    provisioning.invalidate();
                     torBound = false;
                     running = false;
                     bootstrapped = false;
@@ -464,6 +472,7 @@ public class TorOnionService extends Service {
         final int nextAttempt = ++reconnectAttempts;
         final long delay = TorReconnectPolicy.delayMs(nextAttempt);
         synchronized (this) {
+            provisioning.invalidate();
             lastError = reason;
             running = false;
             bootstrapped = false;
@@ -504,17 +513,14 @@ public class TorOnionService extends Service {
                 if (shuttingDown) return;
                 bootstrapped = true;
                 bootstrapPercent = 100;
-                try {
-                    workers.execute(TorOnionService.this::onTorReady);
-                } catch (RejectedExecutionException stopped) {
-                    Log.w(TAG, "Ignoring late Tor status after service shutdown", stopped);
-                }
+                requestTorReady();
             } else if (TorService.STATUS_STARTING.equals(status)) {
                 bootstrapPercent = Math.max(bootstrapPercent, 25);
                 publishStatus();
             } else if (TorService.STATUS_STOPPING.equals(status)
                     || TorService.STATUS_OFF.equals(status)) {
                 synchronized (TorOnionService.this) {
+                    provisioning.invalidate();
                     bootstrapped = false;
                     bootstrapPercent = 0;
                     onionAddress = null;
@@ -598,46 +604,70 @@ public class TorOnionService extends Service {
         }
     }
 
-    /** Runs once tor reports STATUS_ON: read SOCKS port, open listener, ADD_ONION. */
-    private void onTorReady() {
-        if (!onionProvisioning.compareAndSet(false, true)) return;
+    /** Both binder availability and STATUS_ON are required. A late wake
+     * for a new generation is coalesced while an old worker finishes. */
+    private synchronized void requestTorReady() {
+        if (shuttingDown || !running || !bootstrapped || torServiceInstance == null) return;
+        if (onionAddress != null) {
+            if (!isInboundListenerActive() && !LISTENER_RECOVERY_ERROR.equals(lastError)
+                    && serverSocket != null) listenerFailed(serverSocket);
+            return;
+        }
+        final long generation = provisioning.request();
+        if (generation < 0) return;
+        final TorService service = torServiceInstance;
+        try { workers.execute(() -> onTorReady(generation, service)); }
+        catch (RejectedExecutionException stopped) {
+            provisioning.finish();
+            Log.w(TAG, "Ignoring late Tor status after service shutdown", stopped);
+        }
+    }
+
+    private boolean currentProvisioning(long generation, TorService service) {
+        return provisioning.current(generation) && !shuttingDown && running &&
+                bootstrapped && torServiceInstance == service;
+    }
+
+    private void onTorReady(long generation, TorService service) {
+        boolean publicationStarted = false;
         try {
-            if (!bootstrapped || shuttingDown) return;
-            // Duplicate STATUS_ON broadcasts are common during reconnect.
-            // Rebinding the listener can otherwise race with an older accept
-            // loop and strand the hidden service on a closed local socket.
             synchronized (this) {
-                if (onionAddress != null) {
-                    if (!isInboundListenerActive() && !LISTENER_RECOVERY_ERROR.equals(lastError)
-                            && serverSocket != null) listenerFailed(serverSocket);
-                    return;
-                }
+                if (!currentProvisioning(generation, service)) return;
             }
-            if (torServiceInstance != null) {
-                control = torServiceInstance.getTorControlConnection();
-            }
-            if (control == null) {
-                lastError = "tor control connection unavailable";
-                publishStatus();
-                return;
-            }
-            final TorControlConnection publicationControl = control;
+            final TorControlConnection publicationControl = service.getTorControlConnection();
+            if (publicationControl == null) throw new IOException("Tor control connection unavailable");
             final int port = parseSocksPort(publicationControl.getInfo("net/listeners/socks"));
             final ServerSocket publicationListener;
             synchronized (this) {
-                if (shuttingDown || !running || !bootstrapped || control != publicationControl) return;
+                if (!currentProvisioning(generation, service)) return;
+                control = publicationControl;
                 socksPort = port;
                 openLocalListener();
                 publicationListener = serverSocket;
             }
-            publishOnionService(publicationControl, publicationListener);
-
+            // Beyond this point a lost response may mean ADD_ONION succeeded.
+            // Never automatically send a second ADD in the same generation.
+            publicationStarted = true;
+            publishOnionService(publicationControl, publicationListener, generation, service);
         } catch (Exception e) {
-            lastError = "tor ready failed: " + e.getMessage();
-            Log.e(TAG, lastError, e);
-            publishStatus();
+            synchronized (this) {
+                if (!currentProvisioning(generation, service)) return;
+                lastError = "tor ready failed: " + e.getMessage();
+                Log.e(TAG, lastError, e);
+                long delay = provisioning.failed(generation, publicationStarted);
+                if (delay >= 0) {
+                    reconnectHandler.postDelayed(() -> {
+                        synchronized (TorOnionService.this) {
+                            if (provisioning.releaseRetry(generation)) requestTorReady();
+                        }
+                    }, delay);
+                }
+                publishStatus();
+            }
         } finally {
-            onionProvisioning.set(false);
+            synchronized (this) {
+                if (provisioning.finish()) requestTorReady();
+            }
         }
     }
 
@@ -660,7 +690,8 @@ public class TorOnionService extends Service {
     }
 
     private void publishOnionService(TorControlConnection publicationControl,
-                                     ServerSocket publicationListener) throws IOException {
+                                     ServerSocket publicationListener, long generation,
+                                     TorService service) throws IOException {
         final int publishedPort = publicationListener.getLocalPort();
         Map<Integer, String> portLines = new HashMap<>();
         portLines.put(VIRTUAL_PORT, "127.0.0.1:" + publishedPort);
@@ -694,7 +725,7 @@ public class TorOnionService extends Service {
         synchronized (this) {
             // The control command may finish after the daemon or listener was
             // replaced. Never publish a stale result into the new session.
-            if (shuttingDown || !running || !bootstrapped || control != publicationControl ||
+            if (!currentProvisioning(generation, service) || control != publicationControl ||
                     !TorLocalListener.matchesPublication(publicationListener, serverSocket, localServicePort)) return;
             onionAddress = serviceId.endsWith(".onion")
                     ? serviceId.toLowerCase(Locale.US)

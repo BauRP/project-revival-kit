@@ -47,13 +47,15 @@ export interface LocalBackupEntry {
   kind: "manual" | "auto" | "legacy";
   createdAt: number | null;
   size: number;
+  /** Provider modification timestamp, when available. */
+  modifiedAt?: number;
 }
 export function listLocalBackupEntries(items: readonly unknown[], maxBytes: number): LocalBackupEntry[] {
   const entries = new Map<string, LocalBackupEntry>();
   const conflicts = new Set<string>();
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const row = item as { name?: unknown; type?: unknown; size?: unknown };
+    const row = item as { name?: unknown; type?: unknown; size?: unknown; mtime?: unknown };
     if (typeof row.name !== "string" || !isSafeBackupFilename(row.name)) continue;
     if (row.type !== "file" || typeof row.size !== "number" || !Number.isSafeInteger(row.size) ||
         row.size <= 0 || row.size > maxBytes) {
@@ -73,15 +75,19 @@ export function listLocalBackupEntries(items: readonly unknown[], maxBytes: numb
       createdAt = time;
     }
     if (conflicts.has(row.name)) continue;
+    const modifiedAt = typeof row.mtime === "number" && Number.isSafeInteger(row.mtime) &&
+      row.mtime > 0 ? row.mtime : undefined;
     const previous = entries.get(row.name);
-    if (previous && previous.size !== row.size) {
+    if (previous && (previous.size !== row.size ||
+        (previous.modifiedAt !== undefined && modifiedAt !== undefined && previous.modifiedAt !== modifiedAt))) {
       // Contradictory listings cannot authorize restoration or deletion.
       entries.delete(row.name);
       conflicts.add(row.name);
       continue;
     }
     entries.set(row.name, { filename: row.name, kind: row.name === LEGACY ? "legacy" :
-      isAutomaticBackupFilename(row.name) ? "auto" : "manual", createdAt, size: row.size });
+      isAutomaticBackupFilename(row.name) ? "auto" : "manual", createdAt, size: row.size,
+      ...((modifiedAt ?? previous?.modifiedAt) === undefined ? {} : {modifiedAt: modifiedAt ?? previous?.modifiedAt}) });
   }
   return [...entries.values()].sort((a,b) =>
     (b.createdAt ?? -1) - (a.createdAt ?? -1) || b.filename.localeCompare(a.filename));
@@ -108,11 +114,12 @@ export function automaticBackupPruneCandidates(
 }
 
 export function matchesBackupPruneCandidate(
-  candidate: LocalBackupEntry, stat: { type?: unknown; size?: unknown },
+  candidate: LocalBackupEntry, stat: { type?: unknown; size?: unknown; mtime?: unknown },
 ): boolean {
   return candidate.kind === "auto" && isAutomaticBackupFilename(candidate.filename) &&
     stat?.type === "file" && Number.isSafeInteger(candidate.size) &&
-    candidate.size > 0 && stat.size === candidate.size;
+    candidate.size > 0 && stat.size === candidate.size &&
+    (candidate.modifiedAt === undefined || stat.mtime === candidate.modifiedAt);
 }
 
 /** New V2 envelopes are ASCII JSON, so their string length is their exact

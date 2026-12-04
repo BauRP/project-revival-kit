@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Tor provisioning gate and backup timestamp guard (2026-12-04)
+
+- Native provisioning requires both binder and bootstrap signal, single flight with generation-fenced coalesced wake, current service/control/socket snapshots and bounded pre-ADD retry 3/6/12s. An uncertain ADD command result is not automatically retried in the same generation. Off/disconnect/stop invalidate pending work; actual network availability still depends on Tor.
+- Rotation listing preserves provider mtime when valid and checks it again along with size/type before deleting an old automatic archive. Contradictory observations exclude filename. No atomicity against external writes or content hash claimed.
+
 ### Durable tray cleanup intent and authenticated summary source (2026-12-04)
 
 - Native notification cleanup persists only a non-sensitive pending flag in existing DOM preferences before global cleanup and after persistent per-alert withdrawal failure. Successful pending/delivered cleanup removes flag; existing visible monitor and admission read it after restart. Storage failure falls back to process-local guard; no guarantee if process dies before targeted failure is recorded or OS refuses cleanup.
