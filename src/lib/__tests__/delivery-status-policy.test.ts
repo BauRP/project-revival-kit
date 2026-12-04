@@ -60,3 +60,22 @@ describe("stale Tor socket results and authenticated delivery route", () => {
     expect(shouldAcceptTextMessageAck({to:"peer-b"},"peer-a")).toBe(false);
   });
 });
+
+
+import { planTextMessageAcknowledgement } from "../delivery-status-policy";
+describe("authenticated history admission for a signed ACK",()=>{
+  const msg={id:"frame",from:"self",to:"peer",status:"sent",deleteAt:200};
+  it("confirms only the current outgoing message within retention",()=>{
+    expect(planTextMessageAcknowledgement(msg,"frame","peer","self",false,100)).toBe("confirm");
+    for(const changed of [{...msg,id:"other"},{...msg,from:"other"},{...msg,to:"foreign"},
+      {...msg,status:"unknown"},{...msg,deleteAt:NaN}])
+      expect(planTextMessageAcknowledgement(changed,"frame","peer","self",false,100)).toBe("hold");
+  });
+  it("retires deleted, absent, expired or already delivered history without a new event",()=>{
+    expect(planTextMessageAcknowledgement(undefined,"frame","peer","self",false,100)).toBe("retire");
+    expect(planTextMessageAcknowledgement(msg,"frame","peer","self",true,100)).toBe("retire");
+    expect(planTextMessageAcknowledgement(msg,"frame","peer","self",false,200)).toBe("retire");
+    for(const status of ["delivered","read"])
+      expect(planTextMessageAcknowledgement({...msg,status},"frame","peer","self",false,100)).toBe("retire");
+  });
+});

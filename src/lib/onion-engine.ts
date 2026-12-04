@@ -85,7 +85,7 @@ import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from ".
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody, AttachmentParentProofs } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, assertTextHandoffAllowed, type DispatchCommitResult } from "./dispatch-commit";
-import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, shouldAcceptTextMessageAck, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
+import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, planTextMessageAcknowledgement, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
 
 export const ONION_SERVICE_PORT = 8443;
@@ -933,7 +933,10 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     if (rec.kind === "text_message") {
       const message = await dxdb.messages.get(id);
       const erased = await dxdb.lifecycle.get(deletedMessageKey(id));
-      const decision = textOutboxDisposition(message, rec, selfOnion, hasStoredDeletedMessageMarker(erased));
+      const deleted = hasStoredDeletedMessageMarker(erased);
+      if (message && !deleted && (!textSnapshot ||
+          !sameMessageBody(textSnapshot, message) || !sameMessageBody(message, textSnapshot))) return false;
+      const decision = textOutboxDisposition(message, rec, selfOnion, deleted);
       if (decision === "retire") await dxdb.outbox.delete(id);
       if (decision !== "send") return false;
     }
@@ -1159,31 +1162,69 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
     }
     case "ack": {
       const ids = boundedAcknowledgements(inner.body.ids);
-      const confirmedMessages: string[] = [];
-      await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.inbox_raw], async () => {
+      // Capture at most 32 exact frame/history pairs; authenticate private
+      // history outside the write transaction. A temporarily unavailable
+      // key must not turn an ACK into a destructive queue update.
+      const snapshots = await dxdb.transaction("r", [dxdb.outbox, dxdb.messages, dxdb.lifecycle], async () => {
+        const result: Array<{ record: OutboxRecord; message?: StoredMessage;
+          deleted: boolean; authenticated: boolean }> = [];
         for (const mid of ids) {
-          if (typeof mid !== "string") continue;
+          const record = await dxdb.outbox.get(mid);
+          if (!record || record.peer !== from) continue;
+          const text = record.kind === "text_message";
+          const deleted = text && hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(mid)));
+          const message = text && !deleted ? await dxdb.messages.get(mid) : undefined;
+          result.push({ record, message, deleted, authenticated: false });
+        }
+        return result;
+      });
+      for (const snapshot of snapshots) {
+        try {
+          if (snapshot.message) await openMessageBody(snapshot.message);
+          snapshot.authenticated = true;
+        } catch {
+          // Other valid ACKs in this batch can still commit.
+        }
+      }
+      const confirmedMessages: string[] = [];
+      let deferred = false;
+      await dxdb.transaction("rw", [dxdb.outbox, dxdb.messages, dxdb.lifecycle, dxdb.inbox_raw], async () => {
+        for (const snapshot of snapshots) {
+          const original = snapshot.record, mid = original.id;
           const rec = await dxdb.outbox.get(mid);
-          // A signed ACK is meaningful only for a frame previously sent to
-          // this EXACT peer; forged/foreign message IDs cannot update the UI.
-          if (!rec || rec.peer !== from) continue;
+          if (!rec || !sameOutboxFrameForResult(rec, original)) continue;
+          if (rec.kind !== "text_message") {
+            await dxdb.outbox.delete(mid);
+            continue;
+          }
+          const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(mid)));
+          const message = await dxdb.messages.get(mid);
+          // A durable deletion marker or missing history can retire a frame,
+          // but never manufacture a visible delivery event.
+          if (deleted || !message) {
+            await dxdb.outbox.delete(mid);
+            continue;
+          }
+          if (!snapshot.authenticated || snapshot.deleted || !snapshot.message ||
+              !sameMessageBody(snapshot.message, message) || !sameMessageBody(message, snapshot.message)) {
+            deferred = true;
+            continue;
+          }
+          const decision = planTextMessageAcknowledgement(message, mid, from, self, false);
+          if (decision === "hold") { deferred = true; continue; }
           await dxdb.outbox.delete(mid);
-          if (rec.kind === "text_message") {
-            let matched = false;
-            await dxdb.messages.where("id").equals(mid).modify((message) => {
-              if (!shouldAcceptTextMessageAck(message, rec.peer)) return;
-              message.status = advanceDeliveryStatus(message.status, "delivered");
-              matched = true;
-            });
-            // ACK for a lifecycle, profile, reaction or a deleted message is
-            // not evidence that a visible chat message was delivered.
-            if (shouldNotifyMessageAcknowledgement(rec.kind, matched))
-              confirmedMessages.push(mid);
+          if (decision === "confirm") {
+            await dxdb.messages.update(mid, { status: advanceDeliveryStatus(message.status, "delivered") });
+            if (shouldNotifyMessageAcknowledgement(rec.kind, true)) confirmedMessages.push(mid);
           }
         }
-        await dxdb.inbox_raw.delete(rawId);
+        // Preserve the encrypted ACK for the existing recovery lane if any
+        // exact text pair is temporarily unreadable. Committed siblings
+        // disappear from outbox and will be idempotently skipped on replay.
+        if (!deferred) await dxdb.inbox_raw.delete(rawId);
       });
       confirmedMessages.forEach((mid) => notifyDelivery(mid, "delivered"));
+      if (deferred) throw new Error("Authenticated ACK history recovery deferred");
       return;
     }
     case "hello":

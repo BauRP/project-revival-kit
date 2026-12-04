@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-548 / `0988f7d5c161efba2db1288eb9e129c9f126e928`, completed/success; +0,2 п.п. предыдущего пакета подтверждены один раз, 96,7%. Текущий A/B/F пакет: authenticated idempotent scheduled local text persistence, current-row expiry retirement and local tombstone recovery, actual file-size checks for MP4/AAC headers. Предварительно 96,8% (+0,1 п.п.), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-549 / `fb11a7bcd55a341890f6602055074b0ef8efa368`, completed/success; +0,1 п.п. предыдущего пакета подтверждены один раз, 96,8%. Текущий A/B/C пакет: signed ACK authenticated history snapshots, retained encrypted ACK on incomplete commit, post-socket snapshot fence, reconnect profile recovery for pre-publication storage failures. Предварительно 97,0% (+0,2 п.п.), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **96,7%**, Build-548 success. Предварительно **96,8%** (+0,1 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **96,8%**, Build-549 success. Предварительно **97,0%** (+0,2 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,7 +35,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,9%** · 🟩 +0,3% (предв.) → 97,2%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,2%** · 🟩 +0,4% (предв.) → 97,6%
 
 **4. Резервные копии**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **95,4%** · 0
@@ -44,10 +44,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **89,9%** · 0
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,2%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,2%** · 🟩 +0,6% (предв.) → 88,8%
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,4%** · 🟩 +0,6% (предв.) → 75,0%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,0%** · 0
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,6%** · 0
@@ -68,10 +68,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **54,6%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,4%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,4%** · 🟩 +0,4% (предв.) → 48,8%
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **45,4%** · 🟩 +0,6% (предв.) → 46,0%
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,0%** · 0
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **45,7%** · 0
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 4, 17, 8, 14, 7, 2, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 96,7% · **Предварительная:** 96,8% · **Прирост текущего пакета:** +0,1 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 96,8% · **Предварительная:** 97,0% · **Прирост текущего пакета:** +0,2 п.п. (предв.).
+
+## 2026-12-04 — authenticated ACK history и восстановление публикации профиля
+
+- Build-549 exact fb11a7bcd55a341890f6602055074b0ef8efa368 [success](https://github.com/BauRP/project-revival-kit/actions/runs/47247253074), +0,1 п.п. подтверждены один раз.
+- A/B ID5/6: bounded signed ACK batch snapshots exact sealed outbox frame + message before crypto; authenticate body outside write transaction, recheck exact frame, symmetric body, tombstone, participants and retention. Commit valid siblings independently of authentication failures, preserve encrypted raw ACK for deferred pairs; already committed siblings skip on replay. Deleted/absent/expired/already acknowledged history retires frame without visible event. Post-socket status also rechecks authenticated body snapshot. Does not authenticate full legacy plaintext or guarantee autonomous user outbound.
+- C ID10: reconnect storage/membership/profile-read failure after local owner resolution requests existing owner-scoped readiness retry, not only sealing failure; no additional queue. Failure before identity resolution remains deferred to existing readiness path.
+- 2 targeted policy tests, 6 files. Local full checkout/Vitest/Gradle unavailable; exact CI pending. Preliminary ID6 +0,4, ID5 +0,6, ID10 +0,4, overall +0,2 п.п. No schema/wire/key changes. Personal devices separate.
 
 ## 2026-12-04 — идемпотентная локальная запись расписания и фактический размер вложений
 

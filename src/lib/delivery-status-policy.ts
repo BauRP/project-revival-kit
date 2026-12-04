@@ -1,3 +1,5 @@
+import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
+
 /** Monotonic message delivery states, independent of transport retries.
  * TCP acceptance is only "sent"; "delivered" requires the recipient's
  * authenticated ACK after its durable database commit.
@@ -50,4 +52,21 @@ export function shouldAcceptTextMessageAck(
   message: { to: string }, authenticatedPeer: string,
 ): boolean {
   return message.to === authenticatedPeer;
+}
+
+
+/** After exact frame and authenticated body comparison, distinguish a
+ * visible delivery from retirement of an already erased/expired frame.
+ * A conflicting or malformed local record is retained for recovery. */
+export function planTextMessageAcknowledgement(
+  message: { id: string; from: string; to: string; status: unknown; deleteAt?: unknown } | undefined,
+  id: string, peer: string, self: string, deleted: boolean, now = Date.now(),
+): "confirm" | "retire" | "hold" {
+  if (deleted || !message) return "retire";
+  if (!self || message.id !== id || message.from !== self ||
+      self === peer || !shouldAcceptTextMessageAck(message, peer)) return "hold";
+  if (hasExpiredMessage(message.deleteAt, now)) return "retire";
+  if (!isMessageWithinRetention(message, now)) return "hold";
+  if (message.status === "delivered" || message.status === "read") return "retire";
+  return message.status === "pending" || message.status === "sent" ? "confirm" : "hold";
 }

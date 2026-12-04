@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Authenticated ACK history and reconnect profile recovery (2026-12-04)
+
+- Bounded signed ACK processing captures exact durable frame/body pair, authenticates message outside transaction, then checks frame identity, symmetric body snapshot, deletion marker, participants and retention inside write transaction. Auth failures preserve raw encrypted ACK and corresponding frame; healthy siblings commit, duplicate replay skips already retired frames. No new status event for expired/deleted/absent/already acknowledged rows. Socket result uses the same pre-send body snapshot fence. Legacy plaintext and immutable ID contract unchanged.
+- Reconnect profile recovery requests existing owner-scoped retry on pre-sealing storage or membership failure after identity resolution. No second outbound queue.
+
 ### Scheduled local text identity и actual attachment size (2026-12-04)
 
 - Guarded scheduled local text save opens prior private body outside Dexie, compares both directions of exact snapshot and immutable message identity inside transaction. Exact duplicate preserves stored body and only advances status; conflicting or expired record rejects. Canonical tombstone reconciles local-support schedules, expired schedule reread precedes reservation. Cross-database atomicity and exactly-once bot reply not claimed.

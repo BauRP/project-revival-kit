@@ -376,14 +376,17 @@ async function publishProfileToPeer(peer: string, profile: UserProfile, active: 
 onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
   void (async () => {
-    if (!await hasActiveProfileContact(peer) ||
-        !chatAllowsOutbound(await getChatPreferences(peer))) return;
     const self = await ensureLocalIdentity();
     if (self === peer) return;
-    const profile = await loadMyProfile(self);
-    if (profile.updatedAt <= 0) return;
-    try { await publishProfileToPeer(peer, profile); }
-    catch (error) {
+    try {
+      if (!await hasActiveProfileContact(peer) ||
+          !chatAllowsOutbound(await getChatPreferences(peer))) return;
+      const profile = await loadMyProfile(self);
+      if (profile.updatedAt <= 0) return;
+      await publishProfileToPeer(peer, profile);
+    } catch (error) {
+      // Storage/membership failures before sealing must also request the
+      // current owner's existing readiness recovery, not await another probe.
       recoverProfileOnReady.requestRetry(self);
       throw error;
     }
