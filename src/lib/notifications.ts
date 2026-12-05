@@ -37,8 +37,9 @@ const browserNotifications = new Set<Notification>();
 function trayCleanupRequired(): boolean {
   if (nativeCleanupRequired) return true;
   try {
-    return isStorageAvailable("localStorage") && storedTrayCleanupRequired(localStorage);
-  } catch { return false; }
+    // An unreadable marker is not proof that the private tray is clean.
+    return !isStorageAvailable("localStorage") || storedTrayCleanupRequired(localStorage);
+  } catch { return true; }
 }
 function requireNativeTrayCleanup(): void {
   nativeCleanupRequired = true;

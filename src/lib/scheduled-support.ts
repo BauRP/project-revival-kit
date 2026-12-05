@@ -9,7 +9,7 @@ import { deletedMessageKey, hasStoredDeletedMessageMarker } from "./message-dele
 import { isMessageWithinRetention } from "./message-retention";
 import { planLocalScheduledTextCommit, assertTextHandoffAllowed } from "./dispatch-commit";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
-import { scheduledSupportReplyId, scheduledSupportReplyMatches, validateScheduledItem } from "./scheduled-policy";
+import { scheduledSupportReplyId, scheduledSupportReplyMatches, validateScheduledItem, boundedScheduledSupportReply } from "./scheduled-policy";
 import { recordScheduledChatSummary, type P2PMessage } from "./p2p";
 import { SUPPORT_BOT_NAME } from "./mock-peer";
 import { supportBot, type BotLang } from "./support-bot";
@@ -58,7 +58,7 @@ export async function finishScheduledSupport(
     let lang:BotLang|undefined;
     try {const value=localStorage.getItem("app-language");if(value==="ru"||value==="en")lang=value;} catch {}
     let text:string;
-    try {text=await supportBot.getReply(item.text,lang);}
+    try {text=await boundedScheduledSupportReply(() => supportBot.getReply(item.text,lang));}
     catch {text=lang==="ru"?"⚠️ Локальный ассистент временно недоступен. Попробуйте ещё раз.":
       "⚠️ The local assistant is temporarily unavailable. Please try again.";}
     reply={id:replyId,from:item.chatId,to:self,text,timestamp:Math.max(item.scheduledAt,Date.now()),status:"delivered"};

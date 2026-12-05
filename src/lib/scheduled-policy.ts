@@ -395,3 +395,22 @@ export function scheduledSupportReplyMatches(
     (reply.oneTimeConsumed === undefined || reply.oneTimeConsumed === false) &&
     (reply.roundVideo === undefined || reply.roundVideo === false);
 }
+
+/** A stalled inline NLP fallback must not keep the scheduled outbox mutex
+ * forever. A late result is ignored; only the caller may commit history.
+ * This bounds asynchronous waiting, not synchronous main-thread work. */
+export async function boundedScheduledSupportReply(
+  reply: () => Promise<string>, timeoutMs = 90_000,
+): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(reply),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Scheduled support response timed out")), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}

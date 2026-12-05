@@ -107,3 +107,10 @@ it("localizes private previews without including sender or content", () => {
   }
   expect(notificationLabels("kk").once).toBe("Бір реттік тіркеме");
 });
+
+import { storedTrayCleanupRequired } from "../notification-policy";
+it("does not admit private notifications when durable tray cleanup state cannot be read", () => {
+  expect(storedTrayCleanupRequired({getItem: () => { throw new Error("storage unavailable"); }})).toBe(true);
+  expect(storedTrayCleanupRequired({getItem: () => "pending"})).toBe(true);
+  expect(storedTrayCleanupRequired({getItem: () => null})).toBe(false);
+});

@@ -87,5 +87,6 @@ export function notificationPreferenceUnavailable(key: string, fallback: boolean
 // alerts; this flag is not a second notification store.
 export const NATIVE_TRAY_CLEANUP_KEY = "trivo-native-tray-cleanup-v1";
 export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boolean {
-  return storage.getItem(NATIVE_TRAY_CLEANUP_KEY) !== null;
+  try { return storage.getItem(NATIVE_TRAY_CLEANUP_KEY) !== null; }
+  catch { return true; }
 }

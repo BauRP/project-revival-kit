@@ -413,3 +413,19 @@ it("rejects container headers declaring a first box or AAC frame beyond actual f
   expect(inspectAttachmentHeader("voice.aac","audio/aac",aac,15).safe).toBe(false);
   expect(inspectAttachmentHeader("voice.aac","audio/aac",aac,16).safe).toBe(true);
 });
+
+it("rejects ZIP and Ogg headers claiming data beyond the actual file", () => {
+  const zip = new Uint8Array(30); zip.set([0x50,0x4b,3,4]);
+  const view = new DataView(zip.buffer); view.setUint16(26, 10, true); view.setUint32(18, 20, true);
+  expect(inspectAttachmentHeader("file.zip","application/zip",zip,39).safe).toBe(false);
+  expect(inspectAttachmentHeader("file.zip","application/zip",zip,59).safe).toBe(false);
+  expect(inspectAttachmentHeader("file.zip","application/zip",zip,60).safe).toBe(true);
+  view.setUint16(6,8,true);
+  expect(inspectAttachmentHeader("file.zip","application/zip",zip,40).safe).toBe(true);
+  const end = new Uint8Array(22); end.set([0x50,0x4b,5,6]); end[20]=5;
+  expect(inspectAttachmentHeader("empty.zip","application/zip",end,26).safe).toBe(false);
+  expect(inspectAttachmentHeader("empty.zip","application/zip",end,27).safe).toBe(true);
+  const ogg = new Uint8Array(29); ogg.set(new TextEncoder().encode("OggS")); ogg[26]=2; ogg[27]=255; ogg[28]=5;
+  expect(inspectAttachmentHeader("voice.ogg","audio/ogg",ogg,288).safe).toBe(false);
+  expect(inspectAttachmentHeader("voice.ogg","audio/ogg",ogg,289).safe).toBe(true);
+});

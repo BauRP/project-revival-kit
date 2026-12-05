@@ -91,9 +91,21 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       return header.length >= 512 && starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1) &&
         header[28] === 0xfe && header[29] === 0xff &&
         (header[30] === 9 || header[30] === 12) && header[31] === 0;
-    case "zip":
-      return (starts(0x50,0x4b,0x03,0x04) && header.length >= 30) ||
-        (starts(0x50,0x4b,0x05,0x06) && header.length >= 22);
+    case "zip": {
+      const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+      if (starts(0x50,0x4b,0x03,0x04) && header.length >= 30) {
+        const start = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+        if (sizeBytes === undefined) return true;
+        if (start > sizeBytes) return false;
+        const flags = view.getUint16(6, true), compressed = view.getUint32(18, true);
+        // Streaming descriptors and ZIP64 carry sizes elsewhere. Do not
+        // treat their placeholder fields as the actual payload length.
+        return (flags & 8) !== 0 || compressed === 0xffffffff || compressed <= sizeBytes - start;
+      }
+      if (starts(0x50,0x4b,0x05,0x06) && header.length >= 22)
+        return sizeBytes === undefined || 22 + view.getUint16(20, true) <= sizeBytes;
+      return false;
+    }
     case "rar":
       return starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x00) ||
         starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00);
@@ -111,10 +123,14 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       // Native FLAC may carry an ID3v2 tag. Do not reject it solely for
       // that reason, since the actual stream can start beyond our prefix.
       return ascii(0, 4) === "fLaC" || (ascii(0, 3) === "ID3" && header.length >= 10);
-    case "ogg":
+    case "ogg": {
       // The full segment table fits inside our bounded inspection prefix.
-      return ascii(0, 4) === "OggS" && header.length >= 27 && header[4] === 0 &&
-        (header[5] & 0xf8) === 0 && header.length >= 27 + header[26];
+      if (ascii(0, 4) !== "OggS" || header.length < 27 || header[4] !== 0 ||
+          (header[5] & 0xf8) !== 0 || header.length < 27 + header[26]) return false;
+      let pageBytes = 27 + header[26];
+      for (let i = 27; i < 27 + header[26]; i++) pageBytes += header[i];
+      return sizeBytes === undefined || pageBytes <= sizeBytes;
+    }
     case "mp4": {
       // ISO BMFF / QuickTime may start with a padding or media atom.
       if (header.length < 8) return false;

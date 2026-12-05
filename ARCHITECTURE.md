@@ -71,6 +71,12 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Scheduled response deadline, tray barrier and file bounds (2026-12-05)
+
+- Scheduled support wraps asynchronous response preparation in a 90s deadline. Existing localized unavailable response, stable reply ID, admission and authenticated history transaction are retained. Late NLP completion has no history write authority; synchronous main-thread stalls are not interruptible and closed-WebView scheduling is not implemented.
+- Unknown native tray cleanup marker is treated as requiring cleanup; existing single owner and notification revision gates remain. Storage unavailability may suppress new notifications until recovery; no new native queue or guarantee of retracting already seen previews.
+- Shared upload/download format inspection checks known actual file size against ZIP local filename/extra/compressed payload (except descriptor/ZIP64 placeholders), empty ZIP comment and Ogg lacing page length. Bounded prefix only, no decompression or malware guarantee. No schema, key, permission or wire change.
+
 ### Scheduled local support durable pair (2026-12-05)
 
 - Scheduled local support does not use Tor. Deterministic reply ID derived from schedule ID, authenticated existing message and reply, exact snapshot and tombstone gate inside a single Dexie history transaction. User/reply commit together; mounted and headless WebView use same function. Recovery repairs summary separately and does not regenerate deleted or committed deterministic replies. Legacy random reply IDs cannot be uniquely matched. Worker timeout releases pending calls; existing inline fallback remains available. No closed-WebView execution or cross-database atomicity claim.

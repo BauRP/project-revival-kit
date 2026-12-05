@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_SEALED_SCHEDULED_TEXT_LENGTH, nextScheduledRetry, scheduledWakeAt, validateScheduledItem, validateStoredScheduledItem, type ScheduledRetryState, sameScheduledIdentity, sameScheduledState } from "../scheduled-policy";
 describe("durable scheduled message identity", () => {
   const original: ScheduledRetryState & {id:string;text:string}={id:"msg",text:"hi",scheduledAt:1000,attempts:0};
@@ -442,4 +442,19 @@ it("derives a stable bounded support reply ID and rejects mismatched reply histo
     {...reply,timestamp:99},{...reply,status:"pending"},{...reply,media:{id:"file"}},
     {...reply,text:""},{...reply,oneTimeView:true}])
     expect(scheduledSupportReplyMatches(changed,id,"self",peer,100)).toBe(false);
+});
+
+import { boundedScheduledSupportReply } from "../scheduled-policy";
+it("bounds a stalled scheduled support response and ignores a late result", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: (value: string) => void;
+    const pending = boundedScheduledSupportReply(() => new Promise<string>(resolve => { finish = resolve; }), 100);
+    const rejected = expect(pending).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(100);
+    await rejected;
+    finish("late response");
+    await expect(boundedScheduledSupportReply(async () => "next answer", 100)).resolves.toBe("next answer");
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
 });

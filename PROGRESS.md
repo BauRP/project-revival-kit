@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-553 / `1e54eabdf6ce0739da946258b2e3cb3fe0eef34d`, completed/success, 97,4%. Текущий A/B пакет: scheduled local-support text/reply atomic history commit, deterministic reply recovery, mounted/headless integration and bounded worker response. Предварительно 97,6% (+0,2 п.п.), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-554 / `343ec7ac14f78f0e7645d440cdce569e18398317`, completed/success, 97,6%. Текущий A/F пакет: bounded scheduled support response including inline wait, fail-closed native tray cleanup state, actual ZIP/Ogg file length checks. Предварительно 97,7% (+0,1 п.п.), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **97,4%**, Build-553 success. Предварительно **97,6%** (+0,2 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **97,6%**, Build-554 success. Предварительно **97,7%** (+0,1 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,7 +35,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,6%** · 🟩 +0,2% (предв.) → 97,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,8%** · 0
 
 **4. Резервные копии**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,3%** · 0
@@ -47,13 +47,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **89,5%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 🟩 +1,5% (предв.) → 77,2%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **77,2%** · 🟩 +0,3% (предв.) → 77,5%
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,6%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 🟩 +0,2% (предв.) → 64,1%
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **62,7%** · 0
@@ -74,7 +74,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,3%** · 0
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,0%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,0%** · 🟩 +0,3% (предв.) → 46,3%
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **29,9%** · 0
@@ -90,7 +90,15 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 4, 17, 8, 14, 7, 2, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 97,4% · **Предварительная:** 97,6% · **Прирост текущего пакета:** +0,2 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 97,6% · **Предварительная:** 97,7% · **Прирост текущего пакета:** +0,1 п.п. (предв.).
+
+## 2026-12-05 — ограничение ожидания поддержки, приватность уведомлений и проверка файлов
+
+- Build-554 exact 343ec7ac14f78f0e7645d440cdce569e18398317 [success](https://github.com/BauRP/project-revival-kit/actions/runs/47520427020), 97,6% подтверждено.
+- A/ID4: scheduled support reply waits at most 90s for asynchronous worker/inline response and uses existing local unavailable reply on timeout. Late result cannot commit history. Does not interrupt synchronous CPU work or enable closed-WebView execution; existing deterministic pair, admission and retention checks unchanged.
+- A/ID8: unknown/unreadable tray cleanup state is now a privacy barrier; cleanup/recovery retries through existing owner, not a new queue. While storage is unavailable, alerts may be suppressed conservatively; cannot retract already seen content.
+- F/ID9: actual file length bounds ZIP local name/extra and known compressed payload, empty ZIP comment, and Ogg first page segment payload. Streaming/ZIP64 placeholders are not interpreted as actual sizes; no archive decompression/antivirus claim.
+- Three targeted regression tests added; full local checkout unavailable (network/DNS), exact CI pending. ID4 +0,3, ID8 +0,2, ID9 +0,3, overall +0,1 п.п. preliminary. No schema/wire/key/permission changes. Continue A: autonomous native outbound remains open; personal devices separate.
 
 ## 2026-12-05 — локальный отложенный ответ поддержки
 
