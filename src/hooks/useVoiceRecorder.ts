@@ -1,6 +1,6 @@
 // Private, local MediaRecorder capture. No upload until explicit stop/send.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { LocalCaptureSession } from "@/lib/local-capture-session";
+import { LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
 
 export type RecorderState = "idle" | "requesting" | "recording" | "stopping";
 interface UseVoiceRecorderOptions { onError?: (error: Error) => void }
@@ -36,11 +36,10 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOptions = {}): UseVoiceRe
   }, [reset]);
   useLayoutEffect(() => {
     mounted.current = true;
-    const hide = () => { if (document.hidden) cancel(); };
-    document.addEventListener("visibilitychange", hide);
+    const unwatch = watchCapturePageExit(document,window,cancel);
     return () => {
       mounted.current = false;
-      document.removeEventListener("visibilitychange", hide);
+      unwatch();
       cancel();
     };
   }, [cancel]);
@@ -54,11 +53,11 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOptions = {}): UseVoiceRe
     sessionRef.current = session;
     setState("requesting");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const stream = await session.acquire(() => navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
+      }),["audio"]);
       if (!mounted.current || document.hidden || sessionRef.current !== session) session.cancel();
-      if (!session.attach(stream)) {
+      if (!stream || !session.active) {
         if (sessionRef.current === session) cancel();
         return false;
       }

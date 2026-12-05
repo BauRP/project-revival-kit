@@ -2,12 +2,24 @@
  * recorder callbacks and abandoned stop requests cannot publish a recording. */
 export const MAX_CAPTURE_BYTES = 1024 * 1024 * 1024; // existing attachment limit
 export const CAPTURE_STOP_TIMEOUT_MS = 15_000;
+export const CAPTURE_PERMISSION_TIMEOUT_MS = 60_000;
 export function stopCaptureTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) {
     try { track.stop(); } catch { /* still release other tracks */ }
   }
 }
 
+/** Page suspension can occur without a visibilitychange event. */
+export function watchCapturePageExit(doc: EventTarget & {readonly hidden:boolean}, page: EventTarget,
+  cancel: () => void): () => void {
+  const hidden = () => { if (doc.hidden) cancel(); };
+  doc.addEventListener("visibilitychange",hidden);
+  page.addEventListener("pagehide",cancel);
+  return () => {
+    doc.removeEventListener("visibilitychange",hidden);
+    page.removeEventListener("pagehide",cancel);
+  };
+}
 export interface CapturedMedia { blob: Blob; durationMs: number }
 
 export class LocalCaptureSession {
@@ -20,6 +32,7 @@ export class LocalCaptureSession {
   private stoppedAt = 0;
   private pending: ((result: CapturedMedia | null) => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private cancelPermission: (() => void) | null = null;
   constructor(private readonly onFailure: (error: Error) => void,
     private readonly maxBytes = MAX_CAPTURE_BYTES) {}
   get active(): boolean { return this.live; }
@@ -27,6 +40,45 @@ export class LocalCaptureSession {
   get stopping(): boolean { return this.pending !== null; }
   get elapsedMs(): number { return this.recorder ? Math.max(0, performance.now() - this.startedAt) : 0; }
   private readonly ended = () => this.fail(new Error("Capture device disconnected"));
+  /** Bound the UI wait, not the OS permission dialog itself. A late grant
+   * is stopped even after the session is cancelled or a new one starts. */
+  acquire(request: () => Promise<MediaStream>, required: readonly ("audio"|"video")[],
+    timeoutMs = CAPTURE_PERMISSION_TIMEOUT_MS): Promise<MediaStream|null> {
+    if (!this.live || this.stream || this.cancelPermission) return Promise.resolve(null);
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
+      return Promise.reject(new Error("Invalid capture permission timeout"));
+    return new Promise((resolve,reject) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (stream: MediaStream|null, error?: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this.cancelPermission === cancel) this.cancelPermission = null;
+        if (error !== undefined) reject(error);
+        else resolve(stream);
+      };
+      const cancel = () => finish(null);
+      this.cancelPermission = cancel;
+      timer = setTimeout(()=>finish(null,new Error("Capture permission request timed out")),timeoutMs);
+      void Promise.resolve().then(() => settled ? null : request()).then(stream => {
+        if (!stream) return;
+        if (settled || !this.live) { stopCaptureTracks(stream); return; }
+        try {
+          const tracks = stream.getTracks();
+          if (!required.every(kind => tracks.some(track => track.kind === kind && track.readyState === "live"))) {
+            stopCaptureTracks(stream);
+            finish(null,new Error("Required capture device is unavailable"));
+            return;
+          }
+          finish(this.attach(stream) ? stream : null);
+        } catch (error) {
+          stopCaptureTracks(stream);
+          finish(null,error);
+        }
+      },error=>finish(null,error ?? new Error("Capture permission unavailable")));
+    });
+  }
   attach(stream: MediaStream): boolean {
     if (!this.live || this.stream) { stopCaptureTracks(stream); return false; }
     this.stream = stream;
@@ -88,6 +140,8 @@ export class LocalCaptureSession {
   private finish(result: CapturedMedia | null): void {
     if (!this.live) return;
     this.live = false;
+    this.cancelPermission?.();
+    this.cancelPermission = null;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     const recorder = this.recorder;

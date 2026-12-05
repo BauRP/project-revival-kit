@@ -47,7 +47,7 @@ import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, PeerRetryWindow, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
-import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle, inboundCoverIdle } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -384,6 +384,8 @@ async function coverQueueIdle(): Promise<boolean> {
     // Committed native ACKs are real delivery traffic too. An unknown
     // native count cannot authorize an optional socket attempt.
     if (!await nativeAckQueueIdle(() => TorTransport.committedAckCount()) || !coverTransportIdle()) return false;
+    if (!await inboundCoverIdle(()=>TorTransport.inboundCount(),
+      ()=>dxdb.inbox_raw.limit(1).primaryKeys()) || !coverTransportIdle()) return false;
     // Read only a single indexed primary key, not queued ciphertext or chat history.
     const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(Date.now()).limit(1).primaryKeys();
     if (due.length !== 0 || !coverTransportIdle()) return false;

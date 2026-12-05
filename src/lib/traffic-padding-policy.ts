@@ -119,9 +119,18 @@ export async function coverFinalAdmission(
   } catch { return false; }
 }
 
-/** A failed or malformed native ACK count is not permission for cover traffic.
+/** A failed or malformed native ACK/inbound count is not permission for cover traffic.
  * This read never removes or mutates the existing native ACK journal. */
 export async function nativeAckQueueIdle(read: () => Promise<{count:number}>): Promise<boolean> {
   try { const snapshot = await read(); return snapshot?.count === 0; }
+  catch { return false; }
+}
+
+/** Receive work can generate committed ACKs even before a JS send starts.
+ * Do not add optional traffic while either sealed receive journal has work. */
+export async function inboundCoverIdle(readNative:()=>Promise<{count:number}>,
+  readRaw:()=>Promise<readonly unknown[]>):Promise<boolean> {
+  if (!await nativeAckQueueIdle(readNative)) return false;
+  try { const keys=await readRaw(); return Array.isArray(keys) && keys.length===0; }
   catch { return false; }
 }

@@ -77,3 +77,40 @@ describe("private camera and microphone session", () => {
     expect(second.error).toHaveBeenCalledOnce();
   });
 });
+
+import { watchCapturePageExit } from "../local-capture-session";
+it("releases permission wait on cancel and stops an eventual Android grant",async()=>{
+  const session=new LocalCaptureSession(vi.fn());
+  const {stream,track}=streamFixture();
+  let complete!:(stream:MediaStream)=>void;
+  const pending=session.acquire(()=>new Promise(resolve=>{complete=resolve;}),["audio"]);
+  await Promise.resolve();session.cancel();
+  expect(await pending).toBeNull();complete(stream);
+  await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  expect(track.stop).toHaveBeenCalledOnce();
+});
+it("bounds permission wait and rejects missing or already ended required tracks",async()=>{
+  vi.useFakeTimers();
+  const session=new LocalCaptureSession(vi.fn());
+  const {stream,track}=streamFixture();
+  let complete!:(stream:MediaStream)=>void;
+  const work=session.acquire(()=>new Promise(resolve=>{complete=resolve;}),["audio"],100);
+  const rejected=expect(work).rejects.toThrow("timed out");
+  await vi.advanceTimersByTimeAsync(100);await rejected;
+  complete(stream);await vi.advanceTimersByTimeAsync(0);
+  expect(track.stop).toHaveBeenCalledOnce();
+  const ended={...track,stop:vi.fn(),kind:"audio",readyState:"ended"};
+  await expect(session.acquire(async()=>({getTracks:()=>[ended]} as unknown as MediaStream),["audio"])).rejects.toThrow("unavailable");
+  expect(ended.stop).toHaveBeenCalledOnce();
+  const live={...ended,stop:vi.fn(),readyState:"live"};
+  const ready={getTracks:()=>[live]} as unknown as MediaStream;
+  expect(await session.acquire(async()=>ready,["audio"])).toBe(ready);
+  session.cancel();expect(live.stop).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
+});
+it("cancels capture on pagehide even when visible and removes lifecycle hooks",()=>{
+  const doc=Object.assign(new EventTarget(),{hidden:false}),page=new EventTarget(),cancel=vi.fn();
+  const stop=watchCapturePageExit(doc,page,cancel);
+  doc.dispatchEvent(new Event("visibilitychange"));expect(cancel).not.toHaveBeenCalled();
+  page.dispatchEvent(new Event("pagehide"));doc.hidden=true;doc.dispatchEvent(new Event("visibilitychange"));
+  expect(cancel).toHaveBeenCalledTimes(2);stop();page.dispatchEvent(new Event("pagehide"));expect(cancel).toHaveBeenCalledTimes(2);
+});

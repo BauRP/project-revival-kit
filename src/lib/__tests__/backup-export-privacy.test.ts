@@ -148,3 +148,16 @@ it("does not export security keys disguised as ordinary lifecycle rows", () => {
       .toThrow("Cannot export with corrupted privacy marker");
   }
 });
+
+import { withConsumedBackupMarkers } from "../backup-export-privacy";
+it("upgrades legacy consumed flags to a canonical portable marker and excludes all shared copies",()=>{
+  const consumed={...baseMessage("old","used"),oneTimeConsumed:true};
+  const shared=baseMessage("shared","used"),live=baseMessage("live","other");
+  const result=sanitizePortableExportPrivacy([consumed,shared,live],[],[blob("used"),blob("other")],100);
+  expect(result.lifecycle).toEqual([{key:"consumed-media::used",chatKey:"consumed-media",messageId:"used",data:{consumed:true,consumedAt:100},updatedAt:100}]);
+  expect(result.blobs.map(b=>b.fileId)).toEqual(["other"]);
+  expect(result.messages.slice(0,2).every(m=>m.oneTimeConsumed===true && m.media===undefined)).toBe(true);
+  expect(consumed.media).toBeDefined();
+  expect(withConsumedBackupMarkers([consumed],result.lifecycle,200)).toEqual(result.lifecycle);
+  expect(withConsumedBackupMarkers([live],[],100)).toEqual([]);
+});

@@ -8,7 +8,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Send } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useCallback } from "react";
-import { LocalCaptureSession } from "@/lib/local-capture-session";
+import { LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
 import { toast } from "@/hooks/use-toast";
 
 interface RoundVideoRecorderProps {
@@ -64,16 +64,17 @@ const RoundVideoRecorder = ({
       cancel();
     });
     sessionRef.current = session;
-    const hide = () => { if (document.hidden && sessionRef.current === session) cancel(); };
-    document.addEventListener("visibilitychange", hide);
+    const unwatch = watchCapturePageExit(document,window,()=>{
+      if (sessionRef.current === session) cancel();
+    });
     if (document.hidden) cancel();
     else void (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        const stream = await session.acquire(() => navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: 480, height: 480 }, audio: true,
-        });
+        }),["video","audio"]);
         if (sessionRef.current !== session || document.hidden) session.cancel();
-        if (!session.attach(stream)) {
+        if (!stream || !session.active) {
           if (sessionRef.current === session) cancel();
           return;
         }
@@ -89,7 +90,7 @@ const RoundVideoRecorder = ({
       }
     })();
     return () => {
-      document.removeEventListener("visibilitychange", hide);
+      unwatch();
       release();
     };
   }, [open, cancel, release]);
@@ -148,7 +149,7 @@ const RoundVideoRecorder = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[90] bg-black flex flex-col items-center justify-center"
+          className="fixed inset-0 z-[90] bg-black flex flex-col items-center justify-center overflow-y-auto p-4"
           role="dialog"
           aria-label="Round video recorder"
         >
@@ -161,7 +162,7 @@ const RoundVideoRecorder = ({
             <X size={22} />
           </button>
 
-          <div className="relative" style={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE }}>
+          <div className="relative shrink-0" style={{ width: `min(${PREVIEW_SIZE}px, 68vw, 45vh)`, aspectRatio: "1 / 1" }}>
             <video
               ref={videoRef}
               playsInline
@@ -176,8 +177,8 @@ const RoundVideoRecorder = ({
             />
             <svg
               className="absolute inset-0 pointer-events-none"
-              width={PREVIEW_SIZE}
-              height={PREVIEW_SIZE}
+              width="100%"
+              height="100%"
               viewBox={`0 0 ${PREVIEW_SIZE} ${PREVIEW_SIZE}`}
             >
               <circle

@@ -136,3 +136,13 @@ it("yields optional traffic to real native ACKs and unknown journal state", asyn
     expect(await nativeAckQueueIdle(async () => ({count}))).toBe(false);
   expect(await nativeAckQueueIdle(async () => { throw Error("journal unreadable"); })).toBe(false);
 });
+
+import { inboundCoverIdle } from "../traffic-padding-policy";
+it("yields optional traffic to native sealed inbound and raw Dexie receive work",async()=>{
+  const raw=async()=>[];
+  expect(await inboundCoverIdle(async()=>({count:0}),raw)).toBe(true);
+  expect(await inboundCoverIdle(async()=>({count:1}),raw)).toBe(false);
+  expect(await inboundCoverIdle(async()=>({count:0}),async()=>["raw-id"])).toBe(false);
+  expect(await inboundCoverIdle(async()=>({count:0}),async()=>{throw Error("disk");})).toBe(false);
+  expect(await inboundCoverIdle(async()=>{throw Error("native");},raw)).toBe(false);
+});

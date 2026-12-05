@@ -71,6 +71,12 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Legacy consumption recovery, capture permission lease and inbound priority (2026-12-05)
+
+- Portable export and import normalize a consumed flag with a surviving valid file ID into the existing canonical consumed-file marker, before media encoding/preparation. Restore commits it using the current atomic privacy merge and releases matching cached URLs only after commit. No new format, no inferred file identity for a descriptorless row.
+- LocalCaptureSession owns a bounded permission wait, releases a delayed grant after timeout/cancel and validates live required device tracks. Both recording UIs share pagehide/visibility cleanup. Circular preview scales within available screen, maximum size retained. Native OS dialog itself is not cancellable by JS; no new permissions.
+- Cover traffic admission also requires both native pending inbound and raw sealed inbox to be empty. Fail closed on unavailable reads; existing budgets, peer checks and message ownership unchanged. No atomic cross-layer reservation.
+
 ### Identity derivation, portable boundaries and ongoing native notification privacy (2026-12-05)
 
 - Identity validation recomputes Ed25519 from its secret seed, not the copied public suffix, and verifies both keypair components. Canonical bounded encodings and cleanup of owned secret buffers apply to bootstrap and recovery; no identity rotation. Attachment-parent proof cache takes independent copies of exact authenticated fields and rejects changed input after asynchronous verification.

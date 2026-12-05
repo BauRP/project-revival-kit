@@ -17,7 +17,7 @@ import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { isPortableReactionNamespace, normalizePortableReaction, portableReactionHasLiveParent, portableReactionHistory } from "./portable-reaction-policy";
 import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
-import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
+import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, withConsumedBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
 import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
@@ -1150,6 +1150,10 @@ async function prepareAndroidRestoreMedia(dump: DexieDump): Promise<Map<string, 
 
 export async function importDexieDump(dump: DexieDump): Promise<void> {
   validateBackupStructure(dump);
+  // Normalize old consumed flags BEFORE allocating recovered media or
+  // opening the restore transaction. The synthesized canonical markers
+  // are committed with the same irreversible merge as existing markers.
+  dump = {...dump,lifecycle:withConsumedBackupMarkers(dump.messages,dump.lifecycle,Date.now())};
   const preparedMedia = await prepareAndroidRestoreMedia(dump);
   const importedMessages: StoredMessage[] = [];
   for (const row of dump.messages)
@@ -1193,7 +1197,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
     }));
     importedLifecycle.push(...batch);
   }
-  await dxdb.transaction(
+  const revokedPreviewIds = await dxdb.transaction(
     "rw",
     [dxdb.contacts, dxdb.messages, dxdb.outbox, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks],
     async () => {
@@ -1400,6 +1404,15 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
           message.oneTimeConsumed = true;
         });
       }
+      return [...new Set([...revokedFiles,...deniedBackupMedia])];
     },
   );
+  // A successful restore can revoke a file whose URL was already cached
+  // by this WebView. Release those previews only AFTER durable commit.
+  if (revokedPreviewIds.length) {
+    try {
+      const {revokeStoredMediaUrls} = await import("./media-store");
+      revokeStoredMediaUrls(revokedPreviewIds);
+    } catch { console.warn("[backup] cached preview cleanup deferred"); }
+  }
 }

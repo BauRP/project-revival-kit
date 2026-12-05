@@ -10,11 +10,12 @@
 import type { BlobRecord, LifecycleRecord, StoredMessage, OutboxRecord } from "./dexie-db";
 import { hasExpiredMessage } from "./message-retention";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
-import { isProtectedByConsumedTombstone, isCanonicalConsumedMediaRow } from "./one-time-policy";
+import { isProtectedByConsumedTombstone, isCanonicalConsumedMediaRow, consumedMediaKey } from "./one-time-policy";
+import { validBlobFileId } from "./blob-request-policy";
 import { sanitizeRestoredOneTimeMessage } from "./one-time-policy";
 import { assertPortableLifecycleAuthority } from "./backup-merge-policy";
 import { stripSessionMediaUrl } from "./backup-media-policy";
-import { LOCAL_DELETED_CHAT_KEY, unusedBackupMedia, isCanonicalDeletedMarkerRow, deletedMessageKey } from "./message-deletion-policy";
+import { LOCAL_DELETED_CHAT_KEY, unusedBackupMedia, isCanonicalDeletedMarkerRow, deletedMessageKey, messageMediaFileId } from "./message-deletion-policy";
 import { lifecycleRowsToPurgeForDeletedMessages } from "./backup-merge-policy";
 
 /** Synthesize canonical expiry tombstones in the portable snapshot. Do not
@@ -35,6 +36,28 @@ export function withExpiredBackupMarkers(
       key, chatKey: LOCAL_DELETED_CHAT_KEY, messageId: message.id,
       data: { deleted: true, deletedAt: now }, updatedAt: now,
     });
+    existing.add(key);
+  }
+  return result;
+}
+
+/** Old clients could retain a consumed flag and a file reference without
+ * the canonical file tombstone. A verified portable snapshot must never
+ * resurrect that file, including a second message referencing it. */
+export function withConsumedBackupMarkers(messages: readonly StoredMessage[],
+  lifecycle: readonly LifecycleRecord[], now: number): LifecycleRecord[] {
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error("Invalid backup consumption clock");
+  const result = [...lifecycle];
+  const existing = new Set(lifecycle.map(row=>row.key));
+  for (const message of messages) {
+    if (message.oneTimeConsumed !== true) continue;
+    const fileId = messageMediaFileId(message);
+    if (!fileId) continue;
+    if (!validBlobFileId(fileId)) throw new Error("Invalid consumed backup attachment identity");
+    const key = consumedMediaKey(fileId);
+    if (existing.has(key)) continue;
+    result.push({key,chatKey:"consumed-media",messageId:fileId,
+      data:{consumed:true,consumedAt:now},updatedAt:now});
     existing.add(key);
   }
   return result;
@@ -69,7 +92,8 @@ export function sanitizePortableExportPrivacy(
     try { assertPortableLifecycleAuthority(row); }
     catch { throw new Error("Cannot export with corrupted privacy marker or lifecycle authority"); }
   }
-  const retainedLifecycle = withExpiredBackupMarkers(messages, lifecycle, now);
+  const retainedLifecycle = withConsumedBackupMarkers(messages,
+    withExpiredBackupMarkers(messages, lifecycle, now), now);
   const revoked = new Set(retainedLifecycle.filter(isCanonicalConsumedMediaRow).map((row) => row.key));
 
   // A crash or an older app version may have left private message or edit
