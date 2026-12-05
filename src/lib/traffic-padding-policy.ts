@@ -118,3 +118,10 @@ export async function coverFinalAdmission(
       await authorized() && permitted();
   } catch { return false; }
 }
+
+/** A failed or malformed native ACK count is not permission for cover traffic.
+ * This read never removes or mutates the existing native ACK journal. */
+export async function nativeAckQueueIdle(read: () => Promise<{count:number}>): Promise<boolean> {
+  try { const snapshot = await read(); return snapshot?.count === 0; }
+  catch { return false; }
+}

@@ -90,3 +90,24 @@ it("reports native queue counts separately and never substitutes zero for a fail
       .toEqual({inbound:null,committedAcks:0});
   }
 });
+
+import { isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged } from "../tor-status-policy";
+it("expires monotonic peer evidence without treating zero as absent or trusting rollback", () => {
+  expect(isFreshTorObservation(0, 0, 30_000)).toBe(true);
+  expect(isFreshTorObservation(0, 29_999, 30_000)).toBe(true);
+  expect(isFreshTorObservation(0, 30_000, 30_000)).toBe(false);
+  expect(isFreshTorObservation(100, 99, 30_000)).toBe(false);
+  expect(isFreshTorObservation(undefined, 100, 30_000)).toBe(false);
+});
+it("requires explicit native boolean results and invalidates changed ready endpoints", () => {
+  for (const key of ["delivered", "reachable", "accepted"] as const) {
+    for (const value of ["true", "false", 1, 0, null, undefined, {}])
+      expect(nativeTorResultFlag({[key]:value}, key)).toBeNull();
+    expect(nativeTorResultFlag({[key]:true}, key)).toBe(true);
+    expect(nativeTorResultFlag({[key]:false}, key)).toBe(false);
+    expect(nativeTorResultFlag(null,key)).toBeNull();
+  }
+  expect(torReadyEndpointsChanged(ready,{...ready})).toBe(false);
+  expect(torReadyEndpointsChanged(ready,{...ready,socksPort:9051})).toBe(true);
+  expect(torReadyEndpointsChanged(ready,{...ready,servicePort:8444})).toBe(true);
+});

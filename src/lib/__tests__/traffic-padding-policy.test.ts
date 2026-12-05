@@ -128,3 +128,11 @@ it("does not spend optional traffic after late revocation or a failed queue read
     async()=>true,()=>true)).toBe(false);
   expect(await coverFinalAdmission(async()=>true,async()=>true,()=>true)).toBe(true);
 });
+
+import { nativeAckQueueIdle } from "../traffic-padding-policy";
+it("yields optional traffic to real native ACKs and unknown journal state", async () => {
+  expect(await nativeAckQueueIdle(async () => ({count:0}))).toBe(true);
+  for (const count of [1, -1, NaN, Infinity])
+    expect(await nativeAckQueueIdle(async () => ({count}))).toBe(false);
+  expect(await nativeAckQueueIdle(async () => { throw Error("journal unreadable"); })).toBe(false);
+});

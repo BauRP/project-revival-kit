@@ -47,7 +47,7 @@ import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, PeerRetryWindow, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
-import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged } from "./tor-status-policy";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
@@ -206,11 +206,13 @@ export function onionOnDelivery(cb: (messageId: string, state: DeliveryState) =>
 }
 
 function notifyStatus(status: TorStatus): void {
-  const wasReady = isTorServiceReady(torStatus);
+  const previous = torStatus;
+  const wasReady = isTorServiceReady(previous);
   torStatusRevision++;
   torStatus = verifyLocalTorStatus(status, selfOnion);
   const ready = isTorServiceReady(torStatus);
-  if (wasReady && !ready) {
+  const replaced = wasReady && ready && torReadyEndpointsChanged(previous, torStatus);
+  if (wasReady && (!ready || replaced)) {
     // A locally disconnected Tor cannot certify a reachable peer. Delayed
     // socket/probe results from the previous connection must not revive it.
     observationEpoch.invalidate();
@@ -219,24 +221,30 @@ function notifyStatus(status: TorStatus): void {
     for (const peer of peers) safeEach(connectionListeners, peer, false);
   }
   safeEach(statusListeners, torStatus);
-  if (!wasReady && ready) wakeTransportRecovery();
+  if (ready && (!wasReady || replaced)) wakeTransportRecovery();
 }
 function markReachable(peer: string, ok: boolean): void {
   if (accountDeletionPending || stopping || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return;
   const wasOnline = onionIsConnectedTo(peer);
   if (ok) {
-    const now = Date.now();
+    const now = performance.now();
     // Keep memory bounded even if a malicious sender cycles thousands of
     // signed .onion identities. Expire old reachability before eviction.
     for (const [id, last] of reachability)
-      if (now - last >= ONLINE_TTL_MS) reachability.delete(id);
+      if (!isFreshTorObservation(last, now, ONLINE_TTL_MS)) {
+        reachability.delete(id);
+        if (id !== peer) safeEach(connectionListeners, id, false);
+      }
     if (!reachability.has(peer) && reachability.size >= 1024) {
       const oldest = reachability.keys().next().value;
-      if (oldest) reachability.delete(oldest);
+      if (oldest) {
+        reachability.delete(oldest);
+        safeEach(connectionListeners, oldest, false);
+      }
     }
     reachability.delete(peer); // refresh recency for bounded oldest-first eviction
     reachability.set(peer, now);
-    void setContactLastSeen(peer, now).catch((error) =>
+    void setContactLastSeen(peer, Date.now()).catch((error) =>
       console.warn("[onion] unable to update optional last-seen metadata", error));
   } else {
     reachability.delete(peer);
@@ -373,6 +381,9 @@ function coverTransportIdle(): boolean {
 async function coverQueueIdle(): Promise<boolean> {
   if (!coverTransportIdle()) return false;
   try {
+    // Committed native ACKs are real delivery traffic too. An unknown
+    // native count cannot authorize an optional socket attempt.
+    if (!await nativeAckQueueIdle(() => TorTransport.committedAckCount()) || !coverTransportIdle()) return false;
     // Read only a single indexed primary key, not queued ciphertext or chat history.
     const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(Date.now()).limit(1).primaryKeys();
     if (due.length !== 0 || !coverTransportIdle()) return false;
@@ -441,8 +452,9 @@ async function ship(peer: string, sealed: string, id: string, kind = "dispatch")
       frame: sealed,
     });
     if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
-    if (updatesPeerPresence(kind)) markReachable(peer, res.delivered);
-    return res.delivered;
+    const delivered = nativeTorResultFlag(res, "delivered");
+    if (updatesPeerPresence(kind) && delivered !== null) markReachable(peer, delivered);
+    return delivered === true;
   } catch (e) {
     console.warn("[onion] send failed", e);
     if (current() && updatesPeerPresence(kind)) markReachable(peer, false);
@@ -458,7 +470,7 @@ async function sendCommittedAck(peer: string, messageId: string): Promise<void> 
   if (isTorNativeAvailable()) {
     try {
       const result = await TorTransport.queueCommittedAck({ peer, frame });
-      if (result.accepted) return;
+      if (nativeTorResultFlag(result, "accepted") === true) return;
     } catch {
       // Older native bridge or unavailable service: preserve existing send path.
     }
@@ -1018,8 +1030,9 @@ export async function onionProbe(peer: string): Promise<boolean> {
   try {
     const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}` });
     if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
-    markReachable(peer, res.reachable);
-    return res.reachable;
+    const reachable = nativeTorResultFlag(res, "reachable");
+    if (reachable !== null) markReachable(peer, reachable);
+    return reachable === true;
   } catch {
     if (current()) markReachable(peer, false);
     return false;
@@ -1029,7 +1042,7 @@ export async function onionProbe(peer: string): Promise<boolean> {
 export function onionIsConnectedTo(peer: string): boolean {
   if (accountDeletionPending || stopping || !isTorServiceReady(torStatus)) return false;
   const last = reachability.get(peer);
-  return !!last && Date.now() - last < ONLINE_TTL_MS;
+  return isFreshTorObservation(last, performance.now(), ONLINE_TTL_MS);
 }
 
 /** Probe the peer, announce ourselves and flush everything queued for it. */
@@ -2335,7 +2348,7 @@ function pollTick(): void {
   }
   // Expire peer reachability even when native bridge operations are slow.
   for (const [peer, ts] of reachability) {
-    if (Date.now() - ts >= ONLINE_TTL_MS) {
+    if (!isFreshTorObservation(ts, performance.now(), ONLINE_TTL_MS)) {
       reachability.delete(peer);
       safeEach(connectionListeners, peer, false);
     }

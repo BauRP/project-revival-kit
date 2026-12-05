@@ -72,3 +72,23 @@ export async function readTorQueueSnapshot(
   const [inbound,committedAcks] = await Promise.all([read(readInbound),read(readAcks)]);
   return {inbound,committedAcks};
 }
+
+/** Reachability is transient process state. Wall-clock adjustments must
+ * not keep a stale peer online or alter the persisted last-seen timestamp. */
+export function isFreshTorObservation(observed: number | undefined, now: number, ttl: number): boolean {
+  return typeof observed === "number" && Number.isFinite(observed) && observed >= 0 &&
+    Number.isFinite(now) && Number.isFinite(ttl) && ttl > 0 && now >= observed && now - observed < ttl;
+}
+
+/** Untrusted bridge responses cannot turn a truthy string or number into
+ * socket acceptance, peer presence or a durable native ACK reservation. */
+export function nativeTorResultFlag(result: unknown, key: "delivered" | "reachable" | "accepted"): boolean | null {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return null;
+  const flag = (result as Record<string, unknown>)[key];
+  return typeof flag === "boolean" ? flag : null;
+}
+
+/** A ready-to-ready endpoint replacement invalidates prior socket evidence. */
+export function torReadyEndpointsChanged(previous: TorStatus, next: TorStatus): boolean {
+  return previous.onion !== next.onion || previous.socksPort !== next.socksPort || previous.servicePort !== next.servicePort;
+}

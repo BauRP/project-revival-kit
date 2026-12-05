@@ -71,6 +71,12 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Monotonic Tor reachability and native ACK cover admission (2026-12-05)
+
+- Process-local peer observations use performance.now() and bounded TTL; contact lastSeen remains epoch time. Expired/evicted peers notify connection observers. Ready-to-ready change of published endpoints invalidates old socket/probe observations and requests recovery through existing lanes. A same-endpoint native restart without a readiness event cannot be detected by this comparison alone.
+- Native send/probe/ACK reservation accepts only explicit boolean flags. Unknown result is not proof of socket success, presence or durable ACK acceptance. Authenticated peer ACK after history commit remains delivery authority.
+- Cover admission requires a known zero native ACK journal count before existing JS outbox/schedule/contact checks. Unknown counts suppress optional cover; no cross-store atomic idle guarantee. No queue, wire, schema, key or permission changes. Closed-WebView outbound remains unimplemented.
+
 ### Scheduled response deadline, tray barrier and file bounds (2026-12-05)
 
 - Scheduled support wraps asynchronous response preparation in a 90s deadline. Existing localized unavailable response, stable reply ID, admission and authenticated history transaction are retained. Late NLP completion has no history write authority; synchronous main-thread stalls are not interruptible and closed-WebView scheduling is not implemented.
