@@ -21,7 +21,7 @@ function exact(a: StoredMessage | undefined,b: StoredMessage | undefined): boole
 }
 
 export async function finishScheduledSupport(
-  item: ScheduledItem, active: () => boolean, admission?: () => Promise<boolean>,
+  item: ScheduledItem, active: () => boolean, admission?: () => Promise<boolean>, signal?: AbortSignal,
 ): Promise<P2PMessage[] | null> {
   if (!isLocalSupportPeer(item.chatId)) throw new Error("Not the local support chat");
   validateScheduledItem(item);
@@ -58,9 +58,12 @@ export async function finishScheduledSupport(
     let lang:BotLang|undefined;
     try {const value=localStorage.getItem("app-language");if(value==="ru"||value==="en")lang=value;} catch {}
     let text:string;
-    try {text=await boundedScheduledSupportReply(() => supportBot.getReply(item.text,lang));}
-    catch {text=lang==="ru"?"⚠️ Локальный ассистент временно недоступен. Попробуйте ещё раз.":
+    try {text=await boundedScheduledSupportReply(() => supportBot.getReply(item.text,lang),90_000,signal);}
+    catch {
+      if (signal?.aborted || !active()) return null;
+      text=lang==="ru"?"⚠️ Локальный ассистент временно недоступен. Попробуйте ещё раз.":
       "⚠️ The local assistant is temporarily unavailable. Please try again.";}
+    if (signal?.aborted || !active()) return null;
     reply={id:replyId,from:item.chatId,to:self,text,timestamp:Math.max(item.scheduledAt,Date.now()),status:"delivered"};
     if (!scheduledSupportReplyMatches(reply,replyId,self,item.chatId,item.scheduledAt))
       throw new Error("Invalid scheduled support response");

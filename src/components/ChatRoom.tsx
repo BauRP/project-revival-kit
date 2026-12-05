@@ -1561,7 +1561,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   useEffect(() => {
     if (!chatId) return;
     let active = true;
-    const unregister = registerSender(chatId, async (item: ScheduledItem, stillAllowed) => {
+    const unregister = registerSender(chatId, async (item: ScheduledItem, stillAllowed, signal) => {
       // A due item must NOT pass through the live composer: the user may be
       // editing another message, replying to someone, or toggling translation.
       // Use the same immutable wire fields as the headless sender.
@@ -1583,7 +1583,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         if (!active) return false;
         setBotTyping(true);
         try {
-          const committed=await finishScheduledSupport(item,()=>active,stillAllowed);
+          const committed=await finishScheduledSupport(item,()=>active && !signal.aborted,stillAllowed,signal);
           if (committed===null) return false;
           if (active) setMessages(prev=>[
             ...prev,

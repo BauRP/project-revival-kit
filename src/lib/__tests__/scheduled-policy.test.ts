@@ -458,3 +458,29 @@ it("bounds a stalled scheduled support response and ignores a late result", asyn
     expect(vi.getTimerCount()).toBe(0);
   } finally { vi.useRealTimers(); }
 });
+
+import { ScheduledAttemptLease } from "../scheduled-policy";
+it("interrupts only the selected active schedule and ignores stale lease completion",()=>{
+  const row={id:"scheduled",chatId:"TRIVO_MOCK_PEER_999",createdAt:100,scheduledAt:200,silent:false};
+  const lease=new ScheduledAttemptLease();
+  const signal=lease.begin(row);
+  lease.interrupt({...row,createdAt:101});expect(signal.aborted).toBe(false);
+  lease.interrupt(row);expect(signal.aborted).toBe(true);
+  lease.finish(signal);
+  const next=lease.begin({...row,id:"other"});
+  lease.finish(signal);lease.stop();expect(next.aborted).toBe(true);lease.finish(next);
+});
+it("releases stalled support waiting on cancellation and never starts already cancelled work",async()=>{
+  vi.useFakeTimers();
+  try {
+    const controller=new AbortController();
+    let complete!:(text:string)=>void;
+    const pending=boundedScheduledSupportReply(()=>new Promise(resolve=>{complete=resolve;}),90000,controller.signal);
+    await Promise.resolve();
+    const rejected=expect(pending).rejects.toMatchObject({name:"AbortError"});
+    controller.abort();await rejected;complete("late private reply");
+    const reply=vi.fn(async()=>"never");
+    await expect(boundedScheduledSupportReply(reply,90000,controller.signal)).rejects.toMatchObject({name:"AbortError"});
+    expect(reply).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
+  } finally {vi.useRealTimers();}
+});

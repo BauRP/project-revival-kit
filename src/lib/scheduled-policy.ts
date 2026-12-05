@@ -400,17 +400,46 @@ export function scheduledSupportReplyMatches(
  * forever. A late result is ignored; only the caller may commit history.
  * This bounds asynchronous waiting, not synchronous main-thread work. */
 export async function boundedScheduledSupportReply(
-  reply: () => Promise<string>, timeoutMs = 90_000,
+  reply: () => Promise<string>, timeoutMs = 90_000, signal?: AbortSignal,
 ): Promise<string> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  const cancelled = () => new DOMException("Scheduled support cancelled", "AbortError");
+  if (signal?.aborted) throw cancelled();
   try {
     return await Promise.race([
-      Promise.resolve().then(reply),
+      Promise.resolve().then(() => { if (signal?.aborted) throw cancelled(); return reply(); }),
       new Promise<never>((_, reject) => {
+        abort = () => reject(cancelled());
+        signal?.addEventListener("abort",abort,{once:true});
+        if (signal?.aborted) abort();
         timer = setTimeout(() => reject(new Error("Scheduled support response timed out")), timeoutMs);
       }),
     ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (abort) signal?.removeEventListener("abort",abort);
   }
+}
+
+/** A transient cancellation signal, not a durable cancellation marker.
+ * Only the matching selected schedule can interrupt its active attempt.
+ * The normal serialized cancellation still authenticates and commits the
+ * canonical tombstone before reporting success to the user. */
+export class ScheduledAttemptLease {
+  private current: { row: ScheduledListEntry; controller: AbortController } | null = null;
+  begin(row: ScheduledListEntry): AbortSignal {
+    if (this.current) throw new Error("Another scheduled attempt is active");
+    const controller = new AbortController();
+    this.current = {row,controller};
+    return controller.signal;
+  }
+  interrupt(selection: ScheduledListEntry): void {
+    if (this.current && matchesScheduledSelection(selection,this.current.row))
+      this.current.controller.abort();
+  }
+  finish(signal: AbortSignal): void {
+    if (this.current?.controller.signal === signal) this.current = null;
+  }
+  stop(): void { this.current?.controller.abort(); }
 }

@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, scheduledHandoffDisposition } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -34,9 +34,10 @@ export interface ScheduledItem {
 }
 
 // false means admission changed before durable handoff; retain the schedule.
-type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>) => Promise<void | boolean> | void | boolean;
+type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>, signal: AbortSignal) => Promise<void | boolean> | void | boolean;
 
 const writeCooldown = new ScheduledWriteCooldown();
+const attemptLease = new ScheduledAttemptLease();
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -493,9 +494,10 @@ async function fireDue() {
     // A backwards clock adjustment during a long batch must not release future items.
     if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
     let authenticatedExpiry = false;
+    const signal = attemptLease.begin(item);
     try {
       await serialized(async () => {
-        if (closed) return;
+        if (closed || signal.aborted) return;
         // A user may have cancelled this schedule after listOutbox().
         const current = await tx<ScheduledItem | undefined>(
           "readonly", (store) => store.get(item.id) as IDBRequest<ScheduledItem | undefined>,
@@ -540,14 +542,14 @@ async function fireDue() {
         // durable row and block setting as close to dispatch as possible.
         // This also prevents a late callback from starting a send after wipe.
         const stillAllowed = async (): Promise<boolean> => {
-          if (closed) return false;
+          if (closed || signal.aborted) return false;
           const latest = await tx<ScheduledItem | undefined>(
             "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
           );
-          if (closed || !latest || !sameScheduledState(current, latest) ||
+          if (closed || signal.aborted || !latest || !sameScheduledState(current, latest) ||
               scheduledWakeAt(latest) > Date.now()) return false;
           const allowed = await scheduledRecipientAvailable(current.chatId);
-          if (closed || await retireExpired()) return false;
+          if (closed || signal.aborted || await retireExpired()) return false;
           if (!allowed) {
             await updateScheduledIfCurrent(current, (store, row) => {
               store.put(nextBlockedScheduledCheck(row, Date.now()));
@@ -560,16 +562,18 @@ async function fireDue() {
           const finalRow = await tx<ScheduledItem | undefined>(
             "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
           );
-          return !closed && !!finalRow && sameScheduledState(current, finalRow) &&
-            scheduledWakeAt(finalRow) <= Date.now() && !await retireExpired();
+          if (closed || signal.aborted || !finalRow || !sameScheduledState(current, finalRow) ||
+              scheduledWakeAt(finalRow) > Date.now()) return false;
+          if (scheduledExpiryObserved(dispatch)) { await retireExpired(); return false; }
+          return true;
         };
         if (!await stillAllowed()) return;
         const sender = senders.get(current.chatId);
         if (sender) {
-          if (await sender(dispatch, stillAllowed) === false) {
+          if (await sender(dispatch, stillAllowed, signal) === false) {
             // An unchanged row with a declined local admission must not
             // spin a zero-delay timer. Preserve attempts and immutable time.
-            if (!closed) await updateScheduledIfCurrent(current, (store, row) => {
+            if (!closed && !signal.aborted) await updateScheduledIfCurrent(current, (store, row) => {
               store.put(nextBlockedScheduledCheck(row, Date.now()));
             });
             return;
@@ -587,7 +591,12 @@ async function fireDue() {
           if (!await stillAllowed()) return;
           if (isLocalSupportPeer(dispatch.chatId)) {
             const {finishScheduledSupport}=await import("./scheduled-support");
-            if (await finishScheduledSupport(dispatch,()=>!closed,stillAllowed)===null) return;
+            if (await finishScheduledSupport(dispatch,()=>!closed && !signal.aborted,stillAllowed,signal)===null) {
+              if (!closed && !signal.aborted) await updateScheduledIfCurrent(current,(store,row)=>{
+                store.put(nextBlockedScheduledCheck(row,Date.now()));
+              });
+              return;
+            }
           } else await sendP2PMessage(dispatch.chatId, {
             id: dispatch.id,
             from: self,
@@ -610,6 +619,7 @@ async function fireDue() {
         });
       });
     } catch (e) {
+      if (signal.aborted) continue; // cancellation owns the next durable decision
       console.warn("[outbox] scheduled delivery deferred");
       // Retain the same immutable identity; never resurrect an item cancelled
       // during an async send or replace a newly scheduled item with old data.
@@ -629,6 +639,8 @@ async function fireDue() {
         writeCooldown.defer(item, performance.now());
         console.warn("[outbox] scheduled retry persistence deferred");
       }
+    } finally {
+      attemptLease.finish(signal);
     }
   }
   } finally {
@@ -662,6 +674,7 @@ function scheduleNextWake() {
 /** Release the scheduled IndexedDB connection before a full account wipe. */
 export async function closeScheduledOutbox(): Promise<void> {
   closed = true;
+  attemptLease.stop();
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
   if (timer) { clearTimeout(timer); timer = null; }
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
@@ -782,6 +795,7 @@ export async function listChatSchedules(chatId: string, offset = 0): Promise<{ e
  * against the current row. A send that already committed cannot be recalled. */
 export async function cancelChatSchedule(selection: ScheduledListEntry): Promise<boolean> {
   if (closed) throw new Error("Scheduled outbox is closed");
+  attemptLease.interrupt(selection);
   const cancelled = await serialized(async () => {
     if (closed) throw new Error("Scheduled outbox is closed");
     const row = await tx<ScheduledItem | undefined>("readonly",
