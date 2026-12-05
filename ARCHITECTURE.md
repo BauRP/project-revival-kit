@@ -71,6 +71,12 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Session-aware profile recovery and transfer admission (2026-12-05)
+
+- Verified Tor readiness changes invalidate profile reconnect cooldowns, while the existing keyed peer queue and current authenticated local revision remain authoritative. Remote hydration checks exact durable row and membership around the independent summary mirror; an obsolete profile cannot be emitted after a detected revoke/change. Independent stores still lack a global transaction.
+- Failed profile/reaction passes coalesce accumulated triggers into their retry timer; fresh readiness generations remain independent. Account transfer validates each native receive/ACK journal separately and verifies the incoming key before stopping transport.
+- Last native notification workspace exit treats in-flight OS schedules as requiring tray cleanup, even if no posted callback is tracked yet; pending schedules settle before tray-wide cancellation.
+
 ### Legacy consumption recovery, capture permission lease and inbound priority (2026-12-05)
 
 - Portable export and import normalize a consumed flag with a surviving valid file ID into the existing canonical consumed-file marker, before media encoding/preparation. Restore commits it using the current atomic privacy merge and releases matching cached URLs only after commit. No new format, no inferred file identity for a descriptorless row.

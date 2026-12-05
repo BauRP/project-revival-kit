@@ -30,6 +30,9 @@ export function createReactionRecoveryLoop(
     }).catch(error => {
       if (!current()) return;
       onError(error);
+      // Wake requests accumulated during this failed generation are covered
+      // by the retry timer, not an immediate second failed storage scan.
+      pending = false;
       const delay = Math.min(60_000, 5_000 * 2 ** Math.min(failures++, 4));
       retry = setTimeout(() => {
         retry = undefined;

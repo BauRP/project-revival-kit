@@ -151,7 +151,7 @@ it("does not export security keys disguised as ordinary lifecycle rows", () => {
 
 import { withConsumedBackupMarkers } from "../backup-export-privacy";
 it("upgrades legacy consumed flags to a canonical portable marker and excludes all shared copies",()=>{
-  const consumed={...baseMessage("old","used"),oneTimeConsumed:true};
+  const consumed: StoredMessage={...baseMessage("old","used"),oneTimeConsumed:true};
   const shared=baseMessage("shared","used"),live=baseMessage("live","other");
   const result=sanitizePortableExportPrivacy([consumed,shared,live],[],[blob("used"),blob("other")],100);
   expect(result.lifecycle).toEqual([{key:"consumed-media::used",chatKey:"consumed-media",messageId:"used",data:{consumed:true,consumedAt:100},updatedAt:100}]);

@@ -154,7 +154,7 @@ export function startNativeNotificationRecovery(): () => void {
     clearInterval(timer);
     document.removeEventListener("visibilitychange", recover);
     nativePrivacyOwners--;
-    if (!nativePrivacyOwners && nativePrivacyChecks.size)
+    if (!nativePrivacyOwners && (nativePrivacyChecks.size || nativeSchedules.size))
       void clearPrivateNotifications().catch(()=>console.warn("[notifications] workspace tray cleanup deferred"));
   };
 }

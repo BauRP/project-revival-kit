@@ -43,6 +43,8 @@ export class ProfileReconnectGate {
     }
     return true;
   }
+  /** A verified new Tor session must not inherit a previous session cooldown. */
+  reset(): void { this.entries.clear(); }
   failed(peer: string, revision: number): void {
     if (this.entries.get(peer)?.revision === revision) this.entries.delete(peer);
   }
@@ -164,6 +166,9 @@ export function createProfileRecovery(
         } catch {
           if (active()) {
             onError();
+            // Coalesced requests during the failed pass are covered by its
+            // scheduled retry. Do not bypass backoff on a busy database.
+            pending = false;
             // Retry only unsuccessful passes, not every successful status
             // event. Re-read the durable current profile on each pass.
             const delay = Math.min(300_000, 5_000 * 2 ** Math.min(failures++, 6));

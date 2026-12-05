@@ -253,7 +253,8 @@ export async function hydrateRemoteProfile(userId: string): Promise<void> {
       return;
     }
     if (state === "changed") continue;
-    await handleIncoming(userId, decoded);
+    await handleIncoming(userId, decoded, async () => dxdb.transaction("r", [dxdb.contacts,dxdb.lifecycle], async () =>
+      await hasActiveProfileContact(userId) && sameRemoteProfileRow(await dxdb.lifecycle.get(id), expected)));
     return;
   }
   throw new Error("Remote profile changed during encrypted migration");
@@ -266,9 +267,9 @@ export function onProfileChange(cb: (profile: UserProfile) => void): () => void 
   };
 }
 
-async function handleIncoming(userId: string, raw: unknown): Promise<void> {
+async function handleIncoming(userId: string, raw: unknown, current: () => Promise<boolean>): Promise<void> {
   const profile = validateSharedProfile(raw, userId);
-  if (!profile) return;
+  if (!profile || !await current()) return;
   const prev = remoteCache.get(userId);
   if (prev && prev.updatedAt >= profile.updatedAt) return;
   remoteCache.set(userId, profile);
@@ -291,8 +292,13 @@ async function handleIncoming(userId: string, raw: unknown): Promise<void> {
     /* contact mirroring is best effort */
   }
 
-  // An older mirror operation may finish after a newer signed update.
-  if (remoteCache.get(userId)?.updatedAt !== profile.updatedAt) return;
+  // Contact removal or a newer signed row can occur during the separate
+  // summary-store write. Never publish that obsolete version to subscribers.
+  if (!await current()) {
+    if (remoteCache.get(userId) === profile) remoteCache.delete(userId);
+    return;
+  }
+  if (remoteCache.get(userId) !== profile) return;
   remoteListeners.forEach((cb) => {
     try {
       cb(profile);
@@ -414,7 +420,10 @@ const recoverProfileOnReady = createProfileRecovery(async (owner, active) => {
   if (!active() || !current || current.updatedAt <= 0) return;
   await publishProfilePass(current, active);
 }, () => console.warn("[profile] readiness synchronization deferred"));
-onionOnStatus(createTorReadinessObserver(recoverProfileOnReady));
+onionOnStatus(createTorReadinessObserver(owner => {
+  profileReconnectGate.reset();
+  recoverProfileOnReady(owner);
+}));
 
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "profile_update") return;

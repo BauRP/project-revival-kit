@@ -209,3 +209,24 @@ it("coalesces edit failure requests during a running readiness scan",async()=>{
   expect(recover).toHaveBeenCalledTimes(2);
   ready(null);
 });
+
+it("allows the same revision immediately in a newly verified network session",()=>{
+  const gate=new ProfileReconnectGate();
+  expect(gate.begin("peer",20,1000)).toBe(true);
+  expect(gate.begin("peer",20,1001)).toBe(false);
+  gate.reset();expect(gate.begin("peer",20,1002)).toBe(true);
+  expect(gate.begin("peer",19,1003)).toBe(false);
+});
+it("coalesces requests during a failed profile pass into its bounded retry",async()=>{
+  vi.useFakeTimers();
+  try {
+    let fail!:(error:Error)=>void;
+    const slow=new Promise<void>((_,reject)=>{fail=reject;});
+    const recover=vi.fn().mockReturnValueOnce(slow).mockResolvedValue(undefined);
+    const ready=createProfileRecovery(recover,()=>{});
+    ready("owner");ready.requestRetry("owner");fail(Error("busy"));
+    await vi.advanceTimersByTimeAsync(4999);expect(recover).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);expect(recover).toHaveBeenCalledTimes(2);
+    ready(null);expect(vi.getTimerCount()).toBe(0);
+  } finally {vi.useRealTimers();}
+});

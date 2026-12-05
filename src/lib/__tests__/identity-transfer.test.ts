@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertEmptyTransferTarget } from "../identity-transfer";
+import { assertEmptyTransferTarget, assertEmptyNativeTransferJournals } from "../identity-transfer";
 
 const empty = () => ({
   contacts: 0, messages: 0, outbox: 0, inbox: 0,
@@ -29,4 +29,10 @@ describe("fresh device identity migration safeguards", () => {
       expect(() => assertEmptyTransferTarget({ ...empty(), [name]: 1 })).toThrow(/fresh installation/);
     }
   });
+});
+
+it("requires each native journal to be independently empty before replacing an identity",()=>{
+  expect(()=>assertEmptyNativeTransferJournals(0,0)).not.toThrow();
+  for(const [inbound,acks] of [[1,-1],[-1,1],[0,"0"],[undefined,0],[NaN,0],[0,1],[1,0]])
+    expect(()=>assertEmptyNativeTransferJournals(inbound,acks)).toThrow(/empty native journals/);
 });

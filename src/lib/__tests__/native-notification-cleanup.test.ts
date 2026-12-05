@@ -283,3 +283,22 @@ it("withdraws already posted alerts when their durable privacy changes without a
     expect(calls.cancel).toHaveBeenCalledTimes(1);
   } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
+
+it("clears an in-flight native alert when the last workspace owner exits",async()=>{
+  const doc=Object.assign(new EventTarget(),{hidden:false});vi.stubGlobal("document",doc);
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  let release!:()=>void,entered!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  calls.schedule.mockImplementationOnce(()=>new Promise<void>(resolve=>{release=resolve;entered();}));
+  const stop=startNativeNotificationRecovery();
+  try {
+    const pending=notifyIncomingMessage("Peer","Private",{},async()=>({}));
+    await started;stop();
+    expect(cleanupMarker).toBe("pending");
+    expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
+    release();await pending;await clearPrivateNotifications();
+    expect(calls.removeAllDeliveredNotifications).toHaveBeenCalled();
+  } finally {stop();await clearPrivateNotifications();}
+});

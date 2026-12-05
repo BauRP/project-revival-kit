@@ -2,7 +2,7 @@ import { dxdb, importDexieDump, type DexieDump } from "./dexie-db";
 import { dbReadBatchStrict, dbHasKeyPrefixStrict, dbGetStrict } from "./storage";
 import { LOCAL_PROFILE_ENCRYPTED_ID, LOCAL_PROFILE_LEGACY_ID } from "./protected-record-inventory";
 import { countScheduledOutbox } from "./outbox";
-import { getOrCreateIdentity, installRecoveredIdentity, type IdentityKeys } from "./crypto";
+import { getOrCreateIdentity, installRecoveredIdentity, validateIdentityKeys, type IdentityKeys } from "./crypto";
 import { onionStopForAccountDeletion } from "./onion-engine";
 import { TorTransport, isTorNativeAvailable } from "./tor-native";
 import { validateBackupStructure } from "./backup-validation";
@@ -21,6 +21,13 @@ export interface TransferTargetCounts {
 export function assertEmptyTransferTarget(counts: TransferTargetCounts): void {
   if (Object.values(counts).some((value) => !Number.isSafeInteger(value) || value !== 0))
     throw new Error("Identity transfer requires a fresh installation with no existing conversations or contacts");
+}
+
+/** Each native journal must independently prove emptiness; invalid counts
+ * cannot cancel each other out or be coerced by addition. */
+export function assertEmptyNativeTransferJournals(inbound: unknown, acks: unknown): void {
+  if (inbound !== 0 || acks !== 0)
+    throw new Error("Identity transfer requires a fresh installation with empty native journals");
 }
 
 /** For identity safety we only need to know whether ANY non-fixture
@@ -69,8 +76,11 @@ async function assertPristineDevice(): Promise<void> {
     throw new Error("Identity transfer requires a fresh installation without legacy reactions");
   // Native count includes damaged frames which cannot be decoded by
   // pendingInbound(); do not let such frames survive a key replacement.
-  const nativeFrames = isTorNativeAvailable() ? (await TorTransport.inboundCount()).count +
-    (await TorTransport.committedAckCount()).count : 0;
+  if (isTorNativeAvailable()) {
+    const [inbound,acks] = await Promise.all([TorTransport.inboundCount(),TorTransport.committedAckCount()]);
+    assertEmptyNativeTransferJournals(inbound?.count,acks?.count);
+  }
+  const nativeFrames = 0;
   // First launch creates a local-only support welcome before the user can
   // open the restore screen. It is not another real identity/conversation.
   // Ignore ONLY that exact built-in fixture. Any user reply or real contact
@@ -97,6 +107,7 @@ export async function restoreIdentityOnFreshDevice(
   newIdentity: IdentityKeys, dump: DexieDump,
 ): Promise<void> {
   validateBackupStructure(dump);
+  validateIdentityKeys(newIdentity);
   await assertPristineDevice();
   await onionStopForAccountDeletion();
   await assertPristineDevice(); // recheck after transport has stopped
