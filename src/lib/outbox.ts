@@ -391,8 +391,7 @@ async function scheduledRecipientAvailable(peer: string): Promise<boolean> {
  * resurrect an erased message or present an already handed-off item as
  * cancellable. No crypto or native calls run inside a live transaction. */
 async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string): Promise<boolean> {
-  // Local support still owns its existing bot/composer side effects. But a
-  // canonical deletion marker must retire its schedule just like Tor.
+  // Local support uses its deterministic pair commit, without a Tor frame.
   const [{dxdb},{deletedMessageKey,hasStoredDeletedMessageMarker},
     {openMessageBody,sameMessageBody},{ensureLocalIdentity}] = await Promise.all([
     import("./dexie-db"),import("./message-deletion-policy"),
@@ -406,7 +405,12 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
   });
   const snapshot=await read();
   if (snapshot.deleted) return true;
-  if (isLocalSupportPeer(row.chatId)) return false;
+  if (isLocalSupportPeer(row.chatId)) {
+    if (!snapshot.message) return false;
+    const {finishScheduledSupport}=await import("./scheduled-support");
+    const text=plaintext ?? await revealScheduledItem(row);
+    return (await finishScheduledSupport({...row,text},()=>!closed))!==null;
+  }
   if (!snapshot.message && !snapshot.queued) return false;
   if (!snapshot.message) throw new Error("Scheduled handoff has no matching history");
   const text=plaintext ?? await revealScheduledItem(row);
@@ -581,7 +585,10 @@ async function fireDue() {
             throw new Error("Scheduled recipient is not a valid Tor address");
           const self = await ensureLocalIdentity();
           if (!await stillAllowed()) return;
-          await sendP2PMessage(dispatch.chatId, {
+          if (isLocalSupportPeer(dispatch.chatId)) {
+            const {finishScheduledSupport}=await import("./scheduled-support");
+            if (await finishScheduledSupport(dispatch,()=>!closed,stillAllowed)===null) return;
+          } else await sendP2PMessage(dispatch.chatId, {
             id: dispatch.id,
             from: self,
             to: dispatch.chatId,

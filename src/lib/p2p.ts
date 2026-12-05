@@ -491,7 +491,7 @@ export async function recordOutgoingChatSummary(input: OutgoingChatSummary): Pro
 export async function recordScheduledChatSummary(
   input: OutgoingChatSummary, active: () => boolean,
 ): Promise<void> {
-  if (!active() || !isCanonicalFriendOnion(input.friendId)) return;
+  if (!active() || (!isCanonicalFriendOnion(input.friendId) && !isLocalSupportPeer(input.friendId))) return;
   const state = await readSummarySource(input.friendId, input.messageId);
   if (state !== "visible" || !active() ||
       hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(input.friendId)))) return;

@@ -21,7 +21,7 @@ export class SupportBot {
   private seq = 0;
   private pending = new Map<
     number,
-    { resolve: (reply: string) => void; reject: (err: Error) => void }
+    { resolve: (reply: string) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
   >();
 
   private getWorker(): Worker | null {
@@ -40,13 +40,17 @@ export class SupportBot {
         const entry = this.pending.get(data?.id);
         if (!entry) return;
         this.pending.delete(data.id);
+        clearTimeout(entry.timer);
         if (data.ok) entry.resolve(data.reply);
         else entry.reject(new Error(data.error));
       };
       worker.onerror = (event) => {
         this.workerFailed = true;
         const err = new Error(event.message || "NLP worker crashed");
-        for (const [, entry] of this.pending) entry.reject(err);
+        for (const [, entry] of this.pending) {
+          clearTimeout(entry.timer);
+          entry.reject(err);
+        }
         this.pending.clear();
         try {
           worker.terminate();
@@ -71,8 +75,24 @@ export class SupportBot {
     if (!worker) return null;
     const id = ++this.seq;
     return new Promise<string>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      worker.postMessage({ id, ...message });
+      const timer=setTimeout(()=>{
+        if (!this.pending.has(id)) return;
+        this.workerFailed=true;
+        if(this.worker===worker)this.worker=null;
+        try {worker.terminate();} catch {}
+        for(const entry of this.pending.values()){
+          clearTimeout(entry.timer);
+          entry.reject(new Error("Support worker timed out"));
+        }
+        this.pending.clear();
+      },60_000);
+      this.pending.set(id, { resolve, reject, timer });
+      try {worker.postMessage({ id, ...message });}
+      catch(error){
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(error);
+      }
     });
   }
 

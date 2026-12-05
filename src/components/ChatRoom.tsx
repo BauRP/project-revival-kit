@@ -1559,11 +1559,10 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
 
   // Outbox sender — fires due scheduled messages while this chat is mounted.
   // Uses a ref so the registered closure always sees the latest sendMessage.
-  const sendMessageRef = useRef(sendMessage);
-  sendMessageRef.current = sendMessage;
   useEffect(() => {
     if (!chatId) return;
-    return registerSender(chatId, async (item: ScheduledItem, stillAllowed) => {
+    let active = true;
+    const unregister = registerSender(chatId, async (item: ScheduledItem, stillAllowed) => {
       // A due item must NOT pass through the live composer: the user may be
       // editing another message, replying to someone, or toggling translation.
       // Use the same immutable wire fields as the headless sender.
@@ -1580,14 +1579,24 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
             status: "pending", silent: item.silent, deleteAt: item.deleteAt },
         ]);
       } else {
-        if (!await stillAllowed()) return false;
-        await sendMessageRef.current({
-          text: item.text, silent: item.silent, skipClear: true,
-          messageId: item.id, scheduledTimestamp: item.scheduledAt, scheduledDeleteAt: item.deleteAt,
-          scheduledAdmission: stillAllowed,
-        });
+        if (!isTrivoSupport(chatId) || !await stillAllowed()) return false;
+        const {finishScheduledSupport}=await import("@/lib/scheduled-support");
+        if (!active) return false;
+        setBotTyping(true);
+        try {
+          const committed=await finishScheduledSupport(item,()=>active,stillAllowed);
+          if (committed===null) return false;
+          if (active) setMessages(prev=>[
+            ...prev,
+            ...committed.filter(m=>!prev.some(existing=>existing.id===m.id) && !isExpired(m.deleteAt))
+              .map(m=>({id:m.id,text:m.text,sent:m.from!==chatId,status:m.status,
+                time:new Date(m.timestamp).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}),
+                silent:m.silent,deleteAt:m.deleteAt})),
+          ]);
+        } finally { if(active) setBotTyping(false); }
       }
     });
+    return ()=>{active=false;unregister();};
   }, [chatId]);
 
   const jumpToMessage = (id: string) => {

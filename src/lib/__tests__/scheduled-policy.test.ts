@@ -427,3 +427,19 @@ it("retains authenticated expiry across a clock rollback during a failed cleanup
   expect(retry.attempts).toBe(2);
   expect(()=>nextScheduledExpiryRetry(row,150)).toThrow();
 });
+
+
+import { scheduledSupportReplyId, scheduledSupportReplyMatches } from "../scheduled-policy";
+it("derives a stable bounded support reply ID and rejects mismatched reply history",async()=>{
+  const peer="TRIVO_MOCK_PEER_999";
+  const id=await scheduledSupportReplyId("scheduled-id");
+  expect(id).toBe(await scheduledSupportReplyId("scheduled-id"));
+  expect(id).not.toBe(await scheduledSupportReplyId("other-id"));
+  expect(id.length).toBeLessThan(128);
+  const reply={id,from:peer,to:"self",timestamp:200,text:"answer",status:"delivered"};
+  expect(scheduledSupportReplyMatches(reply,id,"self",peer,100)).toBe(true);
+  for(const changed of [{...reply,id:"other"},{...reply,from:"stranger"},{...reply,to:"other"},
+    {...reply,timestamp:99},{...reply,status:"pending"},{...reply,media:{id:"file"}},
+    {...reply,text:""},{...reply,oneTimeView:true}])
+    expect(scheduledSupportReplyMatches(changed,id,"self",peer,100)).toBe(false);
+});

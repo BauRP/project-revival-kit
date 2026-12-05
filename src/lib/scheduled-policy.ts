@@ -370,3 +370,28 @@ export function scheduledCancellationDisposition(
   if (message !== undefined || queued !== undefined) return "handed-off";
   return "reserve";
 }
+
+
+/** A deterministic reply identity, separate from the user's immutable
+ * scheduled message ID. The hash contains no message text. */
+export async function scheduledSupportReplyId(id: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id));
+  return "support-reply-v1-" + Array.from(new Uint8Array(digest),
+    b=>b.toString(16).padStart(2,"0")).join("");
+}
+
+export function scheduledSupportReplyMatches(
+  reply: InboundIdentityMessage & {status:unknown}, id: string,
+  self: string, peer: string, scheduledAt: number,
+): boolean {
+  return reply.id === id && reply.from === peer && reply.to === self &&
+    isLocalSupportPeer(peer) && typeof reply.text === "string" &&
+    reply.text.trim().length > 0 && reply.text.length <= 200_000 &&
+    Number.isSafeInteger(reply.timestamp) && reply.timestamp >= scheduledAt &&
+    (reply.status === "delivered" || reply.status === "read") &&
+    reply.media == null && reply.caption == null && reply.deleteAt == null &&
+    (reply.silent === undefined || reply.silent === false) &&
+    (reply.oneTimeView === undefined || reply.oneTimeView === false) &&
+    (reply.oneTimeConsumed === undefined || reply.oneTimeConsumed === false) &&
+    (reply.roundVideo === undefined || reply.roundVideo === false);
+}
