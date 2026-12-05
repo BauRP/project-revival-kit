@@ -1,6 +1,6 @@
 import { onionOnStatus, onionOnConnectionChange } from "./onion-engine";
 import { isTorNativeAvailable } from "./tor-native";
-import { isTorServiceReady } from "./tor-status-policy";
+import { createTorReadinessObserver } from "./tor-status-policy";
 import { recoverPendingReactionSync } from "./reactions";
 import { createReactionRecoveryLoop } from "./reaction-recovery-loop";
 
@@ -11,8 +11,7 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     active => recoverPendingReactionSync(active, self),
     () => console.warn("[reactions] recovery deferred"),
   );
-  const offStatus = onionOnStatus(status =>
-    loop.setReady(status.onion === self && isTorServiceReady(status)));
+  const offStatus = onionOnStatus(createTorReadinessObserver(owner => loop.setReady(owner === self), self));
   const offPeer = onionOnConnectionChange((_peer, connected) => {
     if (connected) loop.tick();
   });

@@ -1308,14 +1308,13 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       await session.protect();
       session.assertActive();
       const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
-        () => session.assertActive());
+        () => session.assertActive(), () => setMessages(previous => previous.map(item =>
+          item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)));
       if (!session.active || document.hidden) {
         URL.revokeObjectURL(isolatedUrl);
         return;
       }
       viewerUrlRef.current = isolatedUrl;
-      setMessages((previous) => previous.map((item) =>
-        item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item));
       setViewerMessage({ ...msg, media: { ...msg.media, url: isolatedUrl } });
       displayed = true;
     } catch (error) {

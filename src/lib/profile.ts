@@ -19,7 +19,7 @@ import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-d
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery } from "./profile-sync-policy";
-import { isTorServiceReady } from "./tor-status-policy";
+import { createTorReadinessObserver } from "./tor-status-policy";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -414,7 +414,7 @@ const recoverProfileOnReady = createProfileRecovery(async (owner, active) => {
   if (!active() || !current || current.updatedAt <= 0) return;
   await publishProfilePass(current, active);
 }, () => console.warn("[profile] readiness synchronization deferred"));
-onionOnStatus(status => recoverProfileOnReady(isTorServiceReady(status) ? status.onion : null));
+onionOnStatus(createTorReadinessObserver(recoverProfileOnReady));
 
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "profile_update") return;

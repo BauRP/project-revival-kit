@@ -108,3 +108,11 @@ it("does not expose ordinary attachments with a malformed persisted block flag",
     expect(canExposeOrdinaryAttachment({blocked},100)).toBe(false);
   expect(canExposeOrdinaryAttachment({blocked:false},100)).toBe(true);
 });
+
+import { completeOneTimeConsumption } from "../one-time-policy";
+it("publishes durable consumption even when the viewing lease was cancelled",()=>{
+  const seen:string[]=[];
+  expect(()=>completeOneTimeConsumption(()=>seen.push("consumed"),()=>{throw Error("cancelled");},()=>seen.push("revealed"))).toThrow("cancelled");
+  expect(seen).toEqual(["consumed"]);
+  expect(completeOneTimeConsumption(()=>{throw Error("observer");},()=>{},()=>"private URL")).toBe("private URL");
+});

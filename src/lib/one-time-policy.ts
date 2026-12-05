@@ -99,3 +99,13 @@ export function preserveConsumedMediaOnWrite<T extends object>(
     return {...prepared,media:undefined,oneTimeConsumed:true};
   return prepared;
 }
+
+/** The durable consumption has already committed. Report that terminal state
+ * even if navigation cancelled the viewing lease during the commit. A UI
+ * observer cannot undo consumption or prevent cleanup. */
+export function completeOneTimeConsumption<T>(onConsumed: () => void,
+  assertActive: () => void, reveal: () => T): T {
+  try { onConsumed(); } catch { /* durable consume remains authoritative */ }
+  assertActive();
+  return reveal();
+}

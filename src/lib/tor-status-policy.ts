@@ -92,3 +92,19 @@ export function nativeTorResultFlag(result: unknown, key: "delivered" | "reachab
 export function torReadyEndpointsChanged(previous: TorStatus, next: TorStatus): boolean {
   return previous.onion !== next.onion || previous.socksPort !== next.socksPort || previous.servicePort !== next.servicePort;
 }
+
+/** Recovery subscribers observe a new epoch even when Tor replaces its
+ * endpoints without first publishing an offline status. Repeated identical
+ * status polls never restart a healthy recovery pass. */
+export function createTorReadinessObserver(onReady: (owner: string | null) => void,
+  expectedOwner?: string): (status: TorStatus) => void {
+  let previous: TorStatus | null = null;
+  return status => {
+    const next = isTorServiceReady(status) && status.onion &&
+      (expectedOwner === undefined || status.onion === expectedOwner) ? { ...status } : null;
+    const old = previous;
+    previous = next;
+    if (old && (!next || torReadyEndpointsChanged(old, next))) onReady(null);
+    if (next && (!old || torReadyEndpointsChanged(old, next))) onReady(next.onion);
+  };
+}

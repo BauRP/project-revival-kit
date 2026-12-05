@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Recovery subscriber epochs and durable one-time viewer state (2026-12-05)
+
+- Verified Tor status feeds a shared readiness observer for profile and reaction recovery. An endpoint change invalidates the previous generation before a new pass; repeated status polls do not trigger new scans. Existing single-flight, current membership/revision and durable outbox checks remain. Does not implement native outbound or detect unreported same-endpoint restarts.
+- One-time consumption reports the terminal UI state after the atomic tombstone/blob removal, before checking the viewing lease and creating an isolated URL. A cancelled lease never reveals media; callback failures cannot undo the durable consume.
+
 ### Selected archive authority and speech page exit (2026-12-05)
 
 - Explicit native restore binds the selected UI listing snapshot to the requested filename and pre-read stat, then preserves existing post-read stat and password authentication. Failed restore refreshes listing without substituting a filename. Automatic rotation repeats preference authority after saved-file validation before deletion. No atomic filesystem snapshot or same-stat replacement guarantee. V1 decrypt clears owned mutable secret/plaintext buffers; immutable JS strings cannot be reliably erased.

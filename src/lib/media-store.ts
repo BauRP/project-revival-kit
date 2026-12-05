@@ -10,7 +10,7 @@ import { forgetTranscriptionsForAudio } from "./stt-cache";
 import { validBlobFileId } from "./blob-request-policy";
 import { onionRequestBlob } from "./onion-engine";
 import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
-import { consumedMediaKey, hasStoredConsumedMediaMarker } from "./one-time-policy";
+import { consumedMediaKey, hasStoredConsumedMediaMarker, completeOneTimeConsumption } from "./one-time-policy";
 import { mayConsumeOneTimeMedia, deletedMessageKey } from "./message-deletion-policy";
 import { openMessageBody, sameMessageBody } from "./protected-message-body";
 
@@ -267,6 +267,7 @@ export async function purgeConsumedMedia(fileId: string): Promise<void> {
  */
 export async function consumeOneTimeMediaForViewing(
   messageId: string, fileId: string, peer?: string, assertActive: () => void = () => {},
+  onConsumed: () => void = () => {},
 ): Promise<string> {
   if (!messageId || !validBlobFileId(fileId)) throw new Error("Missing one-time media identity");
   assertActive();
@@ -309,6 +310,5 @@ export async function consumeOneTimeMediaForViewing(
   revokeStoredMediaUrls([fileId]);
   // Only after durable consume may the viewer acquire an isolated URL.
   // If the session was cancelled after commit, keep the tombstone and do not reveal.
-  assertActive();
-  return URL.createObjectURL(attachment.record.data);
+  return completeOneTimeConsumption(onConsumed, assertActive, () => URL.createObjectURL(attachment.record.data));
 }

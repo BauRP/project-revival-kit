@@ -111,3 +111,14 @@ it("requires explicit native boolean results and invalidates changed ready endpo
   expect(torReadyEndpointsChanged(ready,{...ready,socksPort:9051})).toBe(true);
   expect(torReadyEndpointsChanged(ready,{...ready,servicePort:8444})).toBe(true);
 });
+
+import { createTorReadinessObserver } from "../tor-status-policy";
+it("restarts readiness consumers on endpoint replacement without redundant polls",()=>{
+  const seen:(string|null)[]=[];
+  const observe=createTorReadinessObserver(owner=>seen.push(owner),ready.onion!);
+  observe(ready);observe({...ready});
+  observe({...ready,socksPort:9051});observe({...ready,socksPort:9051});
+  observe({...ready,onion:onionFromPublicKey(new Uint8Array(32).fill(2))});
+  observe({...ready,running:false});observe(ready);
+  expect(seen).toEqual([ready.onion,null,ready.onion,null,ready.onion]);
+});
