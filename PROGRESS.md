@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-563 / `69d66c497b80956bcedcadbea215c6d3bce6bc5a`, completed/success, 98,8%; исправление Build-562 подтверждено. Текущий A/B пакет: foreground recovery of confirmed missing native Tor service with bounded backoff and single startup ownership; native session preserved on start; pageshow recovery; automatic backup credential reopen and settings commit verification; canonical encrypted archive bytes. Предварительно 98,9% (+0,1 п.п. текущий пакет), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-563 / `69d66c497b80956bcedcadbea215c6d3bce6bc5a`, completed/success, 98,8%; исправление Build-562 подтверждено. Build-564 / `a0e1fa9fb50c07eb3fbb4e26e8cf742c189d1a1e` queued при начале цикла. Текущий A/B/C пакет: crash-owned native tray recovery, read-message alert revocation, identity wrapper verification and missing-identity evidence including native ACK journal, obsolete revoked-contact profile frame exclusion from portable export. Предварительно 99,0% (+0,2 п.п. суммарно, +0,1 текущий пакет), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **98,8%**, Build-563 success. Предварительно **98,9%** (+0,1 п.п. текущего пакета); новый exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **98,8%**, Build-563 success. Предварительно **99,0%** (+0,2 п.п. суммарно, +0,1 текущего пакета); Build-564 и новый exact CI ожидаются. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,16 +35,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 🟩 +0,5% (предв.) → 98,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 🟩 +0,5% (Build-564) → 98,8% · 🟩 +0,3% (предв.) → 99,1%
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 🟩 +0,4% (предв.) → 98,7%
 
-**5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,8%** · 0
-
-**6. Фоновый Tor**  
+**5. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **90,3%** · 🟩 +1,0% (предв.) → 91,3%
+
+**6. Защита истории переписки**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,8%** · 0
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,2%** · 0
@@ -53,13 +53,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **65,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **65,3%** · 🟩 +1,2% (предв.) → 66,5%
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,9%** · 🟩 +0,4% (предв.) → 62,3%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,9%** · 🟩 +0,4% (Build-564) → 62,3% · 🟩 +0,7% (предв.) → 63,0%
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0
@@ -68,7 +68,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,9%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,9%** · 🟩 +0,2% (предв.) → 50,1%
 
 **15. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 🟩 +0,8% (предв.) → 48,1%
@@ -88,9 +88,17 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 98,8% · **Предварительная:** 98,9% · **Прирост текущего пакета:** +0,1 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 98,8% · **Предварительная:** 99,0% · **Прирост текущего пакета:** +0,1 п.п. (предв.); суммарно +0,2 п.п. pending.
+
+## 2026-12-06 — crash-recovery приватных уведомлений и защита от потери identity
+
+- Build-564 [queued](https://github.com/BauRP/project-revival-kit/actions/runs/47560951967) при начале; подтверждённая база Build-563 98,8%.
+- A/ID8: durable non-sensitive tray ownership intent BEFORE native schedule for active workspace; next workspace clears orphan alerts before new admission after process death. Ownership remains through post-schedule asynchronous checks. Read message revokes notification on the existing privacy recheck. No persisted text, IDs or new notification DB. Existing OS cleanup barrier retained.
+- B/ID2/6: verify exact keypair wrapper reopen before installation, migration and generation; reject malformed retained identity, surviving profile/privacy settings, separate native ACK and inbound journal evidence before fresh generation. Recheck primary key after worker returns. No cross-store atomic guarantee; existing native recovery authority unchanged.
+- B/C ID3/10: omit stale sealed profile announcements addressed to a revoked contact from new portable archives, preserving unrelated frames and deletion controls. Existing restore does not replay historic frames.
+- Six focused regression tests, 13 files. Local full runner unavailable; exact CI pending. ID8 +1,2, ID2 +0,7, ID6 +0,4, ID3 +0,3, ID10 +0,2; overall +0,1 п.п. preliminary. Autonomous closed-WebView outbound remains open; personal devices separate.
 
 ## 2026-12-06 — автоматическое foreground восстановление Tor и проверенный ключ автобэкапа
 

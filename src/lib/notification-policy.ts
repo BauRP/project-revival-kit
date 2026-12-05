@@ -86,6 +86,8 @@ export function notificationPreferenceUnavailable(key: string, fallback: boolean
 // Only non-sensitive cleanup intent is persisted. The OS tray owns actual
 // alerts; this flag is not a second notification store.
 export const NATIVE_TRAY_CLEANUP_KEY = "trivo-native-tray-cleanup-v1";
+// Non-sensitive crash-recovery evidence, independent of live cleanup admission.
+export const NATIVE_TRAY_OWNER_KEY = "trivo-native-tray-owner-v1";
 export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boolean {
   try { return storage.getItem(NATIVE_TRAY_CLEANUP_KEY) !== null; }
   catch { return true; }

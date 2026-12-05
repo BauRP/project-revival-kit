@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, storedTrayCleanupRequired, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, type NotificationPolicyInput } from "./notification-policy";
 
 function preference(key: string, fallback: boolean): boolean {
   // The boot guard may replace blocked DOM storage with a fresh in-memory
@@ -38,6 +38,20 @@ const browserNotifications = new Set<Notification>();
 const nativePrivacyChecks = new Map<number, () => Promise<boolean>>();
 let nativePrivacyOwners = 0;
 let sweepingNativePrivacy = false;
+let workspaceTrayOwned = false;
+
+function claimWorkspaceTray(): void {
+  if (workspaceTrayOwned) return;
+  if (!isStorageAvailable("localStorage")) throw new Error("Notification recovery storage unavailable");
+  localStorage.setItem(NATIVE_TRAY_OWNER_KEY,"owned");
+  if (localStorage.getItem(NATIVE_TRAY_OWNER_KEY)!=="owned")
+    throw new Error("Notification recovery ownership not committed");
+  workspaceTrayOwned=true;
+}
+function previousWorkspaceTrayExists(): boolean {
+  try { return !isStorageAvailable("localStorage") || localStorage.getItem(NATIVE_TRAY_OWNER_KEY)!==null; }
+  catch { return true; }
+}
 
 function trayCleanupRequired(): boolean {
   if (nativeCleanupRequired) return true;
@@ -55,8 +69,12 @@ function requireNativeTrayCleanup(): void {
 }
 function finishNativeTrayCleanup(): void {
   try {
-    if (isStorageAvailable("localStorage")) localStorage.removeItem(NATIVE_TRAY_CLEANUP_KEY);
+    if (isStorageAvailable("localStorage")) {
+      localStorage.removeItem(NATIVE_TRAY_OWNER_KEY);
+      localStorage.removeItem(NATIVE_TRAY_CLEANUP_KEY);
+    }
   } catch { /* a retained marker conservatively requests cleanup again */ }
+  workspaceTrayOwned = false;
   nativeCleanupRequired = false;
 }
 
@@ -133,6 +151,9 @@ async function sweepNativePrivacy(): Promise<void> {
  * privacy of posted alerts, even when no other message arrives. */
 export function startNativeNotificationRecovery(): () => void {
   if (!isNative() || typeof document === "undefined") return () => {};
+  // A killed WebView cannot run its teardown or retain per-alert checks.
+  // On the first owner, revoke the old tray before accepting fresh alerts.
+  if (nativePrivacyOwners===0 && previousWorkspaceTrayExists()) requireNativeTrayCleanup();
   nativePrivacyOwners++;
   const recover = () => {
     if (clearingNotifications) return;
@@ -154,7 +175,7 @@ export function startNativeNotificationRecovery(): () => void {
     clearInterval(timer);
     document.removeEventListener("visibilitychange", recover);
     nativePrivacyOwners--;
-    if (!nativePrivacyOwners && (nativePrivacyChecks.size || nativeSchedules.size))
+    if (!nativePrivacyOwners && (workspaceTrayOwned || nativePrivacyChecks.size || nativeSchedules.size))
       void clearPrivateNotifications().catch(()=>console.warn("[notifications] workspace tray cleanup deferred"));
   };
 }
@@ -266,6 +287,9 @@ export async function notifyIncomingMessage(
     const hidePreview = preference("trivo-hide-content", true);
     const { title: safeTitle, body: safeBody } =
       safeNotificationText(title, body, hidePreview, currentNotificationLanguage());
+    // Commit only the non-sensitive ownership marker before the OS call.
+    // A process death or teardown during the final recheck leaves evidence.
+    if (nativePrivacyOwners>0) claimWorkspaceTray();
     const id = nextLocalNotificationId();
     const pending = LocalNotifications.schedule({
       notifications: [

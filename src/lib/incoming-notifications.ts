@@ -24,7 +24,7 @@ export function startIncomingNotificationMonitor(self: string): () => void {
   const inFlight = new Set<string>();
   const unsubscribe = onP2PMessage(async (message: P2PMessage) => {
     if (!active || message.to !== self || message.from === self ||
-        !isValidOnion(message.from) || message.silent === true ||
+        !isValidOnion(message.from) || message.silent === true || message.status === "read" ||
         !isMessageWithinRetention(message) || shouldBlockIncoming(message.from) ||
         typeof message.id !== "string" || !message.id || message.id.length > 128 ||
         attempted.has(message.id) || inFlight.has(message.id)) return;
@@ -54,7 +54,7 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       // the exact stored body and privacy flags after that asynchronous read.
       const prefs = await getChatPreferences(message.from);
       const current = await readCurrent();
-      if (!current || !sameMessageBody(snapshot, current) ||
+      if (!current || current.status === "read" || !sameMessageBody(snapshot, current) ||
           current.oneTimeView !== message.oneTimeView ||
           (current.oneTimeView !== undefined && typeof current.oneTimeView !== "boolean") ||
           (current.oneTimeConsumed !== undefined && current.oneTimeConsumed !== false))

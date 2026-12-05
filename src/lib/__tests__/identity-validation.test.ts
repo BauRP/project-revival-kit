@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import nacl from "tweetnacl";
 import { encodeBase64, decodeBase64 } from "tweetnacl-util";
-import { validateIdentityKeys, type IdentityKeys } from "../crypto";
+import { validateIdentityKeys, sealVerifiedIdentity, type IdentityKeys } from "../crypto";
 
 const makeIdentity = (): IdentityKeys => {
   const signing = nacl.sign.keyPair();
@@ -62,4 +62,12 @@ it("rejects oversized and noncanonical stored key encodings before derivation",(
   const index=alphabet.indexOf(original[42]);
   const noncanonical=original.slice(0,42)+alphabet[index|1]+"=";
   expect(()=>validateIdentityKeys({...identity,signing:{...identity.signing,publicKey:noncanonical}})).toThrow();
+});
+
+it("verifies a new wrapped identity before publishing either durable copy",async()=>{
+  const identity=makeIdentity();
+  const expected=JSON.stringify(identity);
+  expect(await sealVerifiedIdentity(identity,async()=>({sealed:"wrapped"}),async()=>({plaintext:expected}))).toEqual({sealed:"wrapped"});
+  await expect(sealVerifiedIdentity(identity,async()=>({sealed:"wrapped"}),async()=>({plaintext:JSON.stringify(makeIdentity())}))).rejects.toThrow("verification failed");
+  await expect(sealVerifiedIdentity(identity,async()=>({sealed:"wrapped"}),async()=>{throw Error("vault locked");})).rejects.toThrow("vault locked");
 });

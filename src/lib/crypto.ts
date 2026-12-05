@@ -1,8 +1,8 @@
 // Ed25519 + X25519 + XSalsa20-Poly1305 encryption layer using tweetnacl
 import nacl from "tweetnacl";
 import { encodeBase64, decodeBase64, encodeUTF8, decodeUTF8 } from "tweetnacl-util";
-import { dbGetStrict, dbPutStrict, dbCountStrict } from "./storage";
-import { assertCanGenerateNewIdentity } from "./identity-bootstrap-policy";
+import { dbGetStrict, dbPutStrict, dbCountStrict, dbHasKeyPrefixStrict } from "./storage";
+import { assertCanGenerateNewIdentity, assertNoPriorIdentityEvidence } from "./identity-bootstrap-policy";
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./platform";
 
@@ -14,6 +14,22 @@ const vault = registerPlugin<{
   clearIdentity(): Promise<void>;
 }>("SecureVault");
 
+/** Verify the exact keypair bytes before either durable identity location
+ * can be replaced. Native saveIdentity separately verifies its disk write. */
+export async function sealVerifiedIdentity(identity: IdentityKeys,
+  seal: (plaintext:string)=>Promise<{sealed:string}>,
+  open: (sealed:string)=>Promise<{plaintext:string}>): Promise<{sealed:string}> {
+  const expected=JSON.stringify(validateIdentityKeys(identity));
+  const wrapped=await seal(expected);
+  if(typeof wrapped?.sealed!=="string" || !wrapped.sealed)throw new Error("Identity wrapper unavailable");
+  const decoded=await open(wrapped.sealed);
+  if(decoded?.plaintext!==expected)throw new Error("Identity wrapper verification failed");
+  return {sealed:wrapped.sealed};
+}
+async function wrapIdentity(identity:IdentityKeys):Promise<{sealed:string}> {
+  return sealVerifiedIdentity(identity,plaintext=>vault.sealIdentity({plaintext}),sealed=>vault.openIdentity({sealed}));
+}
+
 /** Persist a verified recovery identity in the same Android Keystore and
  * crash-recovery locations as normal first-run identity initialization.
  * Call only after explicit empty-device confirmation.
@@ -21,7 +37,7 @@ const vault = registerPlugin<{
 export async function installRecoveredIdentity(value: IdentityKeys): Promise<void> {
   const identity = validateIdentityKeys(value);
   if (isNative()) {
-    const wrapped = await vault.sealIdentity({ plaintext: JSON.stringify(identity) });
+    const wrapped = await wrapIdentity(identity);
     await vault.saveIdentity({ sealed: wrapped.sealed });
     await dbPutStrict("identity", "keys", wrapped);
   } else {
@@ -155,7 +171,7 @@ async function loadOrCreateIdentity(): Promise<IdentityKeys> {
       validateIdentityKeys(existing);
       // Crash-safe migration: encrypt and persist a device-recovery copy before
       // replacing the old unprotected IndexedDB record.
-      const wrapped = await vault.sealIdentity({ plaintext: JSON.stringify(existing) });
+      const wrapped = await wrapIdentity(existing);
       await vault.saveIdentity({ sealed: wrapped.sealed });
       await dbPutStrict("identity", "keys", wrapped);
       return validateIdentityKeys(existing);
@@ -170,6 +186,14 @@ async function loadOrCreateIdentity(): Promise<IdentityKeys> {
   } else if (existing && "signing" in existing) {
     return validateIdentityKeys(existing);
   }
+  // Do not treat a malformed primary identity record or independently
+  // committed profile/privacy settings as a truly new installation.
+  const [legacyProfile,sealedProfile,hasPrivacySettings] = await Promise.all([
+    dbGetStrict<unknown>("settings","my-profile-v1"),
+    dbGetStrict<unknown>("settings","my-profile-sealed-v1"),
+    dbHasKeyPrefixStrict("settings","chat-preferences-"),
+  ]);
+  assertNoPriorIdentityEvidence(existing,[legacyProfile,sealedProfile],hasPrivacySettings);
   // A wiped identity record (or lost Android Keystore) is NOT a new user.
   // Only an actually empty installation may generate a fresh onion address.
   // Check both current Dexie and legacy stores without reading message text.
@@ -184,23 +208,29 @@ async function loadOrCreateIdentity(): Promise<IdentityKeys> {
   // the keypair. Both checks propagate errors rather than treating them as 0.
   const { countScheduledOutbox } = await import("./outbox");
   const scheduledMessages = await countScheduledOutbox();
-  let nativeFrames = 0;
+  let nativeFrames = 0, nativeAcks = 0;
   if (isNative()) {
     const { isTorNativeAvailable, TorTransport } = await import("./tor-native");
     if (!isTorNativeAvailable())
       throw new Error("Native Tor bridge unavailable; cannot verify prior identity state");
-    nativeFrames = (await TorTransport.inboundCount()).count;
+    const [inbound,acks]=await Promise.all([TorTransport.inboundCount(),TorTransport.committedAckCount()]);
+    nativeFrames=inbound?.count;
+    nativeAcks=acks?.count;
   }
   assertCanGenerateNewIdentity({
     contacts: counts[0], messages: counts[1], outbox: counts[2],
     inbound: counts[3], lifecycle: counts[4], blobs: counts[5],
     chunks: counts[6], legacyContacts: counts[7], legacyMessages: counts[8],
-    scheduledMessages, nativeFrames,
+    scheduledMessages, nativeFrames, nativeAcks,
   });
   const { generateIdentityKeysAsync } = await import("./crypto-async");
-  const identity = await generateIdentityKeysAsync();
+  const identity = validateIdentityKeys(await generateIdentityKeysAsync());
+  // Another bootstrap may have committed a key while the worker generated
+  // this candidate. Never overwrite that key using a stale empty read.
+  if(await dbGetStrict<unknown>("identity","keys")!==undefined)
+    throw new Error("Identity changed during bootstrap; retry");
   if (isNative()) {
-    const wrapped = await vault.sealIdentity({ plaintext: JSON.stringify(identity) });
+    const wrapped = await wrapIdentity(identity);
     await vault.saveIdentity({ sealed: wrapped.sealed });
     await dbPutStrict("identity", "keys", wrapped);
   } else {

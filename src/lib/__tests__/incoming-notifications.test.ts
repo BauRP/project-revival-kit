@@ -204,7 +204,24 @@ describe("exact authenticated notification preview", () => {
       expect(calls.notify).not.toHaveBeenCalled();
       calls.message.mockResolvedValue({...original,status:"read"});
       await receive(original);
+      expect(calls.notify).not.toHaveBeenCalled();
+      calls.message.mockResolvedValue(original);
+      await receive(original);
       expect(calls.notify).toHaveBeenCalledOnce();
     } finally { stop(); }
   });
+});
+
+it("does not show or retain a notification for an already read incoming message",async()=>{
+  const stop=startIncomingNotificationMonitor(self);
+  try {
+    calls.message.mockResolvedValue({...message,status:"read"});
+    await receive(message);expect(calls.notify).not.toHaveBeenCalled();
+    calls.message.mockResolvedValue(message);
+    calls.notify.mockImplementation(async (_title,_body,_policy,recheck)=>{
+      calls.message.mockResolvedValue({...message,status:"read"});
+      expect(await recheck()).toBeNull();
+    });
+    await receive(message);expect(calls.notify).toHaveBeenCalledOnce();
+  }finally{stop();}
 });

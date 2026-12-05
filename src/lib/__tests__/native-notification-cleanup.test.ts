@@ -14,16 +14,17 @@ vi.mock("@/lib/platform", () => ({ isNative: () => true }));
 vi.mock("@/lib/safe-storage", () => ({ isStorageAvailable: () => true }));
 
 import { clearPrivateNotifications, notifyIncomingMessage, startNativeNotificationRecovery } from "../notifications";
-import { NATIVE_TRAY_CLEANUP_KEY } from "../notification-policy";
+import { NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY } from "../notification-policy";
 let cleanupMarker: string | null;
+let ownerMarker: string | null;
 function stubPreferences(read: (key: string) => string | null = () => "true") {
   vi.stubGlobal("localStorage", {
-    getItem: (key:string) => key === NATIVE_TRAY_CLEANUP_KEY ? cleanupMarker : read(key),
-    setItem: (key:string,value:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=value; },
-    removeItem: (key:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=null; },
+    getItem: (key:string) => key === NATIVE_TRAY_CLEANUP_KEY ? cleanupMarker : key===NATIVE_TRAY_OWNER_KEY ? ownerMarker : read(key),
+    setItem: (key:string,value:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=value; if(key===NATIVE_TRAY_OWNER_KEY)ownerMarker=value; },
+    removeItem: (key:string) => { if (key === NATIVE_TRAY_CLEANUP_KEY) cleanupMarker=null; if(key===NATIVE_TRAY_OWNER_KEY)ownerMarker=null; },
   });
 }
-beforeEach(()=>{ cleanupMarker=null; stubPreferences(); });
+beforeEach(()=>{ cleanupMarker=null; ownerMarker=null; stubPreferences(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 describe("native notification cleanup", () => {
@@ -300,5 +301,39 @@ it("clears an in-flight native alert when the last workspace owner exits",async(
     expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
     release();await pending;await clearPrivateNotifications();
     expect(calls.removeAllDeliveredNotifications).toHaveBeenCalled();
+  } finally {stop();await clearPrivateNotifications();}
+});
+
+it("clears the previous crashed workspace tray before a new notification is admitted",async()=>{
+  vi.useFakeTimers();
+  const doc=Object.assign(new EventTarget(),{hidden:false});vi.stubGlobal("document",doc);
+  ownerMarker="owned";
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  calls.checkPermissions.mockResolvedValue({display:"granted"});calls.schedule.mockResolvedValue(undefined);
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Not before cleanup",{},async()=>({}));
+    expect(calls.schedule).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);expect(ownerMarker).toBeNull();
+    expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+    calls.schedule.mockImplementation(async()=>{expect(ownerMarker).toBe("owned");});
+    await notifyIncomingMessage("Peer","Fresh",{},async()=>({}));
+    expect(calls.schedule).toHaveBeenCalledOnce();expect(ownerMarker).toBe("owned");
+  }finally{stop();await clearPrivateNotifications();vi.useRealTimers();}
+});
+it("keeps cleanup ownership through the final asynchronous posted-alert check",async()=>{
+  const doc=Object.assign(new EventTarget(),{hidden:false});vi.stubGlobal("document",doc);
+  calls.checkPermissions.mockResolvedValue({display:"granted"});calls.schedule.mockResolvedValue(undefined);
+  calls.getPending.mockResolvedValue({notifications:[]});calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  let release!:(value:{})=>void,entered!:()=>void;
+  const started=new Promise<void>(resolve=>{entered=resolve;});
+  const check=vi.fn().mockResolvedValueOnce({}).mockImplementationOnce(()=>new Promise<{}>(resolve=>{release=resolve;entered();}));
+  const stop=startNativeNotificationRecovery();
+  try {
+    const pending=notifyIncomingMessage("Peer","Private",{},check);await started;
+    expect(ownerMarker).toBe("owned");stop();await clearPrivateNotifications();
+    release({});await pending;
+    expect(ownerMarker).toBeNull();expect(calls.removeAllDeliveredNotifications).toHaveBeenCalled();
   } finally {stop();await clearPrivateNotifications();}
 });

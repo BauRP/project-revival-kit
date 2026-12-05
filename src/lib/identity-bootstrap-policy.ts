@@ -15,10 +15,18 @@ export interface IdentityBootstrapCounts {
   legacyMessages: number;
   scheduledMessages: number;
   nativeFrames: number;
+  nativeAcks: number;
 }
 export function assertCanGenerateNewIdentity(counts: IdentityBootstrapCounts): void {
   if (Object.values(counts).some((n) => !Number.isSafeInteger(n) || n < 0))
     throw new Error("Cannot verify existing Trivo data before generating identity");
   if (Object.values(counts).some((n) => n > 0))
     throw new Error("Existing Trivo data detected but the identity key is missing. Restore the original identity; a replacement onion address was NOT generated.");
+}
+
+/** A retained identity/settings record is evidence even if its payload is
+ * damaged or the conversation tables have become empty. */
+export function assertNoPriorIdentityEvidence(identity: unknown, profiles: readonly unknown[], hasPrivacySettings: boolean): void {
+  if (identity!==undefined || profiles.some(value=>value!==undefined) || hasPrivacySettings!==false)
+    throw new Error("Existing Trivo identity or private settings detected; replacement identity was NOT generated.");
 }

@@ -12,6 +12,7 @@ import { hasExpiredMessage } from "./message-retention";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { isProtectedByConsumedTombstone, isCanonicalConsumedMediaRow, consumedMediaKey } from "./one-time-policy";
 import { validBlobFileId } from "./blob-request-policy";
+import { isRemovedContactMarker } from "./contact-removal-policy";
 import { sanitizeRestoredOneTimeMessage } from "./one-time-policy";
 import { assertPortableLifecycleAuthority } from "./backup-merge-policy";
 import { stripSessionMediaUrl } from "./backup-media-policy";
@@ -74,7 +75,9 @@ export function filterPrivateBackupOutbox(
   const reactionIds = new Set(queuedReactionEventIds(
     lifecycleRowsToPurgeForDeletedMessages(originalLifecycle, deleted),
   ));
+  const revokedPeers=new Set(safeLifecycle.filter(isRemovedContactMarker).map(row=>row.messageId));
   return outbox.filter(row =>
+    !(row.kind === "profile_update" && revokedPeers.has(row.peer)) &&
     !(row.kind === "text_message" && deleted.has(row.id)) &&
     !(row.kind === "message_reaction" && reactionIds.has(row.id)));
 }

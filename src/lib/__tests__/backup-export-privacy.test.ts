@@ -161,3 +161,15 @@ it("upgrades legacy consumed flags to a canonical portable marker and excludes a
   expect(withConsumedBackupMarkers([consumed],result.lifecycle,200)).toEqual(result.lifecycle);
   expect(withConsumedBackupMarkers([live],[],100)).toEqual([]);
 });
+
+import { createRemovedContactMarker } from "../contact-removal-policy";
+import { onionFromPublicKey } from "../onion-id";
+it("does not copy obsolete encrypted profile announcements for removed contacts into new archives",()=>{
+  const peer=onionFromPublicKey(new Uint8Array(32).fill(1));
+  const other=onionFromPublicKey(new Uint8Array(32).fill(2));
+  const marker=createRemovedContactMarker(peer,100);
+  const frame:OutboxRecord={id:"profile",peer,kind:"profile_update",frame:"sealed",status:"pending",attempts:0,nextAttemptAt:100,createdAt:1,updatedAt:1};
+  const otherFrame={...frame,id:"other",peer:other};
+  const deletion:OutboxRecord={...frame,id:"delete",kind:"message_lifecycle"};
+  expect(filterPrivateBackupOutbox([frame,otherFrame,deletion],[marker],[marker])).toEqual([otherFrame,deletion]);
+});
