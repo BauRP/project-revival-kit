@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Selected archive authority and speech page exit (2026-12-05)
+
+- Explicit native restore binds the selected UI listing snapshot to the requested filename and pre-read stat, then preserves existing post-read stat and password authentication. Failed restore refreshes listing without substituting a filename. Automatic rotation repeats preference authority after saved-file validation before deletion. No atomic filesystem snapshot or same-stat replacement guarantee. V1 decrypt clears owned mutable secret/plaintext buffers; immutable JS strings cannot be reliably erased.
+- Offline speech and its UI use the same removable visibilitychange/pagehide listener contract to cancel recognition, ignore late results and clear displayed transcript on page exit. Existing local-only model, cache and retention invalidation remain; no claim of real KK recognition or new language/model.
+
 ### Monotonic Tor reachability and native ACK cover admission (2026-12-05)
 
 - Process-local peer observations use performance.now() and bounded TTL; contact lastSeen remains epoch time. Expired/evicted peers notify connection observers. Ready-to-ready change of published endpoints invalidates old socket/probe observations and requests recovery through existing lanes. A same-endpoint native restart without a readiness event cannot be detected by this comparison alone.

@@ -172,3 +172,23 @@ export function assertBackupReadUnchanged(
         decodedLength <= 0 || decodedLength > before.size)))
     throw new Error("Backup file changed during read");
 }
+
+/** The user-selected row must still identify the same observed native file.
+ * Do not silently substitute a newly published archive with the same name. */
+export function assertSelectedBackupUnchanged(selection: LocalBackupEntry, filename: string,
+  stat: {type?:unknown;size?:unknown;mtime?:unknown}): void {
+  if (!selection || !isSafeBackupFilename(filename) || selection.filename !== filename ||
+      (selection.modifiedAt !== undefined && (!Number.isSafeInteger(selection.modifiedAt) || selection.modifiedAt <= 0)))
+    throw new Error("Backup file changed during read");
+  assertBackupReadUnchanged({type:"file",size:selection.size,mtime:selection.modifiedAt},stat);
+}
+
+/** Recheck after filesystem awaits: a new setting or wipe revokes pruning.
+ * The caller retains the single backup operation gate. */
+export async function mayPruneAutomaticBackup(
+  active: () => boolean, savedFileValid: () => Promise<void>, currentPreferenceMatches: () => Promise<boolean>,
+): Promise<boolean> {
+  if (!active()) return false;
+  await savedFileValid();
+  return active() && await currentPreferenceMatches() && active();
+}

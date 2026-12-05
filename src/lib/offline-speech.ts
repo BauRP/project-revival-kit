@@ -3,7 +3,7 @@ import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
 import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
-  awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
+  awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
 
 const bridge=registerPlugin<{
@@ -46,11 +46,10 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   const id=crypto.randomUUID();
   const abort=()=>job.abort();
   const nativeCancel=()=>{void bridge.cancel({jobId:id}).catch(()=>{});};
-  const hide=()=>{if(document.hidden)job.abort();};
+  const stopPageExit=watchSpeechPageExit(document,window,abort);
   const unsubscribe=subscribeTranscriptionInvalidation(url=>{if(url===undefined||url===src)job.abort();});
   signal.addEventListener("abort",abort,{once:true});
   job.signal.addEventListener("abort",nativeCancel,{once:true});
-  document.addEventListener("visibilitychange",hide);
   if(signal.aborted || document.hidden)job.abort();
   let timedOut=false;
   let failureStage:SpeechFailureReason="audio";
@@ -117,7 +116,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     clearTimeout(timeout);
     signal.removeEventListener("abort",abort);
     job.signal.removeEventListener("abort",nativeCancel);
-    document.removeEventListener("visibilitychange",hide);
+    stopPageExit();
     unsubscribe();
     void bridge.cancel({jobId:id}).catch(()=>{});
     // decodeAudioData may detach the input. Clear still-owned compressed

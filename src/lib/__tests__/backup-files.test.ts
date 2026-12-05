@@ -170,3 +170,23 @@ it("rejects a replaced native archive before restoring any data",()=>{
   expect(()=>assertBackupReadUnchanged(before,before,0)).toThrow("changed");
   expect(()=>assertBackupReadUnchanged({type:"file",size:100},{type:"file",size:100},90)).not.toThrow();
 });
+
+import { assertSelectedBackupUnchanged, mayPruneAutomaticBackup } from "../backup-files";
+it("binds explicit restore to the displayed archive rather than just its name", () => {
+  const name="TrivoBackup-2026-11-01T01-20-30-000Z-00000000.tvc";
+  const stat={type:"file",size:100,mtime:1000};
+  const selection=listLocalBackupEntries([{name,...stat}],1000)[0];
+  expect(()=>assertSelectedBackupUnchanged(selection,name,stat)).not.toThrow();
+  expect(()=>assertSelectedBackupUnchanged(selection,"TrivoBackup.tvc",stat)).toThrow("changed");
+  expect(()=>assertSelectedBackupUnchanged(selection,name,{...stat,mtime:1001})).toThrow("changed");
+  expect(()=>assertSelectedBackupUnchanged(selection,name,{...stat,size:101})).toThrow("changed");
+});
+it("rechecks automatic rotation authority after the final saved-file stat",async()=>{
+  let allowed=true, active=true;
+  expect(await mayPruneAutomaticBackup(()=>active,async()=>{allowed=false;},async()=>allowed)).toBe(false);
+  allowed=true;
+  expect(await mayPruneAutomaticBackup(()=>active,async()=>{},async()=>{active=false;return true;})).toBe(false);
+  active=true;
+  expect(await mayPruneAutomaticBackup(()=>active,async()=>{},async()=>true)).toBe(true);
+  await expect(mayPruneAutomaticBackup(()=>true,async()=>{throw Error("archive missing");},async()=>true)).rejects.toThrow("archive missing");
+});

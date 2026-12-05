@@ -58,3 +58,19 @@ describe("private transcript reuse",()=>{
     } finally {clearCachedTranscriptions();}
   });
 });
+
+import { watchSpeechPageExit } from "../offline-speech-policy";
+it("cancels private recognition on pagehide even if visibility has not changed",()=>{
+  const doc=Object.assign(new EventTarget(),{hidden:false});
+  const page=new EventTarget();
+  const cancel=vi.fn();
+  const stop=watchSpeechPageExit(doc,page,cancel);
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(cancel).not.toHaveBeenCalled();
+  page.dispatchEvent(new Event("pagehide"));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  doc.hidden=true;doc.dispatchEvent(new Event("visibilitychange"));
+  expect(cancel).toHaveBeenCalledTimes(2);
+  stop();page.dispatchEvent(new Event("pagehide"));doc.dispatchEvent(new Event("visibilitychange"));
+  expect(cancel).toHaveBeenCalledTimes(2);
+});

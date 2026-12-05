@@ -69,3 +69,17 @@ export function awaitSpeechStep<T>(promise:Promise<T>,signal:AbortSignal,onLate?
     });
   });
 }
+
+/** A pagehide can occur independently of visibilitychange (navigation or
+ * WebView teardown). One handler owns both subscriptions and is removable. */
+export function watchSpeechPageExit(doc: EventTarget & {readonly hidden:boolean},
+  page: EventTarget, cancel: () => void): () => void {
+  const hide = () => { if (doc.hidden) cancel(); };
+  const exit = () => cancel();
+  doc.addEventListener("visibilitychange", hide);
+  page.addEventListener("pagehide", exit);
+  return () => {
+    doc.removeEventListener("visibilitychange", hide);
+    page.removeEventListener("pagehide", exit);
+  };
+}

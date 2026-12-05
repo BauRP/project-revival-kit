@@ -301,8 +301,9 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
 
   const handleBackup = async (restore: boolean, source: "documents" | "picker" = "documents") => {
     if (backupOperation.current) return;
-    if (restore && isNative() && source === "documents" &&
-        (!selectedBackup || !backupEntries.some(entry => entry.filename === selectedBackup))) {
+    const selection = restore && isNative() && source === "documents"
+      ? backupEntries.find(entry => entry.filename === selectedBackup) : undefined;
+    if (restore && isNative() && source === "documents" && (!selection || backupListLoading)) {
       setBackupFeedback("Выберите доступную резервную копию из списка");
       return;
     }
@@ -319,6 +320,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
           isNative() && source === "documents" ? selectedBackup : undefined, {
           allowEmptyDeviceIdentityTransfer: allowIdentityTransfer,
           source,
+          selection,
         });
         if (result.identityChanged) {
           window.location.reload(); // reload all cached signing/Tor identity state
@@ -337,6 +339,7 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
       }
     } catch (error) {
       setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
+      if (selection) refreshBackupList(v => v + 1);
     } finally {
       setBackupPassword(""); // Never retain a recovery password in UI after use
       backupOperation.current = false;

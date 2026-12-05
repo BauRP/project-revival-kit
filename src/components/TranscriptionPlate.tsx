@@ -3,7 +3,7 @@ import { Languages } from "lucide-react";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getCachedTranscription, cacheTranscription, subscribeTranscriptionInvalidation } from "@/lib/stt-cache";
 import { offlineSpeechAvailable, transcribeLocalSpeech } from "@/lib/offline-speech";
-import { STT_MAX_SECONDS, speechFailureReason, type SpeechFailureReason, type OfflineSpeechLanguage } from "@/lib/offline-speech-policy";
+import { STT_MAX_SECONDS, speechFailureReason, watchSpeechPageExit, type SpeechFailureReason, type OfflineSpeechLanguage } from "@/lib/offline-speech-policy";
 
 interface Props { audioUrl: string }
 export default function TranscriptionPlate({audioUrl}:Props) {
@@ -42,9 +42,7 @@ function SpeechPlate({audioUrl}:Props) {
     return ()=>{job.current?.abort();job.current=null;};
   },[audioUrl]);
   useEffect(()=>{
-    const hide=()=>{if(document.hidden){cancel();setText("");setDone(false);setOpen(false);}};
-    document.addEventListener("visibilitychange",hide);
-    return ()=>document.removeEventListener("visibilitychange",hide);
+    return watchSpeechPageExit(document,window,()=>{cancel();setText("");setDone(false);setOpen(false);});
   },[]);
   useEffect(()=>subscribeTranscriptionInvalidation(url=>{
     if(url===undefined||url===audioUrl){job.current?.abort();job.current=null;setBusy(false);setText("");setDone(false);setError(null);setOpen(false);}

@@ -11,7 +11,7 @@ import { isNative } from "./platform";
 import { getTotalBlobBytes } from "./dexie-db";
 import { exportBackup } from "./backup";
 import { Filesystem, Directory } from "@capacitor/filesystem";
-import { automaticBackupPruneCandidates, matchesBackupPruneCandidate, createDatedBackupFilename, assertPublishedBackupSize } from "./backup-files";
+import { automaticBackupPruneCandidates, matchesBackupPruneCandidate, createDatedBackupFilename, assertPublishedBackupSize, mayPruneAutomaticBackup } from "./backup-files";
 import { backupOperationGate } from "./backup-operation-gate";
 import { MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 
@@ -171,8 +171,13 @@ export function runAutomaticBackupIfDue(): Promise<void> {
               const stat = await Filesystem.stat({ path: filename, directory: Directory.Documents });
               if (!matchesBackupPruneCandidate(candidate, stat)) continue;
               if (wiping) return;
-              assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes);
-              if (wiping) return;
+              if (!await mayPruneAutomaticBackup(() => !wiping,
+                async () => assertPublishedBackupSize(await Filesystem.stat({path:savedFilename,directory:Directory.Documents}),sizeBytes),
+                async () => {
+                  const latest = await dbGetStrict<unknown>("settings", KEY);
+                  return isAutoBackupState(latest) && latest.sealed === savedState.sealed &&
+                    latest.lastSavedAt === savedState.lastSavedAt;
+                })) return;
               await Filesystem.deleteFile({ path: filename, directory: Directory.Documents });
             }
           });

@@ -16,7 +16,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -39,8 +39,12 @@ function deriveKey(password: string): Uint8Array {
   // LEGACY V1 format only. Password mandatory; V2 should use Argon2id + salt.
   // Do not use this function for new unattended backups.
   if (!password || !password.trim()) throw new Error("Backup password is required");
-  const hash = nacl.hash(decodeUTF8(password));
-  return hash.slice(0, nacl.secretbox.keyLength);
+  const passwordBytes = decodeUTF8(password);
+  try {
+    const hash = nacl.hash(passwordBytes);
+    try { return hash.slice(0, nacl.secretbox.keyLength); }
+    finally { hash.fill(0); }
+  } finally { passwordBytes.fill(0); }
 }
 
 function legacyEncryptDump(dump: DexieDump, password: string): EncryptedEnvelope {
@@ -63,9 +67,12 @@ function decryptDump(env: EncryptedEnvelope, password: string): DexieDump {
   const key = deriveKey(password);
   const nonce = decodeBase64(safe.nonce);
   const ct = decodeBase64(safe.ciphertext);
-  const plain = nacl.secretbox.open(ct, nonce, key);
-  if (!plain) throw new Error("Wrong password or corrupted backup");
-  return JSON.parse(encodeUTF8(plain)) as DexieDump;
+  try {
+    const plain = nacl.secretbox.open(ct, nonce, key);
+    if (!plain) throw new Error("Wrong password or corrupted backup");
+    try { return JSON.parse(encodeUTF8(plain)) as DexieDump; }
+    finally { plain.fill(0); }
+  } finally { key.fill(0); }
 }
 
 export interface BackupExportResult {
@@ -148,23 +155,31 @@ export async function listAvailableBackups(): Promise<LocalBackupEntry[]> {
   return listLocalBackupEntries(files, MAX_BACKUP_FILE_BYTES);
 }
 
+interface BackupRestoreOptions {
+  allowEmptyDeviceIdentityTransfer?: boolean;
+  source?: "documents" | "picker";
+  /** Snapshot of the specific entry displayed to the user. */
+  selection?: LocalBackupEntry;
+}
+
 export async function importBackup(
   password: string,
   filename?: string,
-  options: { allowEmptyDeviceIdentityTransfer?: boolean; source?: "documents" | "picker" } = {},
+  options: BackupRestoreOptions = {},
 ): Promise<{ identityChanged: boolean }> {
   return backupOperationGate.run(() => readEncryptedBackup(password, filename, options));
 }
 async function readEncryptedBackup(
   password: string, filename: string | undefined,
-  options: { allowEmptyDeviceIdentityTransfer?: boolean; source?: "documents" | "picker" },
+  options: BackupRestoreOptions,
 ): Promise<{ identityChanged: boolean }> {
   let json: string;
 
-  if (options.source === "picker" && filename !== undefined)
+  if ((options.source === "picker" && (filename !== undefined || options.selection !== undefined)) ||
+      (options.selection !== undefined && (!isNative() || options.selection.filename !== filename)))
     throw new Error("Conflicting backup sources");
   if (isNative() && options.source !== "picker") {
-    const selected = filename === undefined ? (await listAvailableBackups())[0] : undefined;
+    const selected = options.selection ?? (filename === undefined ? (await listAvailableBackups())[0] : undefined);
     const fileToRead = filename ?? selected?.filename;
     if (!fileToRead) throw new Error("No local Trivo backup found");
     if (!isSafeBackupFilename(fileToRead)) throw new Error("Invalid backup filename");
@@ -176,8 +191,7 @@ async function readEncryptedBackup(
     });
     assertBackupFileSize(stats.size);
     if (stats.type !== "file" || stats.size === 0) throw new Error("Backup file is unavailable or empty");
-    if (selected) assertBackupReadUnchanged(
-      {type:"file",size:selected.size,mtime:selected.modifiedAt}, stats);
+    if (selected) assertSelectedBackupUnchanged(selected, fileToRead, stats);
     const res = await Filesystem.readFile({
       path: fileToRead,
       directory: Directory.Documents,
