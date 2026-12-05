@@ -113,6 +113,8 @@ public class TorOnionService extends Service {
     private final ScheduledExecutorService ackWorker = Executors.newScheduledThreadPool(ACK_PARALLELISM);
     private final Object ackSocketLock = new Object();
     private final NativeSocketPool outboundSockets = new NativeSocketPool(32);
+    // Process-local service incarnation, never persisted or sent to peers.
+    private final String networkInstance = java.util.UUID.randomUUID().toString();
     // Access only under ackSocketLock; separate from user-message sockets.
     private final Set<Socket> ackSockets = new java.util.HashSet<>();
     // Never spawn an unbounded number of blocked socket workers on hostile or
@@ -979,6 +981,10 @@ public class TorOnionService extends Service {
     }
 
     public long networkEpoch() { return outboundSockets.generation(); }
+
+    /** Distinguish both socket invalidation and a new service instance even
+     * if the published onion address and ports remain identical. */
+    public String networkSession() { return networkInstance + ":" + networkEpoch(); }
 
     private boolean networkReady() {
         return isInboundListenerActive() && onionAddress != null

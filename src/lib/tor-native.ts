@@ -23,6 +23,8 @@ export interface TorStatus {
   servicePort: number;
   /** Native evidence that the local onion listener is still accepting connections. */
   inboundListening?: boolean;
+  /** Local Android service incarnation + socket epoch; absent on older bridges. */
+  networkSession?: string;
   lastError?: string | null;
 }
 

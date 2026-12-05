@@ -21,6 +21,7 @@ export function verifyLocalTorStatus(status: TorStatus, expectedOnion: string | 
       !Number.isSafeInteger(status.socksPort) || status.socksPort < 0 || status.socksPort > 65535 ||
       !Number.isSafeInteger(status.servicePort) || status.servicePort < 0 || status.servicePort > 65535 ||
       (status.inboundListening !== undefined && typeof status.inboundListening !== "boolean") ||
+      !validTorNetworkSession(status.networkSession) ||
       (status.lastError !== undefined && status.lastError !== null && typeof status.lastError !== "string")) {
     return unavailableTorStatus("Invalid native Tor status");
   }
@@ -36,12 +37,19 @@ export function isCurrentTorStatusRead(startRevision: number, currentRevision: n
   return startRevision === currentRevision;
 }
 
+/** Older bridges may omit the token; malformed advertised tokens are not trusted. */
+export function validTorNetworkSession(value: unknown): boolean {
+  return value === undefined || (typeof value === "string" &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}:[0-9]{1,19}$/.test(value));
+}
+
 /** A published-looking address alone does not prove Tor is actually usable. */
 export function isTorServiceReady(status: TorStatus): boolean {
   return status.running === true &&
     status.bootstrapped === true &&
     status.bootstrapPercent === 100 &&
     status.inboundListening === true &&
+    validTorNetworkSession(status.networkSession) &&
     typeof status.onion === "string" &&
     /^[a-z2-7]{56}\.onion$/.test(status.onion) &&
     isValidOnion(status.onion) &&
@@ -90,7 +98,8 @@ export function nativeTorResultFlag(result: unknown, key: "delivered" | "reachab
 
 /** A ready-to-ready endpoint replacement invalidates prior socket evidence. */
 export function torReadyEndpointsChanged(previous: TorStatus, next: TorStatus): boolean {
-  return previous.onion !== next.onion || previous.socksPort !== next.socksPort || previous.servicePort !== next.servicePort;
+  return previous.onion !== next.onion || previous.socksPort !== next.socksPort ||
+    previous.servicePort !== next.servicePort || previous.networkSession !== next.networkSession;
 }
 
 /** Recovery subscribers observe a new epoch even when Tor replaces its

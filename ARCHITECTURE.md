@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Native socket session evidence and key bootstrap recheck (2026-12-05)
+
+- TorOnionService exposes process-local service UUID and NativeSocketPool generation as one string in bridge status. Status snapshots spanning instance or generation replacement fail readiness; JS validates the optional token and compares it in the existing ready-to-ready change policy. Prior socket observations and dependent profile/reaction recovery become invalid even if onion/ports are unchanged. Token is local only, never stored or transmitted to peers; legacy missing-token status remains compatible. Observed status changes cannot prove detection of an entirely unreported native event.
+- Local record key bootstrap rechecks the durable wrapper and live encrypted inventory after potentially slow Keystore creation, before add-only wrapper publication. If a winner exists it is opened; protected rows without a wrapper reject bootstrap. Existing independent storage transactions do not provide a global atomic snapshot; no key rotation or new format.
+
 ### Recovery subscriber epochs and durable one-time viewer state (2026-12-05)
 
 - Verified Tor status feeds a shared readiness observer for profile and reaction recovery. An endpoint change invalidates the previous generation before a new pass; repeated status polls do not trigger new scans. Existing single-flight, current membership/revision and durable outbox checks remain. Does not implement native outbound or detect unreported same-endpoint restarts.

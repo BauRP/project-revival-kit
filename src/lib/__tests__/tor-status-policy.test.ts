@@ -122,3 +122,22 @@ it("restarts readiness consumers on endpoint replacement without redundant polls
   observe({...ready,running:false});observe(ready);
   expect(seen).toEqual([ready.onion,null,ready.onion,null,ready.onion]);
 });
+
+it("recovers same-endpoint native service and socket epoch changes",()=>{
+  const session="12345678-1234-1234-1234-123456789abc";
+  const first={...ready,networkSession:session+":1"};
+  const next={...first,networkSession:session+":2"};
+  const replacement={...first,networkSession:"abcdef12-1234-1234-1234-123456789abc:0"};
+  const seen:(string|null)[]=[];
+  const observe=createTorReadinessObserver(owner=>seen.push(owner),ready.onion!);
+  observe(first);observe({...first});observe(next);observe(replacement);
+  expect(seen).toEqual([ready.onion,null,ready.onion,null,ready.onion]);
+  expect(torReadyEndpointsChanged(first,next)).toBe(true);
+  expect(torReadyEndpointsChanged(first,{...first})).toBe(false);
+  for(const invalid of [null,1,"",session+":-1",session+":x","x:1"]){
+    const malformed={...ready,networkSession:invalid} as unknown as TorStatus;
+    expect(isTorServiceReady(malformed)).toBe(false);
+    expect(verifyLocalTorStatus(malformed,ready.onion)).toEqual(unavailableTorStatus("Invalid native Tor status"));
+  }
+  expect(isTorServiceReady(ready)).toBe(true); // older bridge compatibility
+});

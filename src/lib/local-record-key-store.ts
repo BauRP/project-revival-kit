@@ -56,6 +56,16 @@ export async function acquireProtectedStorageKey<K>(deps: KeyBootstrap<K>): Prom
   if (!created || typeof created.wrapped !== "string" ||
       created.wrapped.length < 8 || created.wrapped.length > 512)
     throw new Error("Keystore returned an invalid wrapped key");
+  // Native wrapping may take time. A second live inventory prevents a
+  // stale initial empty observation from authorizing a replacement key.
+  // A concurrently committed wrapper remains authoritative.
+  const winnerBeforeInsert = parsePersistedLocalKey(await deps.read());
+  if (winnerBeforeInsert) return deps.open(winnerBeforeInsert.wrapped);
+  if (!await deps.isProtectedStoreEmpty()) {
+    const winner = parsePersistedLocalKey(await deps.read());
+    if (winner) return deps.open(winner.wrapped);
+    throw new Error("Protected messages exist without their original encryption key");
+  }
   try {
     await deps.insert({ version: 1, wrapped: created.wrapped });
   } catch (error) {

@@ -64,6 +64,8 @@ public class TorTransportPlugin extends Plugin {
             o.put("lastError", "service not started");
             return o;
         }
+        final String session = s.networkSession();
+        o.put("networkSession", session);
         o.put("running", s.running);
         o.put("bootstrapped", s.bootstrapped);
         o.put("bootstrapPercent", s.bootstrapPercent);
@@ -72,6 +74,12 @@ public class TorTransportPlugin extends Plugin {
         o.put("servicePort", TorOnionService.VIRTUAL_PORT);
         o.put("inboundListening", s.isInboundListenerActive());
         o.put("lastError", s.lastError);
+        // A snapshot spanning a native generation change is not evidence
+        // of readiness. The next normal status poll/event can recover it.
+        if (s != TorOnionService.get() || !session.equals(s.networkSession())) {
+            o.put("inboundListening", false);
+            o.put("lastError", "Tor network session changed during status read");
+        }
         return o;
     }
 

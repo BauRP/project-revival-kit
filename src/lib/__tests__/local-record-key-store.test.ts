@@ -42,7 +42,7 @@ describe("Keystore master key one-time durable bootstrap", () => {
   it("after concurrent insert collision opens winner instead of using discarded key", async () => {
     let reads = 0;
     const value = await acquireProtectedStorageKey({
-      read: async () => (++reads === 1 ? undefined : sealed("winner")),
+      read: async () => (++reads <= 2 ? undefined : sealed("winner")),
       isProtectedStoreEmpty: async () => true,
       create: async () => ({ key: "loser", wrapped: "loser-ciphertext" }),
       insert: async () => { throw new Error("ConstraintError"); },
@@ -135,4 +135,22 @@ describe("account-scoped local encryption key admission", () => {
     await session.close();
     await expect(session.acquire(async () => "new")).rejects.toThrow("session closed");
   });
+});
+
+it("refuses to publish a freshly wrapped key when encrypted records appear during wrapping",async()=>{
+  let checks=0;
+  const insert=vi.fn(async()=>{}),open=vi.fn(async()=> "old");
+  await expect(acquireProtectedStorageKey({read:async()=>undefined,insert,open,
+    create:async()=>({key:"new",wrapped:"new-ciphertext"}),isProtectedStoreEmpty:async()=>++checks===1
+  })).rejects.toThrow("Protected messages exist");
+  expect(checks).toBe(2);expect(insert).not.toHaveBeenCalled();expect(open).not.toHaveBeenCalled();
+});
+it("uses a concurrently committed wrapper before attempting another insert",async()=>{
+  let stored:unknown;
+  const insert=vi.fn(async()=>{});
+  const result=await acquireProtectedStorageKey({read:async()=>stored,insert,
+    open:async wrapped=>wrapped,isProtectedStoreEmpty:async()=>true,
+    create:async()=>{stored=sealed("winner");return {key:"unused",wrapped:"new-ciphertext"};}
+  });
+  expect(result).toBe("winner-ciphertext");expect(insert).not.toHaveBeenCalled();
 });
