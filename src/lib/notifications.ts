@@ -39,6 +39,14 @@ const nativePrivacyChecks = new Map<number, () => Promise<boolean>>();
 let nativePrivacyOwners = 0;
 let sweepingNativePrivacy = false;
 let workspaceTrayOwned = false;
+let notificationAdmissionClosed=false;
+
+/** Wipe/identity replacement permanently closes this WebView admission.
+ * Await native pending/delivered cleanup before deleting its durable marker. */
+export function closeNotificationsForAccountWipe():Promise<void>{
+  notificationAdmissionClosed=true;
+  return clearPrivateNotifications();
+}
 
 function claimWorkspaceTray(): void {
   if (workspaceTrayOwned) return;
@@ -217,7 +225,7 @@ export async function notifyIncomingMessage(
   title: string, body: string, policy: Omit<NotificationPolicyInput, "enabled"> = {},
   recheck?: () => Promise<Omit<NotificationPolicyInput, "enabled"> | null>,
 ): Promise<void> {
-  if (clearingNotifications) return;
+  if (notificationAdmissionClosed || clearingNotifications) return;
   // Recover a failed OS privacy cleanup before admitting another alert.
   // A concurrent cleanup supersedes this event; do not replay stale content.
   if (isNative() && trayCleanupRequired()) {
@@ -229,7 +237,7 @@ export async function notifyIncomingMessage(
   // Separate tray-wide ownership from admission. A concurrent withdrawal
   // failure revokes admission but does not itself own other posted alerts.
   const ownsWithdrawal = () => revision === notificationRevision && !clearingNotifications;
-  const stillCurrent = () => ownsWithdrawal() && (!isNative() || !trayCleanupRequired());
+  const stillCurrent = () => !notificationAdmissionClosed && ownsWithdrawal() && (!isNative() || !trayCleanupRequired());
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
     return stillCurrent() && current !== null && shouldNotifyChat({

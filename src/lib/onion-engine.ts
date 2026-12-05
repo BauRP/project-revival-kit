@@ -52,7 +52,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
-import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, waitForTransportTasks } from "./transport-startup";
+import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, TransportRecoveryTasks, waitForTransportTasks } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { RawInboxRecovery } from "./raw-inbox-recovery";
 import { validateIncomingTextMessage } from "./inbound-message";
@@ -127,6 +127,7 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let foregroundWake: (() => void) | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
+const recoveryTasks = new TransportRecoveryTasks();
 const foregroundRestart = new ForegroundTorRestart();
 const observationEpoch = new TransportObservationEpoch();
 let stopping: Promise<void> | null = null;
@@ -1070,6 +1071,7 @@ export async function onionEnsureConnection(peer: string): Promise<boolean> {
 // ─── Ingress (transactional) ─────────────────────────────────
 
 async function acceptRawFrame(raw: string): Promise<void> {
+  if (accountDeletionPending || stopping) throw new Error("Inbound recovery paused");
   let outer: SealedFrame;
   try {
     outer = JSON.parse(raw) as SealedFrame;
@@ -1082,6 +1084,7 @@ async function acceptRawFrame(raw: string): Promise<void> {
   // simultaneously. Coalesce the complete durable operation by signed ID.
   const id = `${outer.from}:${outer.sig}`;
   await inboundFrameFlights.run(id, async () => {
+    if (accountDeletionPending || stopping) throw new Error("Inbound recovery paused");
     // The same signature-derived key may appear in a malicious retransmit.
     // Never overwrite the first durably committed frame with different raw
     // ciphertext, even if two WebViews or crash replay races hit the DB.
@@ -1102,10 +1105,10 @@ async function acceptRawFrame(raw: string): Promise<void> {
 }
 
 async function recoverInboxRow(id: string, active: () => boolean): Promise<void> {
-  if (!active()) return;
+  if (!active() || accountDeletionPending || stopping) return;
   await inboundFrameFlights.run(id, async () => {
     const current = await dxdb.inbox_raw.get(id);
-    if (current && active()) await processInboxRecord(current.id, current.raw);
+    if (current && active() && !accountDeletionPending && !stopping) await processInboxRecord(current.id, current.raw);
   });
 }
 
@@ -1118,7 +1121,10 @@ const rawInboxRecovery = new RawInboxRecovery({
 });
 
 /** Replay every unprocessed inbound frame (crash / power-loss recovery). */
-export async function recoverInbox(active: () => boolean = () => true): Promise<number> {
+export function recoverInbox(active: () => boolean = () => true): Promise<number> {
+  return recoveryTasks.run(recoverInboxPass,()=>active() && !accountDeletionPending && !stopping,0);
+}
+async function recoverInboxPass(active:()=>boolean):Promise<number> {
   if (!active()) return 0;
   await ensureLocalIdentity();
   if (!active()) return 0;
@@ -1177,7 +1183,7 @@ async function processInboxRecord(rawId: string, raw: string): Promise<void> {
       const result = await commitDispatch(rawId, payload);
       if (shouldAckDispatch(result))
         await sendCommittedAck(from, String(payload.id)).catch(() => undefined);
-      if (shouldNotifyDispatch(result)) safeEach(incomingDispatchListeners, payload);
+      if (!accountDeletionPending && !stopping && shouldNotifyDispatch(result)) safeEach(incomingDispatchListeners, payload);
       return;
     }
     case "ack": {
@@ -2427,6 +2433,7 @@ export function stopPolling(): void {
 function stopTransport(): Promise<void> {
   if (stopping) return stopping;
   foregroundRestart.disable();
+  recoveryTasks.invalidate();
   startup.cancel();
   observationEpoch.invalidate();
   stopPolling();
@@ -2437,9 +2444,10 @@ function stopTransport(): Promise<void> {
     // publish a service again after Android confirmed the stop.
     await startup.waitForIdle();
     if (isTorNativeAvailable()) await TorTransport.stop();
-    await Promise.all([nativeReplay.waitForIdle(), pollLanes.waitForIdle()]);
+    await Promise.all([nativeReplay.waitForIdle(), pollLanes.waitForIdle(), recoveryTasks.waitForIdle()]);
     // In-flight sealed dispatch/ACK result writes also need to finish.
     await waitForTransportTasks([
+      ...inboundFrameFlights.activeFlights,
       ...peerOutboxDrain.activeFlights,
       ...textCommitQueue.activeFlights,
       ...outboxFlights.values(),

@@ -13,7 +13,7 @@ vi.mock("@/lib/translation-config", () => ({
 vi.mock("@/lib/platform", () => ({ isNative: () => true }));
 vi.mock("@/lib/safe-storage", () => ({ isStorageAvailable: () => true }));
 
-import { clearPrivateNotifications, notifyIncomingMessage, startNativeNotificationRecovery } from "../notifications";
+import { clearPrivateNotifications, notifyIncomingMessage, startNativeNotificationRecovery, closeNotificationsForAccountWipe } from "../notifications";
 import { NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY } from "../notification-policy";
 let cleanupMarker: string | null;
 let ownerMarker: string | null;
@@ -336,4 +336,15 @@ it("keeps cleanup ownership through the final asynchronous posted-alert check",a
     release({});await pending;
     expect(ownerMarker).toBeNull();expect(calls.removeAllDeliveredNotifications).toHaveBeenCalled();
   } finally {stop();await clearPrivateNotifications();}
+});
+
+it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  await closeNotificationsForAccountWipe();
+  expect(calls.cancel).toHaveBeenCalledWith({notifications:[{id:7}]});
+  expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+  await notifyIncomingMessage("Old account","Private",{},async()=>({}));
+  expect(calls.schedule).not.toHaveBeenCalled();
 });

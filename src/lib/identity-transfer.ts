@@ -5,6 +5,8 @@ import { countScheduledOutbox } from "./outbox";
 import { getOrCreateIdentity, installRecoveredIdentity, validateIdentityKeys, type IdentityKeys } from "./crypto";
 import { onionStopForAccountDeletion } from "./onion-engine";
 import { TorTransport, isTorNativeAvailable } from "./tor-native";
+import { isNative } from "./platform";
+import { closeNotificationsForAccountWipe } from "./notifications";
 import { validateBackupStructure } from "./backup-validation";
 import { isBuiltInWelcomeMessage, isBuiltInSupportContact } from "./transfer-pristine-policy";
 import { hasCustomOrganization } from "./backup-organization-policy";
@@ -21,6 +23,11 @@ export interface TransferTargetCounts {
 export function assertEmptyTransferTarget(counts: TransferTargetCounts): void {
   if (Object.values(counts).some((value) => !Number.isSafeInteger(value) || value !== 0))
     throw new Error("Identity transfer requires a fresh installation with no existing conversations or contacts");
+}
+
+/** Native installs cannot treat a missing bridge as empty journals. */
+export function assertTransferBridgeAvailable(native:boolean, available:boolean):void {
+  if(native && !available)throw new Error("Identity transfer requires the native Tor bridge to verify empty journals");
 }
 
 /** Each native journal must independently prove emptiness; invalid counts
@@ -76,7 +83,9 @@ async function assertPristineDevice(): Promise<void> {
     throw new Error("Identity transfer requires a fresh installation without legacy reactions");
   // Native count includes damaged frames which cannot be decoded by
   // pendingInbound(); do not let such frames survive a key replacement.
-  if (isTorNativeAvailable()) {
+  const bridgeAvailable=isTorNativeAvailable();
+  assertTransferBridgeAvailable(isNative(),bridgeAvailable);
+  if (bridgeAvailable) {
     const [inbound,acks] = await Promise.all([TorTransport.inboundCount(),TorTransport.committedAckCount()]);
     assertEmptyNativeTransferJournals(inbound?.count,acks?.count);
   }
@@ -110,6 +119,7 @@ export async function restoreIdentityOnFreshDevice(
   validateIdentityKeys(newIdentity);
   await assertPristineDevice();
   await onionStopForAccountDeletion();
+  await closeNotificationsForAccountWipe();
   await assertPristineDevice(); // recheck after transport has stopped
   const original = await getOrCreateIdentity();
   try {

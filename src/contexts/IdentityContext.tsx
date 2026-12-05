@@ -6,6 +6,7 @@ import { recoverPendingReactionSync } from "@/lib/reactions";
 import { scrubLegacyHiddenMessageBodies } from "@/lib/hidden-message-migration";
 import { recoverInbox, onionStopForAccountDeletion, onionClearNativeInboxForAccountDeletion } from "@/lib/onion-engine";
 import { runAccountWipe } from "@/lib/account-wipe";
+import { closeNotificationsForAccountWipe } from "@/lib/notifications";
 import { nukeAllData } from "@/lib/storage";
 import { safeStorage } from "@/lib/safe-storage";
 import { reportFatalError } from "@/lib/boot-guard";
@@ -142,7 +143,10 @@ export const IdentityProvider = ({ children }: { children: ReactNode }) => {
     await stopChatPreferenceMigrationForWipe();
     await pauseAutomaticBackupsForWipe();
     await runAccountWipe({
-      stopTransport: onionStopForAccountDeletion,
+      stopTransport: async () => {
+        await onionStopForAccountDeletion();
+        await closeNotificationsForAccountWipe();
+      },
       deleteDatabases: nukeAllData,
       clearNativeInbound: onionClearNativeInboxForAccountDeletion,
       eraseIdentityKeys: eraseIdentityVault,

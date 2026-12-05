@@ -6,6 +6,8 @@
 export class InboundFrameSingleFlight {
   private readonly active = new Map<string, Promise<void>>();
 
+  get activeFlights(): Promise<void>[] { return [...this.active.values()]; }
+
   run(id: string, commit: () => Promise<void>): Promise<void> {
     const current = this.active.get(id);
     if (current) return current;

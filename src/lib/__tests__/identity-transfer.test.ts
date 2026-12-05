@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertEmptyTransferTarget, assertEmptyNativeTransferJournals } from "../identity-transfer";
+import { assertEmptyTransferTarget, assertEmptyNativeTransferJournals, assertTransferBridgeAvailable } from "../identity-transfer";
 
 const empty = () => ({
   contacts: 0, messages: 0, outbox: 0, inbox: 0,
@@ -35,4 +35,10 @@ it("requires each native journal to be independently empty before replacing an i
   expect(()=>assertEmptyNativeTransferJournals(0,0)).not.toThrow();
   for(const [inbound,acks] of [[1,-1],[-1,1],[0,"0"],[undefined,0],[NaN,0],[0,1],[1,0]])
     expect(()=>assertEmptyNativeTransferJournals(inbound,acks)).toThrow(/empty native journals/);
+});
+
+it("cannot transfer an Android identity when native queue evidence is unavailable",()=>{
+  expect(()=>assertTransferBridgeAvailable(true,false)).toThrow("native Tor bridge");
+  expect(()=>assertTransferBridgeAvailable(true,true)).not.toThrow();
+  expect(()=>assertTransferBridgeAvailable(false,false)).not.toThrow();
 });

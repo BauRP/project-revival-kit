@@ -68,6 +68,7 @@ function serialized<T>(work: () => Promise<T>): Promise<T> {
 }
 
 function openDB(): Promise<IDBDatabase> {
+  if (closed) return Promise.reject(new Error("Scheduled outbox is closed"));
   if (dbPromise) return dbPromise;
   if (typeof indexedDB === "undefined") {
     return Promise.reject(new Error("IndexedDB unavailable"));
@@ -87,6 +88,7 @@ function openDB(): Promise<IDBDatabase> {
     };
     req.onsuccess = () => {
       if (blocked) { req.result.close(); return; }
+      if (closed) { req.result.close(); if(dbPromise===pending)dbPromise=null; reject(new Error("Scheduled outbox is closed")); return; }
       const db = req.result;
       db.onversionchange = () => {
         db.close();
@@ -680,6 +682,7 @@ export async function closeScheduledOutbox(): Promise<void> {
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
   if (foregroundHandler && typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", foregroundHandler);
+    if (typeof window !== "undefined") window.removeEventListener("pageshow",foregroundHandler);
     foregroundHandler = null;
   }
   senders.clear();
@@ -690,8 +693,10 @@ export async function closeScheduledOutbox(): Promise<void> {
   const pending = dbPromise;
   dbPromise = null;
   if (pending) {
-    const db = await pending;
-    db.close();
+    // A pending open may reject because this very shutdown closed admission.
+    // Do not mistake a prevented open for a still-live database connection.
+    try { const db = await pending; db.close(); }
+    catch (error) { if (!(error instanceof Error) || error.message!=="Scheduled outbox is closed") throw error; }
   }
 }
 
@@ -759,6 +764,7 @@ if (typeof window !== "undefined") {
     wakeScheduledOutbox();
   };
   document.addEventListener("visibilitychange", foregroundHandler);
+  window.addEventListener("pageshow",foregroundHandler);
 }
 
 /** Read a bounded metadata page in scheduled-time order. No decryption and

@@ -80,3 +80,24 @@ export class ForegroundTorRestart {
     return true;
   }
 }
+
+/** Track startup recovery initiated outside TransportStartup as well as
+ * explicit recovery callers. Invalidation closes the old generation before
+ * any asynchronous destructive shutdown stage can begin. */
+export class TransportRecoveryTasks {
+  private generation=0;
+  private readonly flights=new Set<Promise<unknown>>();
+  run<T>(work:(active:()=>boolean)=>Promise<T>, permitted:()=>boolean, cancelled:T):Promise<T> {
+    if(!permitted())return Promise.resolve(cancelled);
+    const generation=this.generation;
+    const active=()=>generation===this.generation && permitted();
+    const task=Promise.resolve().then(()=>active()?work(active):cancelled);
+    this.flights.add(task);
+    const finish=()=>{this.flights.delete(task);};
+    void task.then(finish,finish);
+    return task;
+  }
+  invalidate():void {this.generation++;}
+  get activeFlights():Promise<unknown>[] {return [...this.flights];}
+  waitForIdle(timeoutMs=30000):Promise<void>{return waitForTransportTasks(this.activeFlights,timeoutMs);}
+}

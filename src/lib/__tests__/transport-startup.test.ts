@@ -122,3 +122,24 @@ it("restarts only requested foreground transport after sustained native absence 
   expect(gate.observe(true,true,false,65000)).toBe(true);
   gate.disable();expect(gate.observe(true,true,false,500000)).toBe(false);
 });
+
+import { TransportRecoveryTasks } from "../transport-startup";
+it("tracks independently started inbox recovery through destructive shutdown",async()=>{
+  const tasks=new TransportRecoveryTasks(), entered=deferred(),release=deferred();
+  let permitted=true;const events:string[]=[];
+  const work=tasks.run(async active=>{entered.resolve();await release.promise;
+    expect(active()).toBe(false);events.push("old commit settled");return 1;},()=>permitted,0);
+  await entered.promise;
+  const wipe=runAccountWipe({stopTransport:async()=>{permitted=false;tasks.invalidate();await tasks.waitForIdle();},
+    deleteDatabases:async()=>{events.push("delete");},clearNativeInbound:async()=>{},eraseIdentityKeys:async()=>{}});
+  expect(await tasks.run(async()=>{throw Error("late recovery");},()=>permitted,0)).toBe(0);
+  expect(events).toEqual([]);release.resolve();await work;await wipe;
+  expect(events).toEqual(["old commit settled","delete"]);
+  expect(tasks.activeFlights).toEqual([]);
+});
+it("invalidates queued recovery even if transport starts again before it executes",async()=>{
+  const tasks=new TransportRecoveryTasks();const work=vi.fn(async()=>1);
+  const old=tasks.run(work,()=>true,0);tasks.invalidate();
+  const next=tasks.run(work,()=>true,0);
+  expect(await old).toBe(0);expect(await next).toBe(1);expect(work).toHaveBeenCalledOnce();
+});
