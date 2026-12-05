@@ -57,7 +57,7 @@ public class TorTransportPlugin extends Plugin {
             o.put("running", false);
             o.put("bootstrapped", false);
             o.put("bootstrapPercent", 0);
-            o.put("onion", null);
+            o.put("onion", org.json.JSONObject.NULL);
             o.put("socksPort", 0);
             o.put("servicePort", 0);
             o.put("inboundListening", false);
@@ -69,7 +69,7 @@ public class TorTransportPlugin extends Plugin {
         o.put("running", s.running);
         o.put("bootstrapped", s.bootstrapped);
         o.put("bootstrapPercent", s.bootstrapPercent);
-        o.put("onion", s.onionAddress);
+        o.put("onion", s.onionAddress == null ? org.json.JSONObject.NULL : s.onionAddress);
         o.put("socksPort", s.socksPort);
         o.put("servicePort", TorOnionService.VIRTUAL_PORT);
         o.put("inboundListening", s.isInboundListenerActive());

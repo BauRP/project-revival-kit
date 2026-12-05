@@ -117,3 +117,12 @@ export function createTorReadinessObserver(onReady: (owner: string | null) => vo
     if (next && (!old || torReadyEndpointsChanged(old, next))) onReady(next.onion);
   };
 }
+
+/** A native service-absent response is distinct from a failed bridge read,
+ * bootstrapping service, identity mismatch or unavailable browser runtime. */
+export function isConfirmedMissingTorService(value: TorStatus): boolean {
+  return !!value && value.running===false && value.bootstrapped===false &&
+    value.bootstrapPercent===0 && value.onion===null && value.socksPort===0 &&
+    value.servicePort===0 && value.inboundListening===false &&
+    value.networkSession===undefined && value.lastError==="service not started";
+}

@@ -141,3 +141,13 @@ it("recovers same-endpoint native service and socket epoch changes",()=>{
   }
   expect(isTorServiceReady(ready)).toBe(true); // older bridge compatibility
 });
+
+import { isConfirmedMissingTorService } from "../tor-status-policy";
+it("never restarts Tor from bridge failures, bootstrap or a live service epoch",()=>{
+  const absent=unavailableTorStatus("service not started");
+  expect(isConfirmedMissingTorService(absent)).toBe(true);
+  for(const status of [ready,unavailableTorStatus("Native Tor status unavailable"),
+    {...absent,networkSession:"12345678-1234-1234-1234-123456789abc:0"},
+    {...absent,bootstrapPercent:1},{...absent,running:true},{...absent,onion:ready.onion}])
+    expect(isConfirmedMissingTorService(status)).toBe(false);
+});

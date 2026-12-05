@@ -36,6 +36,11 @@ const bytes = (value: string, maxChars: number): Uint8Array => {
   if (typeof value !== "string" || value.length > maxChars ||
       !/^[A-Za-z0-9+/]*={0,2}$/.test(value) || value.length % 4 !== 0)
     throw new Error("Invalid backup encoding");
+  const padding=value.endsWith("==")?2:value.endsWith("=")?1:0;
+  if (padding) {
+    const index="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(value[value.length-padding-1]);
+    if (index<0 || (index & (padding===2?15:3))!==0) throw new Error("Invalid backup encoding");
+  }
   try { return Uint8Array.from(atob(value), (c) => c.charCodeAt(0)); }
   catch { throw new Error("Invalid backup encoding"); }
 };
@@ -87,8 +92,8 @@ export async function decryptBackupV2(envelope: BackupEnvelopeV2, password: stri
   // The envelope is JSON/base64, so enforce the encoded size as well.
   const ciphertext = bytes(envelope.ciphertext, MAX_ENCODED_CIPHERTEXT);
   if (ciphertext.length < 16) throw new Error("Invalid backup ciphertext");
-  const key = await derive(password, salt, envelope.iterations);
   try {
+    const key = await derive(password, salt, envelope.iterations);
     const plain = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: new Uint8Array(iv) }, key, new Uint8Array(ciphertext),
     );
@@ -97,5 +102,5 @@ export async function decryptBackupV2(envelope: BackupEnvelopeV2, password: stri
     finally { owned.fill(0); }
   } catch {
     throw new Error("Incorrect password or damaged backup file");
-  }
+  } finally { ciphertext.fill(0); salt.fill(0); iv.fill(0); }
 }

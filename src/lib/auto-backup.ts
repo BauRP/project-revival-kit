@@ -65,6 +65,18 @@ export async function isAutomaticBackupEnabled(): Promise<boolean> {
   return isAutoBackupState(await dbGetStrict<unknown>("settings", KEY));
 }
 
+/** Verify the actual device-bound credential before enabling unattended
+ * backups. A nonempty native wrapper alone is not proof it can be reopened. */
+export async function verifiedBackupCredential(password: string,
+  seal: (value:string)=>Promise<{sealed:string}>, open: (value:string)=>Promise<{plaintext:string}>): Promise<string> {
+  const result = await seal(password);
+  if (typeof result?.sealed!=="string" || !result.sealed)
+    throw new Error("Android Keystore did not seal the backup passphrase");
+  const decoded=await open(result.sealed);
+  if (decoded?.plaintext!==password) throw new Error("Backup passphrase verification failed");
+  return result.sealed;
+}
+
 /** Call only AFTER the initial password-encrypted portable backup succeeded. */
 // Serialize preference writes in user-action order. Android Keystore sealing
 // yields control, so an earlier slow "enable" must never run AFTER a later
@@ -82,17 +94,22 @@ export async function enableAutomaticBackups(password: string): Promise<void> {
     throw new Error("A recovery password of 12–1024 characters is required");
   await changeAutoBackupPreference(async () => {
     if (wiping) throw new Error("Account is being erased");
-    const { sealed } = await vault.sealIdentity({ plaintext: password });
-    if (!sealed || typeof sealed !== "string")
-      throw new Error("Android Keystore did not seal the backup passphrase");
+    const sealed = await verifiedBackupCredential(password,
+      plaintext=>vault.sealIdentity({plaintext}),sealed=>vault.openIdentity({sealed}));
     if (wiping) throw new Error("Account is being erased");
-    await dbPutStrict("settings", KEY, { sealed, lastSavedAt: Date.now() } satisfies AutoBackupState);
+    const next = { sealed, lastSavedAt: Date.now() } satisfies AutoBackupState;
+    await dbPutStrict("settings", KEY, next);
+    const committed = await dbGetStrict<unknown>("settings",KEY);
+    if (!isAutoBackupState(committed) || committed.sealed!==next.sealed || committed.lastSavedAt!==next.lastSavedAt)
+      throw new Error("Automatic backup preference was not committed");
   });
 }
 
 export async function disableAutomaticBackups(): Promise<void> {
   await changeAutoBackupPreference(async () => {
     await dbPutStrict("settings", KEY, null);
+    if (await dbGetStrict<unknown>("settings",KEY)!==null)
+      throw new Error("Automatic backup disable was not committed");
   });
 }
 

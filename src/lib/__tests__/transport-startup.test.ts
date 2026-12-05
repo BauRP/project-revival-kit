@@ -103,3 +103,22 @@ describe("transport observation revocation", () => {
     expect(old()).toBe(false);
   });
 });
+
+import { ForegroundTorRestart } from "../transport-startup";
+it("restarts only requested foreground transport after sustained native absence and backs off",()=>{
+  const gate=new ForegroundTorRestart();
+  expect(gate.observe(true,true,false,0)).toBe(false);gate.enable();
+  expect(gate.observe(true,false,false,1000)).toBe(false);
+  expect(gate.observe(true,true,true,5000)).toBe(false);
+  expect(gate.observe(true,true,false,10000)).toBe(false);
+  expect(gate.observe(true,true,false,14999)).toBe(false);
+  expect(gate.observe(true,true,false,15000)).toBe(true);
+  expect(gate.observe(true,true,false,20000)).toBe(false);
+  expect(gate.observe(true,true,false,44999)).toBe(false);
+  expect(gate.observe(true,true,false,45000)).toBe(true);
+  gate.healthy();expect(gate.observe(true,true,false,50000)).toBe(false);
+  expect(gate.observe(false,true,false,55000)).toBe(false);
+  expect(gate.observe(true,true,false,60000)).toBe(false);
+  expect(gate.observe(true,true,false,65000)).toBe(true);
+  gate.disable();expect(gate.observe(true,true,false,500000)).toBe(false);
+});

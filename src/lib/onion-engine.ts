@@ -52,7 +52,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
-import { TransportStartup, TransportObservationEpoch, waitForTransportTasks } from "./transport-startup";
+import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, waitForTransportTasks } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { RawInboxRecovery } from "./raw-inbox-recovery";
 import { validateIncomingTextMessage } from "./inbound-message";
@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService } from "./tor-status-policy";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
@@ -127,6 +127,7 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let foregroundWake: (() => void) | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
+const foregroundRestart = new ForegroundTorRestart();
 const observationEpoch = new TransportObservationEpoch();
 let stopping: Promise<void> | null = null;
 // A destructive account operation cannot be followed by a late auto-start
@@ -221,6 +222,7 @@ function notifyStatus(status: TorStatus): void {
     for (const peer of peers) safeEach(connectionListeners, peer, false);
   }
   safeEach(statusListeners, torStatus);
+  if (ready) foregroundRestart.healthy();
   if (ready && (!wasReady || replaced)) wakeTransportRecovery();
 }
 function markReachable(peer: string, ok: boolean): void {
@@ -277,6 +279,7 @@ export function onionCurrentStatus(): TorStatus {
 /** Start tor with our identity key and begin the poll loop. */
 export async function onionInit(): Promise<string> {
   if (stopping || accountDeletionPending) throw new Error("Tor is stopping");
+  foregroundRestart.enable();
   return startup.run(async (active) => {
     const check = () => {
       if (!active() || stopping || accountDeletionPending) throw new Error("Tor startup cancelled");
@@ -302,6 +305,7 @@ export async function onionInit(): Promise<string> {
     // A running Tor daemon is not evidence that our own service has the
     // identity shown to contacts. Refuse to operate under a different onion.
     if (!matchesPublishedOnion(onion, published)) {
+      foregroundRestart.disable(); // identity mismatch requires explicit user retry
       await TorTransport.stop().catch((error) =>
         console.error("[onion] unable to stop mismatched onion service", error));
       notifyStatus({
@@ -320,6 +324,7 @@ export async function onionInit(): Promise<string> {
         socksPort: res.socksPort,
         servicePort: res.servicePort,
         inboundListening: res.inboundListening,
+        networkSession: res.networkSession,
         lastError: res.lastError ?? null,
       });
     }
@@ -2268,6 +2273,16 @@ function wakeTransportRecovery(): void {
   }
 }
 
+/** Do not block the status lane on a potentially three-minute native
+ * startup. The existing startup gate owns the single start flight and the
+ * existing outbox/inbox remain the only durable message authority. */
+function recoverMissingService(status: TorStatus): void {
+  if (!pollLanes.running || stopping || accountDeletionPending || !isTorNativeAvailable()) return;
+  if (!foregroundRestart.observe(isConfirmedMissingTorService(status),
+    typeof document !== "undefined" && !document.hidden, startup.busy, performance.now())) return;
+  void onionInit().catch(()=>console.warn("[onion] foreground Tor recovery deferred"));
+}
+
 function pollTick(): void {
   if (!pollLanes.running) return;
   if (isTorNativeAvailable()) {
@@ -2275,7 +2290,10 @@ function pollTick(): void {
       const revision = torStatusRevision;
       const status = await TorTransport.getStatus().catch(() =>
         unavailableTorStatus("Native Tor status unavailable"));
-      if (active() && isCurrentTorStatusRead(revision, torStatusRevision)) notifyStatus(status);
+      if (active() && isCurrentTorStatusRead(revision, torStatusRevision)) {
+        notifyStatus(status);
+        recoverMissingService(status);
+      }
     });
     // Native replay already has its own single-flight for event-driven calls.
     // Replay durably received frames even if Tor is currently disconnected.
@@ -2378,10 +2396,12 @@ export function startPolling(): void {
           unavailableTorStatus("Native Tor status unavailable"));
         if (!active() || !isCurrentTorStatusRead(revision, torStatusRevision)) return;
         notifyStatus(status);
+        recoverMissingService(status);
         wakeTransportRecovery();
       });
     };
     document.addEventListener("visibilitychange", foregroundWake);
+    if (typeof window !== "undefined") window.addEventListener("pageshow", foregroundWake);
   }
   pollTick();
 }
@@ -2394,8 +2414,10 @@ export function stopPolling(): void {
   peerRetryWindow.clear();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
-  if (foregroundWake && typeof document !== "undefined")
+  if (foregroundWake && typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", foregroundWake);
+    if (typeof window !== "undefined") window.removeEventListener("pageshow", foregroundWake);
+  }
   foregroundWake = null;
 }
 
@@ -2404,6 +2426,7 @@ export function stopPolling(): void {
  */
 function stopTransport(): Promise<void> {
   if (stopping) return stopping;
+  foregroundRestart.disable();
   startup.cancel();
   observationEpoch.invalidate();
   stopPolling();

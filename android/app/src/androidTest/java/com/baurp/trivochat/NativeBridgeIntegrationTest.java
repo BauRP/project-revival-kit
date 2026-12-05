@@ -69,6 +69,8 @@ public class NativeBridgeIntegrationTest {
             invoke(scenario,
                 "const s=await call('TorTransport','getStatus');"
                 +"require(typeof s.running==='boolean'&&typeof s.bootstrapped==='boolean'&&typeof s.inboundListening==='boolean','Tor status contract');"
+                +"require(s.onion===null||typeof s.onion==='string','explicit onion status contract');"
+                +"if(s.lastError==='service not started')require(s.onion===null&&s.networkSession===undefined&&s.running===false&&s.socksPort===0&&s.servicePort===0,'missing service contract');"
                 +"require(await rejected('TorTransport','pendingInbound',{offset:-1}),'invalid queue offset accepted');"
                 +"const p='Trivo CI synthetic text';const ctx='ci-schedule';"
                 +"const v=await call('SecureVault','sealBoundScheduledText',{plaintext:p,context:ctx});"

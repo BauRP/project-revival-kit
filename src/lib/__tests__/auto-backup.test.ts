@@ -45,3 +45,12 @@ it("plans a real retry at the remaining cooldown rather than the hourly scan",()
   expect(automaticBackupRetryDelay(failed,failed-1)).toBeNull();
   expect(automaticBackupRetryDelay(0,failed)).toBeNull();
 });
+
+import { verifiedBackupCredential } from "../auto-backup";
+it("does not enable unattended copies with an unreadable or substituted recovery credential",async()=>{
+  const password="private backup password";
+  expect(await verifiedBackupCredential(password,async()=>({sealed:"wrapped"}),async()=>({plaintext:password}))).toBe("wrapped");
+  await expect(verifiedBackupCredential(password,async()=>({sealed:"wrapped"}),async()=>({plaintext:"different"}))).rejects.toThrow("verification failed");
+  await expect(verifiedBackupCredential(password,async()=>({sealed:"wrapped"}),async()=>{throw Error("locked");})).rejects.toThrow("locked");
+  await expect(verifiedBackupCredential(password,async()=>({sealed:""}),async()=>({plaintext:password}))).rejects.toThrow("did not seal");
+});

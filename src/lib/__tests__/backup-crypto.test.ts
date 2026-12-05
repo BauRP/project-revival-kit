@@ -31,3 +31,14 @@ it("enforces the same ciphertext ceiling before export as during restore", () =>
   expect(()=>assertBackupV2PlaintextSize(limit)).not.toThrow();
   for(const size of [limit+1,NaN,-1,Infinity]) expect(()=>assertBackupV2PlaintextSize(size)).toThrow();
 });
+
+it("rejects alternate noncanonical encodings of authenticated archive bytes",async()=>{
+  const password="unique private recovery phrase 2026";
+  const sealed=await encryptBackupV2("hello",password);
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const salt=sealed.salt, i=alphabet.indexOf(salt[salt.length-2]);
+  const modified=salt.slice(0,-2)+alphabet[i|1]+"=";
+  expect(modified).not.toBe(salt);
+  await expect(decryptBackupV2({...sealed,salt:modified},password)).rejects.toThrow("Invalid backup encoding");
+  expect(await decryptBackupV2(sealed,password)).toBe("hello");
+});

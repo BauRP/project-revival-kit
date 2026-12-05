@@ -21,6 +21,8 @@ export class TransportStartup {
   private revision = 0;
   private flight: Promise<string> | null = null;
 
+  get busy(): boolean { return this.flight !== null; }
+
   run(work: (active: () => boolean) => Promise<string>): Promise<string> {
     if (this.flight) return this.flight;
     const revision = ++this.revision;
@@ -54,4 +56,27 @@ export class TransportObservationEpoch {
     return () => revision === this.revision;
   }
   invalidate(): void { this.revision++; }
+}
+
+/** Only recover a confirmed missing native service while the existing
+ * workspace wants transport. Never restart a manually stopped service,
+ * restart from an unreadable status, or fight Android background limits. */
+export class ForegroundTorRestart {
+  private enabled = false;
+  private firstMissing: number | null = null;
+  private nextAttempt = 0;
+  private attempts = 0;
+  enable(): void { this.enabled = true; }
+  disable(): void { this.enabled = false; this.healthy(); }
+  healthy(): void { this.firstMissing=null; this.nextAttempt=0; this.attempts=0; }
+  observe(missing: boolean, foreground: boolean, busy: boolean, now: number): boolean {
+    if (!this.enabled || !missing || !foreground || busy || !Number.isFinite(now) || now<0) {
+      this.firstMissing=null; return false;
+    }
+    if (this.firstMissing===null || now<this.firstMissing) { this.firstMissing=now; return false; }
+    if (now-this.firstMissing<5000 || now<this.nextAttempt) return false;
+    this.nextAttempt=now+Math.min(300000,30000*2**Math.min(this.attempts++,4));
+    this.firstMissing=null;
+    return true;
+  }
 }
