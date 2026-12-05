@@ -65,6 +65,18 @@ export function generateIdentityKeysSync(): IdentityKeys {
   };
 }
 
+/** Reject unbounded/noncanonical encodings before allocating decoded keys. */
+function decodeIdentityKey(value: unknown, bytes: number): Uint8Array {
+  if (typeof value !== "string" || value.length !== 4 * Math.ceil(bytes / 3))
+    throw new Error("Invalid stored identity key length");
+  const decoded = decodeBase64(value);
+  if (decoded.length !== bytes || encodeBase64(decoded) !== value) {
+    decoded.fill(0);
+    throw new Error("Invalid stored identity key encoding");
+  }
+  return decoded;
+}
+
 /** Validate stored keypairs before they can be used or restored. */
 export function validateIdentityKeys(value: IdentityKeys): IdentityKeys {
   if (!value || !value.signing || !value.exchange ||
@@ -73,20 +85,30 @@ export function validateIdentityKeys(value: IdentityKeys): IdentityKeys {
       // merely because its creation timestamp appears to be in the future.
       !Number.isSafeInteger(value.createdAt) || value.createdAt < 0)
     throw new Error("Invalid stored identity structure");
-  const signingSecret = decodeBase64(value.signing.secretKey);
-  const exchangeSecret = decodeBase64(value.exchange.secretKey);
-  const signingPublic = decodeBase64(value.signing.publicKey);
-  const exchangePublic = decodeBase64(value.exchange.publicKey);
-  if (signingSecret.length !== nacl.sign.secretKeyLength ||
-      exchangeSecret.length !== nacl.box.secretKeyLength ||
-      signingPublic.length !== nacl.sign.publicKeyLength ||
-      exchangePublic.length !== nacl.box.publicKeyLength)
-    throw new Error("Invalid stored identity key length");
-  const actualSigning = nacl.sign.keyPair.fromSecretKey(signingSecret).publicKey;
-  const actualExchange = nacl.box.keyPair.fromSecretKey(exchangeSecret).publicKey;
-  if (!nacl.verify(actualSigning, signingPublic) || !nacl.verify(actualExchange, exchangePublic))
-    throw new Error("Stored identity public/private keys do not match");
-  return value;
+  let signingSecret: Uint8Array | undefined;
+  let exchangeSecret: Uint8Array | undefined;
+  let derivedSigning: ReturnType<typeof nacl.sign.keyPair.fromSeed> | undefined;
+  let derivedExchange: ReturnType<typeof nacl.box.keyPair.fromSecretKey> | undefined;
+  try {
+    signingSecret = decodeIdentityKey(value.signing.secretKey, nacl.sign.secretKeyLength);
+    exchangeSecret = decodeIdentityKey(value.exchange.secretKey, nacl.box.secretKeyLength);
+    const signingPublic = decodeIdentityKey(value.signing.publicKey, nacl.sign.publicKeyLength);
+    const exchangePublic = decodeIdentityKey(value.exchange.publicKey, nacl.box.publicKeyLength);
+    // TweetNaCl fromSecretKey only copies the Ed25519 public suffix.
+    // Re-derive from the seed and check BOTH the suffix and public record.
+    derivedSigning = nacl.sign.keyPair.fromSeed(signingSecret.subarray(0,nacl.sign.seedLength));
+    derivedExchange = nacl.box.keyPair.fromSecretKey(exchangeSecret);
+    if (!nacl.verify(derivedSigning.publicKey, signingPublic) ||
+        !nacl.verify(derivedSigning.secretKey, signingSecret) ||
+        !nacl.verify(derivedExchange.publicKey, exchangePublic))
+      throw new Error("Stored identity public/private keys do not match");
+    return value;
+  } finally {
+    signingSecret?.fill(0);
+    exchangeSecret?.fill(0);
+    derivedSigning?.secretKey.fill(0);
+    derivedExchange?.secretKey.fill(0);
+  }
 }
 
 /**

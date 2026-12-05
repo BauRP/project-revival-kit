@@ -39,3 +39,9 @@ describe("portable recovery package", () => {
     expect(() => assertMatchingBackupIdentity(identity, identity)).not.toThrow();
   });
 });
+
+it("does not downgrade an unknown or damaged versioned package into legacy history",()=>{
+  for(const format of ["TRIVO-PORTABLE-PACKAGE-V2",null,1,""])
+    expect(()=>readPortableBackupPayload({...dump(),format,identity})).toThrow(/Unsupported portable/);
+  expect(readPortableBackupPayload(dump()).identity).toBeNull();
+});

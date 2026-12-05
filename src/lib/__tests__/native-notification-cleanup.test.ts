@@ -254,3 +254,32 @@ it("recovers a persisted cleanup intent before admitting a fresh alert",async()=
   await notifyIncomingMessage("Peer","fresh");
   expect(calls.schedule).toHaveBeenCalledOnce();
 });
+
+it("withdraws already posted alerts when their durable privacy changes without a new message",async()=>{
+  vi.useFakeTimers();
+  const doc=Object.assign(new EventTarget(),{hidden:false});
+  vi.stubGlobal("document",doc);
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.cancel.mockResolvedValue(undefined);
+  calls.removeDeliveredNotifications.mockResolvedValue(undefined);
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  let valid=true;
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Private",{},async()=>valid?{}:null);
+    const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+    const own={id,title:"Own"},other={id:id===1?2:1,title:"Other"};
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[own,other]});
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(calls.cancel).not.toHaveBeenCalled();
+    valid=false;
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
+    expect(calls.removeDeliveredNotifications).toHaveBeenCalledExactlyOnceWith({notifications:[own]});
+    expect(calls.removeAllDeliveredNotifications).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(calls.cancel).toHaveBeenCalledTimes(1);
+  } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
+});

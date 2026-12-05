@@ -43,6 +43,20 @@ const EXTENSION: Record<string, Family> = {
 function lookup(map: Record<string, Family>, value: string): Family | undefined {
   return Object.prototype.hasOwnProperty.call(map, value) ? map[value] : undefined;
 }
+/** A declared RIFF length includes everything after the initial 8 bytes.
+ * RF64/BW64 use an extended ds64 length, not this 32-bit placeholder. */
+function fitsRiff(header: Uint8Array, sizeBytes: number | undefined, bigEndian = false): boolean {
+  if (sizeBytes === undefined) return true;
+  const declared = new DataView(header.buffer,header.byteOffset,header.byteLength).getUint32(4,!bigEndian);
+  return declared >= 4 && declared <= sizeBytes - 8;
+}
+function validId3Prefix(header: Uint8Array, sizeBytes?: number): boolean {
+  if (header.length < 10 || ![2,3,4].includes(header[3]) || header[4] === 255 ||
+      header.subarray(6,10).some(byte=>(byte & 128)!==0)) return false;
+  const tagSize=header[6]*2097152+header[7]*16384+header[8]*128+header[9];
+  const footer=header[3]===4 && (header[5]&16)!==0 ? 10 : 0;
+  return sizeBytes===undefined || 10+tagSize+footer<=sizeBytes;
+}
 function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
@@ -76,7 +90,7 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
         (ascii(4, 6) === "1AY&SY" ||
           [0x17, 0x72, 0x45, 0x38, 0x50, 0x90].every((byte, i) => header[4 + i] === byte));
     case "avi":
-      return header.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI ";
+      return header.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI " && fitsRiff(header,sizeBytes);
     case "aac": {
       // ADTS sync/layer, sampling rate and declared frame/header lengths.
       if (header.length < 7 || header[0] !== 0xff || (header[1] & 0xf6) !== 0xf0 ||
@@ -117,12 +131,14 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       // PDF readers can accept a header within the first 1024 bytes.
       return /%PDF-[12]\.\d/.test(ascii(0, 1024));
     case "wave":
-      return ["RIFF", "RF64", "BW64", "RIFX"].includes(ascii(0, 4)) &&
-        ascii(8, 4) === "WAVE" && header.length >= 12;
+      return header.length >= 12 && ["RIFF", "RF64", "BW64", "RIFX"].includes(ascii(0, 4)) &&
+        ascii(8, 4) === "WAVE" && (["RF64","BW64"].includes(ascii(0,4)) ||
+          fitsRiff(header,sizeBytes,ascii(0,4)==="RIFX"));
     case "flac":
       // Native FLAC may carry an ID3v2 tag. Do not reject it solely for
       // that reason, since the actual stream can start beyond our prefix.
-      return ascii(0, 4) === "fLaC" || (ascii(0, 3) === "ID3" && header.length >= 10);
+      return ascii(0, 4) === "fLaC" || (ascii(0, 3) === "ID3" && header.length >= 10 &&
+        (sizeBytes===undefined || validId3Prefix(header,sizeBytes)));
     case "ogg": {
       // The full segment table fits inside our bounded inspection prefix.
       if (ascii(0, 4) !== "OggS" || header.length < 27 || header[4] !== 0 ||
@@ -157,7 +173,8 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
         header[2] === 0xdf && header[3] === 0xa3;
     case "mpeg":
-      if (ascii(0, 3) === "ID3") return header.length >= 10;
+      if (ascii(0, 3) === "ID3") return header.length >= 10 &&
+        (sizeBytes===undefined || validId3Prefix(header,sizeBytes));
       // MPEG audio frame sync; reserved version/layer/rate are invalid.
       return header.length >= 4 && header[0] === 0xff &&
         (header[1] & 0xe0) === 0xe0 && (header[1] & 0x18) !== 0x08 &&

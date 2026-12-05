@@ -56,6 +56,8 @@ export function readPortableBackupPayload(
     return { dump: candidate.database as DexieDump, identity: candidate.identity,
       ...(organization === undefined ? {} : { organization }), chatPreferences, ...(profile === undefined ? {} : { localProfile: profile }) };
   }
+  if (Object.prototype.hasOwnProperty.call(candidate,"format"))
+    throw new Error("Unsupported portable backup package format");
   // Old encrypted V2 / legacy V1 backups contain only the Dexie dump. Keep
   // backwards compatibility without pretending that identity was recovered.
   validateBackupStructure(value);

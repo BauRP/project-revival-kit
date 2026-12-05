@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-558 / `af4faa3a8a2c920c98316e5d8eacca32d43298e9`, completed/success, 98,0%. Build-559 / `2e90979ad6f40308ae4189dd165f62226db39194` queued при начале цикла. Текущий A пакет: exact selected schedule cancellation interrupts asynchronous local support waiting, same durable cancellation authority and bounded headless deferral. Предварительно 98,2% (+0,2 п.п. суммарно, +0,1 текущий пакет), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая программная база Build-558 / `af4faa3a8a2c920c98316e5d8eacca32d43298e9`, completed/success, 98,0%. Build-559 / `2e90979ad6f40308ae4189dd165f62226db39194` queued и Build-560 / `97e0ece3e8b5e5824040b58d916cd2bd2e5399ea` pending при начале цикла. Текущий крупный A/B/F пакет: seed-derived identity validation, immutable authenticated attachment proofs, strict portable history/package format, ongoing native posted-alert revocation, real RIFF/ID3 length bounds. Предварительно 98,4% (+0,4 п.п. суммарно, +0,2 текущий пакет), exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **98,0%**, Build-558 success. Предварительно **98,2%** (+0,2 п.п. суммарно, +0,1 текущего пакета); Build-559 и новый exact CI ожидаются. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **98,0%**, Build-558 success. Предварительно **98,4%** (+0,4 п.п. суммарно, +0,2 текущего пакета); Build-559/560 и новый exact CI ожидаются. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,13 +35,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,8%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,8%** · 🟩 +0,5% (предв.) → 98,3%
 
 **4. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 🟩 +0,5% (предв.) → 97,3%
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,5%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **90,5%** · 🟩 +0,3% (предв.) → 90,8%
 
 **6. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **89,8%** · 🟩 +0,5% (предв.) → 90,3%
@@ -53,7 +53,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,6%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,1%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,1%** · 🟩 +0,8% (предв.) → 64,9%
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,0%** · 0
@@ -62,7 +62,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0
 
 **12. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,6%** · 🟩 +0,4% (предв.) → 61,0%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **60,6%** · 🟩 +0,4% (Build-559) → 61,0% · 🟩 +0,5% (предв.) → 61,5%
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **54,9%** · 0
@@ -74,7 +74,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,8%** · 🟩 +0,5% (предв.) → 47,3%
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,3%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **46,3%** · 🟩 +0,5% (предв.) → 46,8%
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **29,9%** · 0
@@ -90,7 +90,17 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 6, 3, 20, 5, 4, 17, 8, 14, 7, 2, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 98,0% · **Предварительная:** 98,2% · **Прирост текущего пакета:** +0,1 п.п. (предв.); суммарный неподтверждённый +0,2 п.п.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 98,0% · **Предварительная:** 98,4% · **Прирост текущего пакета:** +0,2 п.п. (предв.); суммарный неподтверждённый +0,4 п.п.
+
+## 2026-12-05 — большой пакет защиты аккаунта, истории, архивов, уведомлений и файлов
+
+- Build-559 exact 2e90979ad6f40308ae4189dd165f62226db39194 [queued](https://github.com/BauRP/project-revival-kit/actions/runs/47527148314); Build-560 exact 97e0ece3e8b5e5824040b58d916cd2bd2e5399ea [pending](https://github.com/BauRP/project-revival-kit/actions/runs/47528966798) at start. Confirmed Build-558 98,0%.
+- B/ID2/6: validate canonical bounded key encodings, derive Ed25519 public key from actual seed, verify embedded suffix as well as record; X25519 derivation retained; clear owned decoded and derived secret bytes. Refuse inconsistent existing/recovered keys; no rotation.
+- B/ID6/20: cache independent exact attachment parent snapshots, reject mutation during or after authentication. No format change.
+- B/ID3: unknown explicit package formats and device-bound history envelopes in otherwise portable rows reject before restore mutation; legacy unversioned V3 dump retained.
+- A/ID8: active native workspace monitors already-posted alerts, rechecks durable privacy every 30s while WebView executes, withdraws invalid alerts individually, releases dismissed entries and bounds retained callbacks to 128. Cleanup barrier on error and last workspace teardown. No persistent preview cache or closed-WebView delivery claim.
+- F/ID9: RIFF/WAVE/AVI and ID3 actual-size bounds, syncsafe ID3 length checks at real file boundary; RF64/BW64 extended size not parsed. Bounded header verification, not antivirus.
+- Seven focused regression tests, 14 files. Local full checkout/test runner unavailable; exact CI pending. Current increments ID6 +0,5, ID3 +0,5, ID20 +0,3, ID8 +0,8, ID2 +0,5, ID9 +0,5; overall +0,2 п.п. preliminary. No schema, wire, permission or second durable queue changes. Autonomous closed-WebView outbound still open; personal devices separate.
 
 ## 2026-12-05 — прерывание активной отложенной отправки при отмене
 

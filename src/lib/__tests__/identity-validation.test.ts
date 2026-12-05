@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import nacl from "tweetnacl";
-import { encodeBase64 } from "tweetnacl-util";
+import { encodeBase64, decodeBase64 } from "tweetnacl-util";
 import { validateIdentityKeys, type IdentityKeys } from "../crypto";
 
 const makeIdentity = (): IdentityKeys => {
@@ -45,4 +45,21 @@ describe("identity creation timestamp integrity", () => {
     for (const createdAt of [0, Date.now() + 700_000])
       expect(() => validateIdentityKeys({ ...makeIdentity(), createdAt })).not.toThrow();
   });
+});
+
+it("rejects a substituted Ed25519 seed even when its embedded public suffix matches",()=>{
+  const identity=makeIdentity();
+  const secret=decodeBase64(identity.signing.secretKey);
+  secret[0]^=1;
+  identity.signing.secretKey=encodeBase64(secret);
+  expect(()=>validateIdentityKeys(identity)).toThrow(/public\/private keys/);
+});
+it("rejects oversized and noncanonical stored key encodings before derivation",()=>{
+  const identity=makeIdentity();
+  expect(()=>validateIdentityKeys({...identity,signing:{...identity.signing,secretKey:"A".repeat(10000)}})).toThrow();
+  const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const original=identity.signing.publicKey;
+  const index=alphabet.indexOf(original[42]);
+  const noncanonical=original.slice(0,42)+alphabet[index|1]+"=";
+  expect(()=>validateIdentityKeys({...identity,signing:{...identity.signing,publicKey:noncanonical}})).toThrow();
 });

@@ -187,3 +187,20 @@ it("keeps protected text readable when the canonical consumption marker clears a
   expect(opened.oneTimeConsumed).toBe(true);
   expect(sameMessageBody(consumed,sealed)).toBe(false);
 });
+
+it("never authorizes mutations of an authenticated attachment parent object",async()=>{
+  const k=await key(16);
+  const row=await prepareMessageBody({...msg,media:{fileId:"original"}},async()=>k);
+  const proofs=new AttachmentParentProofs(value=>openMessageBody(value,async()=>k));
+  expect(await proofs.authenticate(row)).toBe(true);
+  (row.media as {fileId:string}).fileId="replacement";
+  expect(proofs.matches(row)).toBe(false);
+  expect(await proofs.authenticate(row)).toBe(false);
+  const next=await prepareMessageBody({...msg,media:{fileId:"another"}},async()=>k);
+  let release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const pending=new AttachmentParentProofs(async value=>{await gate;return openMessageBody(value,async()=>k);});
+  const work=pending.authenticate(next);
+  (next.media as {fileId:string}).fileId="late-change";release();
+  expect(await work).toBe(false);expect(pending.matches(next)).toBe(false);
+});

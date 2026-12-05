@@ -246,3 +246,12 @@ it("validates history-protection namespace and its exact committed revision befo
     {...row,data:{enabled:"false",updatedAt:10}},{...row,key:"history-protection::remote::peer"}])
     expect(()=>validateBackupStructure({...dump(),lifecycle:[bad]})).toThrow(/history protection/);
 });
+
+it("rejects device-bound history envelopes hidden inside otherwise portable records",()=>{
+  const message={id:"m",from:"from",to:"to",text:"",timestamp:1};
+  const lifecycle={key:"k",chatKey:"ordinary",messageId:"m",updatedAt:1,data:{}};
+  for(const extra of [{sealed:null},{kind:"trivo-history-message-v1"},{kind:"trivo-history-lifecycle-v1"}]){
+    expect(()=>validateBackupStructure({...dump(),messages:[{...message,...extra}]})).toThrow(/message/);
+    expect(()=>validateBackupStructure({...dump(),lifecycle:[{...lifecycle,...extra}]})).toThrow(/lifecycle/);
+  }
+});

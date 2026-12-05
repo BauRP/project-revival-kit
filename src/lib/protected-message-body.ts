@@ -243,10 +243,18 @@ export class AttachmentParentProofs {
   }
   async authenticate(row: StoredMessage): Promise<boolean> {
     if (this.matches(row)) return true;
-    try { await this.verify(row); }
+    // Never cache a caller-owned mutable object as proof. The exact fields
+    // used by sameMessageBody are scalar or one-level descriptor/envelope.
+    const media = row.media, envelope = row[FIELD];
+    const snapshot: StoredMessage = {...row,
+      ...(media && typeof media === "object" && !Array.isArray(media) ? {media:{...media}} : {}),
+      ...(envelope && typeof envelope === "object" && !Array.isArray(envelope) ? {[FIELD]:{...envelope}} : {}),
+    };
+    try { await this.verify(snapshot); }
     catch { return false; }
-    this.snapshots.delete(row.id);
-    this.snapshots.set(row.id,row);
+    if (!sameMessageBody(snapshot,row) || !sameMessageBody(row,snapshot)) return false;
+    this.snapshots.delete(snapshot.id);
+    this.snapshots.set(snapshot.id,snapshot);
     if (this.snapshots.size > 16) {
       const oldest = this.snapshots.keys().next().value;
       if (oldest !== undefined) this.snapshots.delete(oldest);

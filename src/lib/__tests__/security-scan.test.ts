@@ -429,3 +429,19 @@ it("rejects ZIP and Ogg headers claiming data beyond the actual file", () => {
   expect(inspectAttachmentHeader("voice.ogg","audio/ogg",ogg,288).safe).toBe(false);
   expect(inspectAttachmentHeader("voice.ogg","audio/ogg",ogg,289).safe).toBe(true);
 });
+
+it("rejects RIFF and ID3 declarations that exceed real attachment bytes",()=>{
+  const riff=(type:string,bigEndian=false)=>{
+    const bytes=new Uint8Array(12);bytes.set(new TextEncoder().encode(bigEndian?"RIFX":"RIFF"));
+    new DataView(bytes.buffer).setUint32(4,64,!bigEndian);bytes.set(new TextEncoder().encode(type),8);return bytes;
+  };
+  for(const [name,mime,header] of [["voice.wav","audio/wav",riff("WAVE")],
+    ["voice.wav","audio/wav",riff("WAVE",true)],["movie.avi","video/avi",riff("AVI ")]] as const){
+    expect(inspectAttachmentHeader(name,mime,header,71).safe).toBe(false);
+    expect(inspectAttachmentHeader(name,mime,header,72).safe).toBe(true);
+  }
+  const id3=new Uint8Array([73,68,51,4,0,0,0,0,0,20]);
+  expect(inspectAttachmentHeader("music.mp3","audio/mpeg",id3,29).safe).toBe(false);
+  expect(inspectAttachmentHeader("music.flac","audio/flac",id3,30).safe).toBe(true);
+  id3[6]=128;expect(inspectAttachmentHeader("music.mp3","audio/mpeg",id3,1000).safe).toBe(false);
+});

@@ -33,6 +33,11 @@ let clearingNotifications: Promise<void> | null = null;
 let nativeCleanupRequired = false;
 const nativeSchedules = new Set<Promise<unknown>>();
 const browserNotifications = new Set<Notification>();
+// Only active workspace alerts are tracked; never persist message text or
+// a second notification database. Bound retained recheck closures.
+const nativePrivacyChecks = new Map<number, () => Promise<boolean>>();
+let nativePrivacyOwners = 0;
+let sweepingNativePrivacy = false;
 
 function trayCleanupRequired(): boolean {
   if (nativeCleanupRequired) return true;
@@ -58,6 +63,7 @@ function finishNativeTrayCleanup(): void {
 export function clearPrivateNotifications(): Promise<void> {
   notificationRevision++;
   if (clearingNotifications) return clearingNotifications;
+  nativePrivacyChecks.clear();
   if (isNative()) requireNativeTrayCleanup();
   const work = Promise.resolve().then(async () => {
     for (const notification of browserNotifications) {
@@ -89,23 +95,67 @@ export function clearPrivateNotifications(): Promise<void> {
   return work;
 }
 
-/** Recover a failed OS cleanup even if no new message arrives. The signed-in
- * workspace owns this monitor; no work is scheduled after its teardown.
- * A healthy tray causes no native bridge calls. */
+/** Revalidate already posted alerts against the current durable policy,
+ * not just the instant at which Android accepted the schedule. Dismissed
+ * OS alerts release their closures without another private data read. */
+async function sweepNativePrivacy(): Promise<void> {
+  if (sweepingNativePrivacy || !nativePrivacyOwners || !nativePrivacyChecks.size ||
+      clearingNotifications || trayCleanupRequired()) return;
+  sweepingNativePrivacy = true;
+  const revision = notificationRevision;
+  const active = () => nativePrivacyOwners > 0 && revision === notificationRevision && !clearingNotifications;
+  const entries = [...nativePrivacyChecks];
+  try {
+    const [pending,delivered,permission] = await Promise.all([
+      LocalNotifications.getPending(),LocalNotifications.getDeliveredNotifications(),LocalNotifications.checkPermissions(),
+    ]);
+    if (!active()) return;
+    const existing = new Set([...pending.notifications,...delivered.notifications].map(row=>row.id));
+    for (const [id,check] of entries) {
+      if (!active() || trayCleanupRequired()) break;
+      if (nativePrivacyChecks.get(id) !== check) continue;
+      if (!existing.has(id)) { nativePrivacyChecks.delete(id); continue; }
+      let allowed = false;
+      try { allowed = permission.display === "granted" && await check(); } catch { /* fail closed */ }
+      if (!active() || nativePrivacyChecks.get(id) !== check) continue;
+      if (!allowed) {
+        nativePrivacyChecks.delete(id);
+        await withdrawNativeNotification(id);
+      }
+    }
+  } catch {
+    if (active()) requireNativeTrayCleanup();
+    console.warn("[notifications] posted-alert privacy recovery deferred");
+  } finally { sweepingNativePrivacy = false; }
+}
+
+/** The signed-in workspace owns recovery of failed cleanup and ongoing
+ * privacy of posted alerts, even when no other message arrives. */
 export function startNativeNotificationRecovery(): () => void {
   if (!isNative() || typeof document === "undefined") return () => {};
+  nativePrivacyOwners++;
   const recover = () => {
-    if (document.hidden || !trayCleanupRequired() || clearingNotifications) return;
-    void clearPrivateNotifications().catch(() => {
-      console.warn("[notifications] private tray recovery deferred");
-    });
+    if (clearingNotifications) return;
+    if (trayCleanupRequired()) {
+      if (!document.hidden) void clearPrivateNotifications().catch(() => {
+        console.warn("[notifications] private tray recovery deferred");
+      });
+      return;
+    }
+    void sweepNativePrivacy();
   };
   document.addEventListener("visibilitychange", recover);
   const timer = setInterval(recover, 30_000);
   recover();
+  let stopped = false;
   return () => {
+    if (stopped) return;
+    stopped = true;
     clearInterval(timer);
     document.removeEventListener("visibilitychange", recover);
+    nativePrivacyOwners--;
+    if (!nativePrivacyOwners && nativePrivacyChecks.size)
+      void clearPrivateNotifications().catch(()=>console.warn("[notifications] workspace tray cleanup deferred"));
   };
 }
 
@@ -247,6 +297,17 @@ export async function notifyIncomingMessage(
           (hidePreview || !preference("trivo-hide-content", true));
       } catch { /* fail closed */ }
       if ((!allowed || !stillCurrent()) && ownsWithdrawal()) await withdrawNativeNotification(id);
+      else if (allowed && stillCurrent() && recheck && nativePrivacyOwners > 0) {
+        nativePrivacyChecks.set(id, async () => await allowedNow() &&
+          (hidePreview || !preference("trivo-hide-content", true)));
+        if (nativePrivacyChecks.size > 128) {
+          const oldest = nativePrivacyChecks.keys().next().value;
+          if (oldest !== undefined) {
+            nativePrivacyChecks.delete(oldest);
+            if (ownsWithdrawal()) await withdrawNativeNotification(oldest);
+          }
+        }
+      }
     }
   } catch (error) {
     console.warn("[notifications] unable to show notification", error);
