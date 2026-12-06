@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-574](https://github.com/BauRP/project-revival-kit/actions/runs/47682336381) / `017f1f8b161e7190372e14efc41dc5761668de9b` pending на момент входа. Текущий B/A пакет: native pending archive byte-for-byte readback in bounded ranges before rename and rotation; reject changed metadata; committed restored restrictive privacy invalidates existing notifications and dispatch decisions, including partial merge. Историческая общая оценка 99,8% оставлена без увеличения; 16 активных направлений, непроверенные пакеты. ID3 предварительно 99,9% без закрытия, ID8 +0,3 п.п. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-575](https://github.com/BauRP/project-revival-kit/actions/runs/47683194140) / `f07bbf2c3f8cab2407f5059c8fbc6c40ad8e2bf8` pending на момент входа. Текущий B пакет: явное безопасное продолжение частично завершённого переноса аккаунта в текущем WebView, только после повторной аутентификации того же архива и проверки установленной identity; запрет экспорта незавершённого восстановления. Историческая общая оценка 99,8% оставлена без увеличения. ID3 99,9 предварительно, ID2 +0,5 п.п. предварительно. Полное crash recovery между native/IndexedDB и запуском процесса не реализовано; 16 активных направлений и exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -35,7 +35,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 (предыдущий pending +0,1% → 99,9%; added content verification, no 100% before CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 (предыдущий pending +0,1% → 99,9%; content verification and live transfer retry added, no 100% before CI)
 
 **4. Защита сообщений**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
@@ -53,10 +53,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 🟩 +0,3% (предв.) → 67,7%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +0,3% → 67,7%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 🟩 +0,5% (предв.) → 64,8%
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0 (предыдущий pending +0,8% → 64,7%)
@@ -90,7 +90,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,3 п.п. (предв.); ID3 дополнительный критерий без закрытия, общий показатель не увеличен, прежние +0,4 п.п. не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,5 п.п. (предв.); ID3 дополнительный критерий без закрытия, общий показатель не увеличен, прежние +0,4 п.п. не подтверждены.
+
+## 2026-12-06 — продолжение частично завершённого переноса аккаунта
+
+- Build-572 queued / Build-574 cancelled / Build-575 pending at cycle entry. Build-569 remains last confirmed success. Prior code retained.
+- B ID3/2: after successful identity/history commit, failures in restrictive preferences, expiry cleanup, local profile or organization are distinguished from pre-commit failures. A process-local retry fingerprint is set only after transfer commits. Explicit retry must use the exact same encrypted archive (fixed-size chunked SHA-512 fingerprint), authenticate its password/package again, and verify that the installed identity matches. It finishes existing merge steps without reinstalling keys or importing the history twice, then returns identityChanged=true so the existing UI reloads cached state. Manual and automatic export use the same gate and refuse while recovery is incomplete. No password, identity secret or decrypted package retained in the retry checkpoint. Localized partial recovery instruction in ru/kk/en.
+- Focused tests cover same archive, wrong archive/password/current identity, export refusal, retry without duplicate transfer/history and fingerprint range boundary. Seven changed files including docs. Local full runner unavailable; ID2 +0,5 provisional, ID3 remains 99,9 provisional. The checkpoint is deliberately process-local: app termination between stores can still interrupt recovery; no persistent restart marker or native startup barrier yet. Existing stopped transport is not restarted during retry. No new schema, crypto format, permissions or physical-device tasks.
 
 ## 2026-12-06 — проверка содержимого резервной копии и применение приватности
 

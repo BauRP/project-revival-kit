@@ -34,7 +34,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { clearPrivateNotifications, saveNotificationPreference } from "@/lib/notifications";
 import { isNative } from "@/lib/platform";
 import { startNetworkNoise, stopNetworkNoise } from "@/lib/stealth";
-import { exportBackup, importBackup, listAvailableBackups } from "@/lib/backup";
+import { exportBackup, importBackup, listAvailableBackups, hasPendingBackupTransfer } from "@/lib/backup";
 import type { LocalBackupEntry } from "@/lib/backup-files";
 import { isStorageAvailable } from "@/lib/safe-storage";
 import { readNotificationPreference, notificationPreferenceUnavailable } from "@/lib/notification-policy";
@@ -391,7 +391,13 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
           (autoBackupRequested || autoBackupStatus?.enabled ? ". Ежедневные автокопии включены." : ""));
       }
     } catch (error) {
-      setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
+      if (hasPendingBackupTransfer()) {
+        setBackupFeedback(language === "kk" ?
+          "Аккаунт пен хаттар қалпына келтірілді, бірақ операция аяқталмады. Қолданбаны жаппай, сол сақтық көшірмені таңдап, құпиясөзді қайта енгізіңіз." :
+          language === "en" ?
+          "Account and messages were recovered, but restore is incomplete. Keep the app open, select the same backup and enter its password again." :
+          "Аккаунт и переписка восстановлены, но операция не завершена. Не закрывайте приложение, выберите ту же копию и повторно введите пароль.");
+      } else setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
       if (selection) refreshBackupList(v => v + 1);
     } finally {
       setBackupPassword(""); // Never retain a recovery password in UI after use

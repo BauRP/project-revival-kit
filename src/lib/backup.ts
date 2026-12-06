@@ -12,6 +12,7 @@ import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { exportDexieDump, importDexieDump, type DexieDump } from "./dexie-db";
 import { isNative } from "./platform";
 import { encryptBackupV2, decryptBackupV2, type BackupEnvelopeV2 } from "./backup-crypto";
+import { encryptedArchiveFingerprint } from "./backup-transfer-retry";
 import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
@@ -75,6 +76,20 @@ function decryptDump(env: EncryptedEnvelope, password: string): DexieDump {
   } finally { key.fill(0); }
 }
 
+/** A transfer may already have committed the new identity and Dexie
+ * history while another store failed. Keep only a fingerprint in this
+ * WebView, not the password, key material or decrypted backup. A retry must
+ * authenticate the exact same archive before continuing. */
+let pendingTransferFingerprint: string | null = null;
+export function hasPendingBackupTransfer(): boolean {
+  return pendingTransferFingerprint !== null;
+}
+export class BackupTransferIncompleteError extends Error {
+  constructor(cause: unknown) {
+    super("Account and history recovered; finishing restore failed", { cause });
+    this.name = "BackupTransferIncompleteError";
+  }
+}
 export interface BackupExportResult {
   written: "native" | "download";
   path?: string;
@@ -90,7 +105,11 @@ export async function exportBackup(
   password: string,
   filename: string = createDatedBackupFilename(),
 ): Promise<BackupExportResult> {
-  return backupOperationGate.run(() => writeEncryptedBackup(password, filename));
+  return backupOperationGate.run(() => {
+    if (hasPendingBackupTransfer())
+      throw new Error("Finish the pending account restore before creating a backup");
+    return writeEncryptedBackup(password, filename);
+  });
 }
 async function writeEncryptedBackup(password: string, filename: string): Promise<BackupExportResult> {
   if (!isSafeBackupFilename(filename)) throw new Error("Invalid backup filename");
@@ -213,6 +232,9 @@ async function readEncryptedBackup(
   // has independent encrypted-field limits.
   if (json.length > MAX_BACKUP_FILE_BYTES)
     throw new Error("Backup file exceeds supported size");
+  const retryFingerprint = pendingTransferFingerprint;
+  if (retryFingerprint !== null && encryptedArchiveFingerprint(json) !== retryFingerprint)
+    throw new Error("Select the same encrypted backup to finish account recovery");
   const envelope = JSON.parse(json) as EncryptedEnvelope | BackupEnvelopeV2;
   const parsed = envelope.magic === "TRIVO-BACKUP-V2"
     ? JSON.parse(await decryptBackupV2(envelope as BackupEnvelopeV2, password)) as unknown
@@ -223,6 +245,28 @@ async function readEncryptedBackup(
     const { restorePortableOrganization } = await import("./backup-organization");
     await restorePortableOrganization(organization);
   };
+  const finishCommittedTransfer = async (): Promise<{identityChanged:true}> => {
+    try {
+      // All these operations already use monotonic/idempotent merge policies.
+      // Never re-install the identity or re-import history on this retry path.
+      await restorePortableChatPreferences(chatPreferences);
+      await purgeExpiredLocalMessages();
+      if (localProfile) await restoreMyProfileFromBackup(localProfile);
+      await restoreOrganization();
+    } catch (error) {
+      throw new BackupTransferIncompleteError(error);
+    }
+    pendingTransferFingerprint = null;
+    return { identityChanged: true };
+  };
+  if (retryFingerprint !== null) {
+    if (!backedUpIdentity) throw new Error("Pending recovery archive has no identity");
+    // The archive was authenticated again above; confirm that the installed
+    // identity still matches. Never let a mismatching current key be replaced.
+    assertMatchingBackupIdentity(validateIdentityKeys(backedUpIdentity),
+      validateIdentityKeys(await getOrCreateIdentity()));
+    return finishCommittedTransfer();
+  }
   if (backedUpIdentity) {
     const validated = validateIdentityKeys(backedUpIdentity);
     const current = validateIdentityKeys(await getOrCreateIdentity());
@@ -230,19 +274,12 @@ async function readEncryptedBackup(
       assertMatchingBackupIdentity(validated, current);
     } catch (error) {
       if (!options.allowEmptyDeviceIdentityTransfer) throw error;
+      const fingerprint = encryptedArchiveFingerprint(json);
       await restoreIdentityOnFreshDevice(validated, dump);
-      // After the identity and Dexie snapshot are committed, restore the
-      // per-chat privacy preferences under this device's new Keystore.
-      // Fail explicitly on any restore error; no silent loss of blocking.
-      await restorePortableChatPreferences(chatPreferences);
-      // The fresh-device transfer must enforce the SAME disappearing-message
-      // retention policy as an ordinary backup restore. Do not put this into
-      // restoreIdentityOnFreshDevice's rollback catch: once Dexie commits, a
-      // failed cleanup must never roll the identity back over recovered data.
-      await purgeExpiredLocalMessages();
-      if (localProfile) await restoreMyProfileFromBackup(localProfile);
-      await restoreOrganization();
-      return { identityChanged: true };
+      // The identity/history transaction committed. No later failure may
+      // roll it back. Transport was stopped by the transfer flow.
+      pendingTransferFingerprint = fingerprint;
+      return finishCommittedTransfer();
     }
   }
   // Apply the archive's restrictive privacy choices before restored

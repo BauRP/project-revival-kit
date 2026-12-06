@@ -32,7 +32,7 @@ vi.mock("../backup-package", () => ({
   assertMatchingBackupIdentity: calls.assertMatching,
 }));
 
-import { importBackup } from "../backup";
+import { importBackup, exportBackup, hasPendingBackupTransfer, BackupTransferIncompleteError } from "../backup";
 
 const database = {
   schemaVersion: 3, createdAt: 1000,
@@ -93,13 +93,27 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     expect(calls.purgeExpired).not.toHaveBeenCalled();
   });
 
-  it("reports a cleanup failure without rolling back an already committed identity", async () => {
+  it("resumes a committed identity after cleanup failure, only from the same authenticated archive", async () => {
     calls.purgeExpired.mockRejectedValueOnce(new Error("Cannot clean expired messages"));
     await expect(importBackup("password", "TrivoBackup.tvc", {
       allowEmptyDeviceIdentityTransfer: true,
-    })).rejects.toThrow("Cannot clean expired messages");
+    })).rejects.toBeInstanceOf(BackupTransferIncompleteError);
+    expect(hasPendingBackupTransfer()).toBe(true);
+    await expect(exportBackup("password","TrivoBackup.tvc")).rejects.toThrow("Finish the pending account restore");
+    calls.readFile.mockResolvedValueOnce({data:JSON.stringify({magic:"TRIVO-BACKUP-V2",other:true})});
+    await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("same encrypted backup");
+    calls.decrypt.mockRejectedValueOnce(Error("Incorrect password"));
+    await expect(importBackup("wrong","TrivoBackup.tvc")).rejects.toThrow("Incorrect password");
+    // Refuse if the installed identity cannot be re-authenticated.
+    await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Different identity");
     expect(calls.transfer).toHaveBeenCalledOnce();
     expect(calls.importDump).not.toHaveBeenCalled();
+    calls.assertMatching.mockImplementation(()=>undefined);
+    await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
+    expect(hasPendingBackupTransfer()).toBe(false);
+    expect(calls.transfer).toHaveBeenCalledOnce();
+    expect(calls.importDump).not.toHaveBeenCalled();
+    expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
   });
 });
 
