@@ -233,12 +233,13 @@ export function matchesDeclaredAttachmentFormat(
 }
 
 /** Additional bounded checksum verification for explicitly declared Ogg
- * and 7z containers, plus the final XZ stream footer. No decompression, parsing of archive entries or claims
+ * and 7z containers, plus the final XZ stream footer and GZIP member header. No decompression, parsing of archive entries or claims
  * about the safety of the complete file. Large 7z next headers retain the
  * earlier structural checks rather than blocking legitimate large archives. */
 export type AttachmentChecksumRange=
   | {offset:number;length:number;crc:number;kind:"ogg"|"7z"}
-  | {offset:number;length:number;kind:"xz"};
+  | {offset:number;length:number;kind:"xz"}
+  | {offset:number;length:number;kind:"gzip";fileSize:number};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -249,6 +250,8 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     for(let i=27;i<27+header[26];i++)length+=header[i];
     return {offset:0,length,crc:view.getUint32(22,true),kind:"ogg"};
   }
+  if(family==="gzip" && matchesFamily("gzip",header,size))
+    return {offset:0,length:Math.min(size,65536),kind:"gzip",fileSize:size};
   if(family==="xz" && matchesFamily("xz",header,size)){
     const length=Math.min(size,65536);
     return {offset:size-length,length,kind:"xz"};
@@ -262,6 +265,7 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
 }
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
   if(bytes.length!==range.length || bytes.length>65536)return false;
+  if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);
   if(range.kind==="xz"){
     // XZ allows concatenated streams and zero stream padding in multiples
     // of four. Only the final footer is in scope; do not compare its flags
@@ -302,4 +306,42 @@ export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Ui
     for(let bit=0;bit<8;bit++)crc=(crc<<1)^((crc&0x80000000)?0x04c11db7:0);
   }
   return (crc>>>0)===range.crc;
+}
+
+/** RFC 1952: validate only the first member's optional fields and FHCRC.
+ * Do not inflate untrusted data, claim payload CRC validation or reject a
+ * legal filename/comment longer than the bounded inspection window. */
+function matchesGzipMemberHeader(bytes:Uint8Array,size:number):boolean{
+  if(!Number.isSafeInteger(size)||size<20||bytes.length<10||
+      bytes[0]!==31||bytes[1]!==139||bytes[2]!==8||(bytes[3]&224)!==0)return false;
+  const flags=bytes[3];
+  const payloadEnd=size-10; // at least 2 deflate bytes and 8 trailer bytes
+  let pos=10;
+  const room=(n:number)=>pos+n<=payloadEnd;
+  if(flags&4){
+    if(!room(2)||pos+2>bytes.length)return false;
+    const extra=bytes[pos]+256*bytes[pos+1];pos+=2;
+    if(!room(extra))return false;
+    pos+=extra;
+  }
+  for(const flag of [8,16]){
+    if(!(flags&flag))continue;
+    if(!room(1))return false;
+    const end=bytes.indexOf(0,pos);
+    if(end<0)return payloadEnd>bytes.length;
+    if(end>=payloadEnd)return false;
+    pos=end+1;
+  }
+  if(flags&2){
+    if(!room(2))return false;
+    if(pos+2>bytes.length)return payloadEnd>bytes.length;
+    let crc=0xffffffff;
+    for(let i=0;i<pos;i++){
+      crc^=bytes[i];
+      for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    if(((crc^0xffffffff)&65535)!==(bytes[pos]+256*bytes[pos+1]))return false;
+    pos+=2;
+  }
+  return room(0);
 }

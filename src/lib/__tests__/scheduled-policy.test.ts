@@ -554,3 +554,15 @@ it("rejects duplicate and foreign-chat retry selections before changing any sche
     await expect(retryScheduledSelectionBatch(peer,rows,retry,()=>true)).rejects.toThrow();
   expect(retry).not.toHaveBeenCalled();
 });
+
+import { ScheduledBatchHold } from "../scheduled-policy";
+it("holds new attempts until all confirmed page actions finish, even on error",async()=>{
+  const gate=new ScheduledBatchHold(),resume=vi.fn();
+  let release!:()=>void;
+  const pending=gate.run(async()=>{await new Promise<void>(resolve=>{release=resolve;});return 42;},resume);
+  expect(gate.held).toBe(true);
+  await expect(gate.run(async()=>{throw Error("storage");},resume)).rejects.toThrow("storage");
+  expect(gate.held).toBe(true);expect(resume).not.toHaveBeenCalled();
+  release();expect(await pending).toBe(42);
+  expect(gate.held).toBe(false);expect(resume).toHaveBeenCalledOnce();
+});

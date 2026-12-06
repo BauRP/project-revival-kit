@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -6,6 +6,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { isLocalSupportPeer } from "./local-only-peer-policy";
 import { reserveScheduledCancellation } from "./scheduled-cancellation";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
+import { watchTransportResume } from "./transport-startup";
 // Local outbox for Scheduled Send (Turn 2).
 //
 // Persists pending messages in IndexedDB so a page reload doesn't lose them.
@@ -39,6 +40,7 @@ type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>, signal
 
 const writeCooldown = new ScheduledWriteCooldown();
 const attemptLease = new ScheduledAttemptLease();
+const batchHold = new ScheduledBatchHold();
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -46,7 +48,7 @@ let wakeGeneration = 0;
 let closed = false;
 let migrationRunning = false;
 let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
-let foregroundHandler: (() => void) | null = null;
+let stopResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
 // All fire/cancel operations in the same WebView serialize through this mutex.
 let mutationTail: Promise<void> = Promise.resolve();
@@ -447,7 +449,7 @@ let firingDue = false;
 /** Optional traffic yields before a due schedule enters the Tor outbox.
  * A failed database read must not be treated as an idle queue. */
 export async function hasDueScheduledWork(): Promise<boolean> {
-  if (closed || firingDue) return true;
+  if (closed || firingDue || batchHold.held) return true;
   const db = await openDB();
   const now = Date.now();
   return new Promise<boolean>((resolve, reject) => {
@@ -465,7 +467,7 @@ export async function hasDueScheduledWork(): Promise<boolean> {
       }
       cursor.continue();
     };
-    tx.oncomplete = () => resolve(due || firingDue || closed);
+    tx.oncomplete = () => resolve(due || firingDue || closed || batchHold.held);
     tx.onerror = () => reject(tx.error ?? new Error("Cannot inspect scheduled queue"));
     tx.onabort = () => reject(tx.error ?? new Error("Scheduled queue inspection aborted"));
   });
@@ -473,7 +475,7 @@ export async function hasDueScheduledWork(): Promise<boolean> {
 
 /** Resume the existing durable timer and mutex, not a second queue. */
 export function wakeScheduledOutbox(): void {
-  if (closed || typeof window === "undefined") return;
+  if (closed || batchHold.held || typeof window === "undefined") return;
   initializeScheduledOutbox();
   void fireDue().catch(() => {
     console.warn("[outbox] scheduled recovery deferred");
@@ -484,7 +486,7 @@ export function wakeScheduledOutbox(): void {
 async function fireDue() {
   // Only valid, individually authenticated bound Android rows may dispatch.
   // An unrelated malformed or legacy record must not stall valid schedules.
-  if (firingDue || closed) return;
+  if (firingDue || closed || batchHold.held) return;
   firingDue = true;
   ++wakeGeneration;
   if (timer) clearTimeout(timer);
@@ -493,7 +495,7 @@ async function fireDue() {
   const now = Date.now();
   const items = await dueScheduledBatch(now);
   for (const item of items) {
-    if (closed) break;
+    if (closed || batchHold.held) break;
     if (scheduledMaintenanceWakeAt(item, now) > now) break;
     // A backwards clock adjustment during a long batch must not release future items.
     if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
@@ -501,7 +503,7 @@ async function fireDue() {
     const signal = attemptLease.begin(item);
     try {
       await serialized(async () => {
-        if (closed || signal.aborted) return;
+        if (closed || signal.aborted || batchHold.held) return;
         // A user may have cancelled this schedule after listOutbox().
         const current = await tx<ScheduledItem | undefined>(
           "readonly", (store) => store.get(item.id) as IDBRequest<ScheduledItem | undefined>,
@@ -654,14 +656,14 @@ async function fireDue() {
 }
 
 function scheduleNextWake() {
-  if (typeof window === "undefined" || closed || firingDue) return;
+  if (typeof window === "undefined" || closed || firingDue || batchHold.held) return;
   const generation = ++wakeGeneration;
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
   void nextScheduledWake().then((wake) => {
-    if (generation !== wakeGeneration || closed || firingDue || wake === null) return;
+    if (generation !== wakeGeneration || closed || firingDue || batchHold.held || wake === null) return;
     const delay = Math.max(0, wake - Date.now());
     // Cap at 60s so we re-evaluate periodically (handles registerSender races).
     timer = setTimeout(() => void fireDue().catch((error) => {
@@ -669,7 +671,7 @@ function scheduleNextWake() {
       scheduleNextWake();
     }), Math.min(delay, 60_000));
   }).catch((error) => {
-    if (generation !== wakeGeneration || closed || firingDue) return;
+    if (generation !== wakeGeneration || closed || firingDue || batchHold.held) return;
     console.error("[outbox] unable to read pending messages", error);
     timer = setTimeout(scheduleNextWake, 30_000);
   });
@@ -683,11 +685,7 @@ export async function closeScheduledOutbox(): Promise<void> {
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
   if (timer) { clearTimeout(timer); timer = null; }
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
-  if (foregroundHandler && typeof document !== "undefined") {
-    document.removeEventListener("visibilitychange", foregroundHandler);
-    if (typeof window !== "undefined") window.removeEventListener("pageshow",foregroundHandler);
-    foregroundHandler = null;
-  }
+  stopResume?.();stopResume=null;
   senders.clear();
   writeCooldown.clear();
   scheduleListeners.clear();
@@ -762,12 +760,7 @@ if (typeof window !== "undefined") {
   scheduleNextWake();
   // Android may suspend timers when the WebView is backgrounded. Recover
   // overdue scheduled messages immediately upon returning to the foreground.
-  foregroundHandler = () => {
-    if (closed || document.hidden) return;
-    wakeScheduledOutbox();
-  };
-  document.addEventListener("visibilitychange", foregroundHandler);
-  window.addEventListener("pageshow",foregroundHandler);
+  stopResume=watchTransportResume(document,window,wakeScheduledOutbox);
   // A committed block/unblock preference wakes due work, but cannot reset
   // the stored retry deadline or bypass the authenticated send admission.
   stopPrivacyWake = subscribePrivacyChanges(wakeScheduledOutbox);
@@ -883,10 +876,16 @@ export async function retryChatSchedule(selection: ScheduledListEntry): Promise<
 
 export async function cancelChatSchedulePage(chatId:string, entries:readonly ScheduledListEntry[],
   active:()=>boolean) {
-  return cancelScheduledSelectionBatch(chatId,entries,cancelChatSchedule,()=>!closed&&active());
+  return batchHold.run(
+    ()=>cancelScheduledSelectionBatch(chatId,entries,cancelChatSchedule,()=>!closed&&active()),
+    wakeScheduledOutbox);
+
 }
 
 export async function retryChatSchedulePage(chatId:string, entries:readonly ScheduledListEntry[],
   active:()=>boolean) {
-  return retryScheduledSelectionBatch(chatId,entries,retryChatSchedule,()=>!closed&&active());
+  return batchHold.run(
+    ()=>retryScheduledSelectionBatch(chatId,entries,retryChatSchedule,()=>!closed&&active()),
+    wakeScheduledOutbox);
+
 }

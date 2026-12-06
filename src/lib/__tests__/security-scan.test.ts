@@ -529,3 +529,22 @@ it("checks XZ footer CRC and bounds without decompression, including concatenate
   const bad=last.slice();bad[bad.length-12]^=1;
   expect(await safe(first,bad)).toBe(false);
 });
+
+it("checks GZIP optional fields and header CRC without decompressing the payload",async()=>{
+  // Empty DEFLATE stream with an RFC1952 filename, comment and FHCRC.
+  const head=[31,139,8,26,0,0,0,0,0,255,97,0,98,0];
+  let crc=0xffffffff;
+  for(const byte of head){crc^=byte;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+  crc=(crc^0xffffffff)>>>0;
+  const good=new Uint8Array([...head,crc&255,(crc>>>8)&255,3,0,0,0,0,0,0,0,0,0]);
+  const scan=async(bytes:Uint8Array)=>(await inspectAttachmentBlob("data.gz","application/gzip",
+    new Blob([bytes.slice().buffer as ArrayBuffer]))).safe;
+  expect(await scan(good)).toBe(true);
+  const corrupt=good.slice();corrupt[10]=99;
+  expect(await scan(corrupt)).toBe(false);
+  expect(await scan(good.slice(0,16))).toBe(false);
+  const badExtra=new Uint8Array([31,139,8,4,0,0,0,0,0,255,255,255,3,0,0,0,0,0,0,0,0,0]);
+  expect(await scan(badExtra)).toBe(false);
+  const missingName=new Uint8Array([31,139,8,8,0,0,0,0,0,255,97,98,3,0,0,0,0,0,0,0,0,0]);
+  expect(await scan(missingName)).toBe(false);
+});

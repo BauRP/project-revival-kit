@@ -508,3 +508,19 @@ export async function retryScheduledSelectionBatch(
   const {changed,...rest}=await applyScheduledSelectionBatch(chatId,selected,retry,active);
   return {retried:changed,...rest};
 }
+
+/** A confirmed page action temporarily prevents new scheduled attempts.
+ * It cannot recall a send that was already admitted or committed. Multiple
+ * overlapping callers share the hold; only the last exit wakes the owner. */
+export class ScheduledBatchHold {
+  private count=0;
+  get held():boolean{return this.count>0;}
+  async run<T>(work:()=>Promise<T>,resume:()=>void):Promise<T>{
+    this.count++;
+    try{return await work();}
+    finally{
+      this.count--;
+      if(!this.held)resume();
+    }
+  }
+}
