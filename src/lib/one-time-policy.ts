@@ -109,3 +109,27 @@ export function completeOneTimeConsumption<T>(onConsumed: () => void,
   assertActive();
   return reveal();
 }
+
+/** Stop waiting for pre-consumption work on cancellation. The shared Tor
+ * download may finish normally, but cannot authorize this cancelled view.
+ * Never use this to race a transaction which may already have committed. */
+export function awaitOneTimePreparation<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((resolve,reject)=>{
+    let settled=false;
+    const abort=()=>{
+      if(settled)return;
+      settled=true;signal.removeEventListener("abort",abort);
+      reject(new Error("One-time viewing cancelled"));
+    };
+    signal.addEventListener("abort",abort,{once:true});
+    if(signal.aborted)abort();
+    void work.then(value=>{
+      if(settled)return;
+      settled=true;signal.removeEventListener("abort",abort);resolve(value);
+    },error=>{
+      if(settled)return;
+      settled=true;signal.removeEventListener("abort",abort);reject(error);
+    });
+  });
+}

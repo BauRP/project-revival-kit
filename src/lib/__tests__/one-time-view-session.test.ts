@@ -44,3 +44,10 @@ describe("one-time viewer session", () => {
     expect(released).toBe(true);
   });
 });
+
+it("cancellation invalidates the preparation signal before releasing window protection",async()=>{
+  const session=new OneTimeViewSession(async()=>{},()=>{});
+  await session.protect();expect(session.signal.aborted).toBe(false);
+  session.cancel();expect(session.signal.aborted).toBe(true);
+  await session.release();expect(session.signal.aborted).toBe(true);
+});

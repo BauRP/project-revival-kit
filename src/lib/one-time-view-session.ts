@@ -13,6 +13,8 @@ export function oneTimeViewKind(mime: unknown, type: unknown): "image" | "video"
 
 export class OneTimeViewSession {
   active = true;
+  private readonly cancellation = new AbortController();
+  get signal(): AbortSignal { return this.cancellation.signal; }
   private protection: Promise<void> | null = null;
   private released: Promise<void> | null = null;
   constructor(private readonly setSecure: (enabled: boolean) => Promise<void>,
@@ -25,7 +27,7 @@ export class OneTimeViewSession {
     if (!this.protection) this.protection = Promise.resolve().then(() => this.setSecure(true));
     return this.protection;
   }
-  cancel(): void { this.active = false; }
+  cancel(): void { this.active = false; this.cancellation.abort(); }
   release(): Promise<void> {
     this.cancel();
     if (!this.released) {

@@ -221,6 +221,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [viewerMessage, setViewerMessage] = useState<Message | null>(null);
   const viewerUrlRef = useRef<string | null>(null);
   const openingOneTimeRef = useRef(false);
+  const [oneTimePhase,setOneTimePhase] = useState<"opening" | "cancelling" | null>(null);
   const oneTimeSessionRef = useRef<OneTimeViewSession | null>(null);
   const [scheduleScope, setScheduleScope] = useState<string | null>(null);
   const [callType, setCallType] = useState<"audio" | "video" | null>(null);
@@ -1283,6 +1284,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
 
   const closeOneTimeMessage = useCallback(() => {
     oneTimeSessionRef.current?.cancel();
+    if (openingOneTimeRef.current) setOneTimePhase("cancelling");
     const url = viewerUrlRef.current;
     viewerUrlRef.current = null;
     if (url) URL.revokeObjectURL(url);
@@ -1295,13 +1297,14 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         msg.oneTimeConsumed || document.hidden) return;
     const kind = oneTimeViewKind(msg.media.mimeType, msg.media.type);
     if (!kind) {
-      toast({ title: "Этот тип одноразового вложения пока не поддерживается", variant: "destructive" });
+      toast({ title: language === "kk" ? "Бұл бір реттік тіркеме түріне қолдау жоқ" : language === "en" ? "Unsupported one-time attachment type" : "Этот тип одноразового вложения пока не поддерживается", variant: "destructive" });
       return;
     }
     const session = acquireOneTimeView();
     if (!session) return;
     oneTimeSessionRef.current = session;
     openingOneTimeRef.current = true;
+    setOneTimePhase("opening");
     const fileId = msg.media.fileId;
     let displayed = false;
     try {
@@ -1309,7 +1312,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       session.assertActive();
       const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
         () => session.assertActive(), () => setMessages(previous => previous.map(item =>
-          item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)));
+          item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)),session.signal);
       if (!session.active || document.hidden) {
         URL.revokeObjectURL(isolatedUrl);
         return;
@@ -1320,10 +1323,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     } catch (error) {
       if (session.active) {
         console.error("[one-time] cannot securely open attachment", error);
-        toast({ title: "Не удалось безопасно открыть одноразовое вложение", variant: "destructive" });
+        toast({ title: language === "kk" ? "Бір реттік тіркемені қауіпсіз ашу мүмкін болмады" : language === "en" ? "Unable to open one-time attachment securely" : "Не удалось безопасно открыть одноразовое вложение", variant: "destructive" });
       }
     } finally {
       openingOneTimeRef.current = false;
+      setOneTimePhase(null);
       if (!displayed) releaseOneTimeSession();
     }
   };
@@ -1629,6 +1633,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
         <OneTimeMediaBubble
           consumed={msg.oneTimeConsumed}
           sent={msg.sent}
+          busy={oneTimePhase !== null || !!viewerMessage}
           onOpen={() => { void openOneTimeMessage(msg); }}
         />
       );
@@ -2716,7 +2721,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       />
 
       <OneTimeViewer
-        open={!!viewerMessage}
+        open={!!viewerMessage || oneTimePhase === "opening"}
+        pending={oneTimePhase === "opening" && !viewerMessage}
         url={viewerMessage?.media?.url || ""}
         mediaType={
           oneTimeViewKind(viewerMessage?.media?.mimeType, viewerMessage?.media?.type) ?? "file"

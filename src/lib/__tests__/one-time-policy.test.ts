@@ -116,3 +116,19 @@ it("publishes durable consumption even when the viewing lease was cancelled",()=
   expect(seen).toEqual(["consumed"]);
   expect(completeOneTimeConsumption(()=>{throw Error("observer");},()=>{},()=>"private URL")).toBe("private URL");
 });
+
+import { awaitOneTimePreparation } from "../one-time-policy";
+it("cancels pending preparation promptly and discards eventual shared download completion",async()=>{
+  const controller=new AbortController();
+  let finish!:(value:string)=>void;
+  const work=new Promise<string>(resolve=>{finish=resolve;});
+  const waiting=awaitOneTimePreparation(work,controller.signal);
+  controller.abort();
+  await expect(waiting).rejects.toThrow("cancelled");
+  finish("not displayed");await work;
+  await expect(awaitOneTimePreparation(Promise.resolve("ready"),new AbortController().signal)).resolves.toBe("ready");
+});
+it("handles cancellation of already rejected preparation without an unhandled rejection",async()=>{
+  const controller=new AbortController();controller.abort();
+  await expect(awaitOneTimePreparation(Promise.reject(Error("late failure")),controller.signal)).rejects.toThrow("cancelled");
+});

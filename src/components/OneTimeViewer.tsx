@@ -9,16 +9,20 @@
 
 import { Eye, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface OneTimeViewerProps {
   open: boolean;
+  pending?: boolean;
   url: string;
   mediaType: "image" | "video" | "audio" | "file";
   onClose: () => void;
 
 }
 
-const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) => {
+const OneTimeViewer = ({ open, pending = false, url, mediaType, onClose }: OneTimeViewerProps) => {
+  const { language } = useLanguage();
+  const copy = language === "kk" ? {title:"Бір рет көру",close:"Жабу",cancel:"Бас тарту",loading:"Қауіпсіз ашу…",hint:"Жапқаннан кейін қайта ашылмайды",wait:"Көру алдында жүктеуді тоқтатуға болады",unsupported:"Бұл тіркеме түріне қолдау жоқ"} : language === "en" ? {title:"View once",close:"Close",cancel:"Cancel",loading:"Opening securely…",hint:"Cannot be opened again after closing",wait:"You can cancel before viewing",unsupported:"Unsupported one-time media"} : {title:"Одноразовый просмотр",close:"Закрыть",cancel:"Отмена",loading:"Безопасное открытие…",hint:"После закрытия повторный просмотр невозможен",wait:"До просмотра можно отменить открытие",unsupported:"Этот тип вложения не поддерживается"};
   const dismissed = useRef(false);
   useEffect(() => {
     if (open) dismissed.current = false;
@@ -48,7 +52,7 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
           className="fixed inset-0 z-[100] bg-black flex items-center justify-center overflow-hidden"
           onClick={handleDismiss}
           role="dialog"
-          aria-label="One-time view media"
+          aria-label={copy.title}
           style={{
             // Best-effort screenshot deterrent (true FLAG_SECURE is native).
             WebkitUserSelect: "none",
@@ -60,7 +64,7 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
           <div className="absolute top-0 left-0 right-0 px-4 pt-[max(env(safe-area-inset-top),16px)] pb-3 flex items-center justify-between bg-gradient-to-b from-black/80 to-transparent">
             <div className="flex items-center gap-2 text-[#00FFFF]">
               <Eye size={18} />
-              <span className="text-xs uppercase tracking-wider font-semibold">View once</span>
+              <span className="text-xs uppercase tracking-wider font-semibold">{copy.title}</span>
             </div>
             <button
               type="button"
@@ -69,7 +73,7 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
                 handleDismiss();
               }}
               className="p-2 rounded-full bg-white/5 text-white"
-              aria-label="Close"
+              aria-label={pending ? copy.cancel : copy.close}
             >
               <X size={20} />
             </button>
@@ -79,7 +83,12 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
             className="max-w-[100vw] max-h-[100vh] flex items-center justify-center p-4"
             onClick={(e) => e.stopPropagation()}
           >
-            {mediaType === "image" ? (
+            {pending ? (
+              <div role="status" className="text-center text-white/80 space-y-4">
+                <p>{copy.loading}</p>
+                <button type="button" onClick={handleDismiss} className="rounded-lg border border-white/30 px-4 py-2">{copy.cancel}</button>
+              </div>
+            ) : mediaType === "image" ? (
               <img
                 src={url}
                 alt=""
@@ -105,13 +114,13 @@ const OneTimeViewer = ({ open, url, mediaType, onClose }: OneTimeViewerProps) =>
                 ref={(element) => { element?.setAttribute("disableremoteplayback", ""); }}
                 onEnded={handleDismiss} onError={handleDismiss} />
             ) : (
-              <div className="text-white/70 text-sm">Unsupported one-time media</div>
+              <div className="text-white/70 text-sm">{copy.unsupported}</div>
             )}
           </div>
 
           <div className="absolute bottom-0 left-0 right-0 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3 text-center bg-gradient-to-t from-black/80 to-transparent">
             <p className="text-[11px] text-white/50 uppercase tracking-wider">
-              Tap anywhere to close — media will be deleted
+              {pending ? copy.wait : copy.hint}
             </p>
           </div>
         </div>

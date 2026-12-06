@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571 cancelled, их код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3` queued на момент входа. Текущий D пакет: повторный явный запрос камеры/микрофона после ошибки, локализованные причины отказа и статусы записи, проверка live required tracks до начала/финализации, безопасное освобождение ресурсов. Предварительно 99,8% (накопленно +0,4 п.п. от Build-569, текущий +0,1); exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571 cancelled, их код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-573](https://github.com/BauRP/project-revival-kit/actions/runs/47681044163) / `cef205e5253f31aa514639fc21f30450f3158bcb` pending на момент входа. Текущий B пакет: cancellable one-time preparation, pending viewer and localized states, release of abandoned protected view without waiting for a shared download; durable burn remains authoritative. Предварительная историческая общая оценка 99,8% оставлена без увеличения: 16 активных направлений и непроверенные пакеты, оценка не показатель готовности к выпуску. ID14 +0,8 п.п. предварительно. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **99,4%**, Build-569 success. Предварительно **99,8%** (+0,1 п.п. текущего пакета, +0,3 п.п. предыдущих непроверенных пакетов); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными.
+> Подтверждённая историческая инженерная оценка **99,4%**, Build-569 success. Предварительно **99,8%**, без нового общего начисления; exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -50,7 +50,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 0 (предыдущий pending +0,1% → 78,9%)
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 🟩 +0,8% (предв.) → 72,4%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
 
 **9. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0
@@ -59,7 +59,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 🟩 +0,8% (предв.) → 64,7%
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0
@@ -77,7 +77,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0 (предыдущий pending +0,5% → 47,8%)
 
 **17. Android 7–17**  
-`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 🟩 +0,3% (предв.) → 30,7%
+`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
 
 **18. Маскировка трафика**  
 `▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 0
@@ -90,7 +90,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** +0,1 п.п. (предв.); предыдущие +0,3 п.п. не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID14 +0,8 п.п. (предв.); общий показатель не увеличен, прежние +0,4 п.п. не подтверждены.
+
+## 2026-12-06 — отменяемое открытие одноразовых вложений
+
+- Build-572 queued / Build-573 pending at cycle entry; Build-569 remains last confirmed success. No new CI confirmation.
+- B ID14: one-time viewer displays a cancellable pending state before exposing media, and disables competing opens while a current request is processing. The view session has a cancellation signal; pre-consumption preparation can stop waiting for a shared Tor download without cancelling unrelated consumers. Late preparation cannot start consumption or create a viewing URL. Existing final transaction, authenticated parent check and durable tombstone still control single-use consumption; cancellation after the transaction began is not a promise of restoration. Native protection lease remains serialized; no forced release while native enable is outstanding.
+- Localized pending, cancelled/opened controls, unsupported attachment and secure-open failures in ru/kk/en. Three focused test cases (late preparation, pre-aborted rejected preparation, session cancellation signal). 10 files including docs. Local full CI unavailable. ID14 +0,8 provisional; historical global estimate held at 99,8 rather than approaching 100 while 16 directions remain. No new schema or protocol, no native permission changes. Shared download can finish locally; cancellation does not undo committed consumption.
 
 ## 2026-12-06 — повторный запрос камеры и восстановление записи
 
