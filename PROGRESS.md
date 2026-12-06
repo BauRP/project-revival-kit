@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-568](https://github.com/BauRP/project-revival-kit/actions/runs/47600723085) / `d18f151453766b24c175884ee312a65668e4456f`, success, 99,3%. [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb` queued; [Build-570](https://github.com/BauRP/project-revival-kit/actions/runs/47669116104) / `5c5755c4eca0cc230c891d0c97cb2b136ee15b03` pending при входе в цикл, оба прироста предварительные. Текущий A пакет: bounded metadata-only diagnostics of native receive/ACK, coherent local outgoing/raw receive counts and scheduled count; session-scoped UI, manual recovery using existing lanes, committed privacy change wakes existing due dispatch/schedule. Предварительно 99,6% (накопленно +0,3 п.п., текущий +0,1); exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-568](https://github.com/BauRP/project-revival-kit/actions/runs/47600723085) / `d18f151453766b24c175884ee312a65668e4456f`, success, 99,3%. [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) queued, [Build-570](https://github.com/BauRP/project-revival-kit/actions/runs/47669116104) cancelled, [Build-571](https://github.com/BauRP/project-revival-kit/actions/runs/47672248176) / `9fcd22a975a6e6a1989886a6bb80d3be581332b6` pending при входе в цикл. Изменения отменённого запуска входят в последующий HEAD; не считать их проверенными. Текущий C пакет: восстановление актуального профиля и долговременных намерений реакций после успешного явного снятия блокировки, через прежние readiness/retry lanes; сохраняется backoff. Предварительно 99,7% (накопленно +0,4 п.п., текущий +0,1); exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **99,3%**, Build-568 success. Предварительно **99,6%** (+0,1 п.п. текущего пакета, +0,2 п.п. предыдущих pending CI); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **99,3%**, Build-568 success. Предварительно **99,7%** (+0,1 п.п. текущего пакета, +0,3 п.п. предыдущих непроверенных пакетов); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -41,13 +41,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 🟩 +0,2% (предв.) → 92,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 0 (предыдущий pending +0,2% → 92,8%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,6%** · 🟩 +0,1% (предв.) → 78,9% (включая предыдущий pending +0,2%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,6%** · 0 (предыдущие pending +0,3% → 78,9%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0
@@ -65,13 +65,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 🟩 +0,5% (предв.) → 55,8%
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,1%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,1%** · 🟩 +0,5% (предв.) → 50,6%
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 🟩 +0,8% (предв.) → 49,3%
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0 (предыдущий pending +0,8% → 49,3%)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0 (предыдущий pending +0,5% → 47,8%)
@@ -90,7 +90,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 99,3% · **Предварительная:** 99,6% · **Прирост текущего пакета:** +0,1 п.п. (предв.); предыдущие +0,2 п.п. pending.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 99,3% · **Предварительная:** 99,7% · **Прирост текущего пакета:** +0,1 п.п. (предв.); предыдущие +0,3 п.п. не подтверждены.
+
+## 2026-12-06 — восстановление профилей и реакций после снятия блокировки
+
+- Build-569 queued / Build-570 cancelled / Build-571 pending at cycle entry. Descendant contains prior code, but verification remains pending.
+- C ID10/11: explicit committed unblock (blocked=false) publishes a distinct process-local wake without peer ID, message or profile content. General privacy changes do not trigger this extra scan. Profile readiness recovery requests its current owner only, uses current protected revision, existing membership/revocation checks, bounded per-peer publication and coalescing/backoff. Reaction workspace monitor wakes existing durable intent recovery on unblock and removes its subscription on stop; peer/periodic/unblock wakes respect a failed scan's existing retry timer. No new sender, protocol, key, storage format, permission or disclosure authority.
+- Three focused tests (signal isolation/listener failure/unsubscribe, profile current-owner recovery, reaction retry preservation); local full runner unavailable. 11 files including docs. ID11 +0,5; ID10 +0,5; overall +0,1 p.p. provisional. Remaining: full end-to-end delivery confirmation, autonomous outbound after WebView destruction, other agreed A–F criteria. Do not claim release readiness or completed CI. No physical device tasks.
 
 ## 2026-12-06 — диагностика и возобновление очередей Tor
 

@@ -48,6 +48,8 @@ export function createReactionRecoveryLoop(
   };
   return {
     tick,
+    /** External wakes must not defeat the bounded retry after a failed scan. */
+    wake() { if (retry === undefined) tick(); },
     setReady(next: boolean) {
       if (!active || next === ready) return;
       ready = next;

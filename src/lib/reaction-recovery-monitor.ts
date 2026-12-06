@@ -3,6 +3,7 @@ import { isTorNativeAvailable } from "./tor-native";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { recoverPendingReactionSync } from "./reactions";
 import { createReactionRecoveryLoop } from "./reaction-recovery-loop";
+import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 
 /** Recover pending durable reaction events without reopening a conversation. */
 export function startReactionRecoveryMonitor(self: string): () => void {
@@ -13,13 +14,15 @@ export function startReactionRecoveryMonitor(self: string): () => void {
   );
   const offStatus = onionOnStatus(createTorReadinessObserver(owner => loop.setReady(owner === self), self));
   const offPeer = onionOnConnectionChange((_peer, connected) => {
-    if (connected) loop.tick();
+    if (connected) loop.wake();
   });
-  const timer = setInterval(loop.tick, 60_000);
+  const offPermission = subscribeOutboundPermissionChanges(loop.wake);
+  const timer = setInterval(loop.wake, 60_000);
   return () => {
     loop.stop();
     clearInterval(timer);
     offStatus();
     offPeer();
+    offPermission();
   };
 }

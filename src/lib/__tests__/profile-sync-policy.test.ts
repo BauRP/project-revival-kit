@@ -230,3 +230,17 @@ it("coalesces requests during a failed profile pass into its bounded retry",asyn
     ready(null);expect(vi.getTimerCount()).toBe(0);
   } finally {vi.useRealTimers();}
 });
+
+it("resumes the current profile after an unblock without inventing readiness",async()=>{
+  vi.useFakeTimers();
+  try {
+    const recover=vi.fn().mockResolvedValue(undefined);
+    const ready=createProfileRecovery(recover,()=>{});
+    ready.requestCurrent();expect(recover).not.toHaveBeenCalled();
+    ready("owner");await vi.advanceTimersByTimeAsync(0);
+    ready.requestCurrent();await vi.advanceTimersByTimeAsync(0);
+    expect(recover.mock.calls.map(call=>call[0])).toEqual(["owner","owner"]);
+    ready(null);ready.requestCurrent();await vi.advanceTimersByTimeAsync(0);
+    expect(recover).toHaveBeenCalledTimes(2);
+  } finally {vi.useRealTimers();}
+});

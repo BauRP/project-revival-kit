@@ -20,6 +20,7 @@ import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChan
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
+import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -424,6 +425,10 @@ onionOnStatus(createTorReadinessObserver(owner => {
   profileReconnectGate.reset();
   recoverProfileOnReady(owner);
 }));
+// A profile edit made while a contact was blocked may have no outbox row.
+// Re-read the current protected revision after explicit unblock; the
+// existing recovery lane coalesces requests and checks membership again.
+subscribeOutboundPermissionChanges(recoverProfileOnReady.requestCurrent);
 
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "profile_update") return;

@@ -111,3 +111,18 @@ it("backs off after a failed reaction scan even with coalesced peer wakes",async
     await vi.advanceTimersByTimeAsync(1);expect(recover).toHaveBeenCalledTimes(2);
   } finally {loop.stop();vi.useRealTimers();}
 });
+
+it("unblock and peer wakes recover without reconnect but preserve failed-scan backoff",async()=>{
+  vi.useFakeTimers();
+  const recover=vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error("busy")).mockResolvedValue(undefined);
+  const loop=createReactionRecoveryLoop(recover,vi.fn());
+  try {
+    loop.wake();await flush();expect(recover).not.toHaveBeenCalled();
+    loop.setReady(true);await flush();expect(recover).toHaveBeenCalledTimes(1);
+    loop.wake();await flush();expect(recover).toHaveBeenCalledTimes(2);
+    loop.wake();loop.wake();await vi.advanceTimersByTimeAsync(4999);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);expect(recover).toHaveBeenCalledTimes(3);
+    loop.stop();loop.wake();await flush();expect(recover).toHaveBeenCalledTimes(3);
+  } finally {loop.stop();vi.useRealTimers();}
+});

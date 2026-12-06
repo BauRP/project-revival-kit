@@ -1,6 +1,6 @@
 import { dbGet, dbPut, dbUpdateStrict } from "@/lib/storage";
 import { platform } from "@/lib/platform";
-import { publishPrivacyChange } from "./privacy-change-signal";
+import { publishPrivacyChange, publishOutboundPermissionChange } from "./privacy-change-signal";
 
 export type DisappearingDuration = "1h" | "6h" | "12h" | "24h" | "off";
 
@@ -114,6 +114,7 @@ export async function saveChatPreferences(
     await dbPut("settings", preferenceKey(chatId), valid);
   }
   publishPrivacyChange();
+  if (valid.blocked === false) publishOutboundPermissionChange();
 }
 
 export async function updateChatPreferences(
@@ -127,6 +128,7 @@ export async function updateChatPreferences(
     const result = await updateProtectedChatPreferences(chatId,
       (current) => validateChatPreferenceState({ ...current, ...patch }));
     publishPrivacyChange();
+    if (patch.blocked === false && result.blocked === false) publishOutboundPermissionChange();
     return result;
   }
   const result = await dbUpdateStrict<ChatPreferenceState>(
@@ -136,6 +138,7 @@ export async function updateChatPreferences(
     }),
   );
   publishPrivacyChange();
+  if (patch.blocked === false && result.blocked === false) publishOutboundPermissionChange();
   return result;
 }
 

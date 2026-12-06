@@ -196,11 +196,13 @@ export function createProfileRecovery(
   // An edit/reconnect publication can fail after the readiness pass already
   // succeeded. Request a new durable scan without manufacturing a reconnect
   // or interrupting an existing backoff. Foreign/offline requests are ignored.
+  const requestRetry = (expectedOwner: string) => {
+    if (owner === null || owner !== expectedOwner || retry !== undefined) return;
+    pending = true;
+    void drain();
+  };
   return Object.assign(setReady, {
-    requestRetry(expectedOwner: string) {
-      if (owner === null || owner !== expectedOwner || retry !== undefined) return;
-      pending = true;
-      void drain();
-    },
+    requestRetry,
+    requestCurrent() { if (owner !== null) requestRetry(owner); },
   });
 }
