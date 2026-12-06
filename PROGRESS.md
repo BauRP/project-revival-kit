@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Текущий C/A пакет: committed explicit contact addition/revocation wakes current profile and reaction recovery, invalidates affected peer's pending profile flights and cache; reaction network/foreground wake. ID10 +1,0, ID11 +0,5 п.п. предварительно; ID8 contact revocation privacy integration без отдельного начисления. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. [Build-580](https://github.com/BauRP/project-revival-kit/actions/runs/47714817061) / `a6cd593b2e356d82898fb727966e60d86bac724c` pending на момент входа. Предыдущий C/A пакет (ID10 +1,0, ID11 +0,5 п.п.) сохранён, не подтверждён. Текущий A/F пакет: массовое ускорение допустимых повторов расписания через существующий authenticated retry и проверка финального XZ footer; ID4 +0,8 и ID9 +0,8 п.п. предварительно. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -47,7 +47,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,9%** · 0 (предыдущий pending +1,2% → 80,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,9%** · 🟩 +0,8% (предв.; предыдущий pending +1,2% → 80,9% суммарно)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
@@ -65,16 +65,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0 (предыдущий pending +1,2% → 62,8%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,8%** · 🟩 +0,5% (предв.) → 56,3%
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,8%** · 0 (предыдущий pending +0,5% → 56,3%)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,6%** · 🟩 +1,0% (предв.) → 51,6%
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,6%** · 0 (предыдущий pending +1,0% → 51,6%)
 
 **15. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0 (предыдущий pending +0,4% → 49,7%)
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,8%** · 0 (предыдущий pending +1,0% → 48,8%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,8%** · 🟩 +0,8% (предв.; предыдущий pending +1,0% → 49,6% суммарно)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID10 +1,0; ID11 +0,5 п.п. (предв.); ID8 integration without separate points; общий показатель не увеличен, пакеты 573+ не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,8; ID9 +0,8 п.п. (предв.); общий показатель не увеличен, пакеты 573+ не подтверждены.
+
+## 2026-12-07 — массовый повтор расписания и проверка XZ footer
+
+- Build-572 remains confirmed success; Build-579 queued and Build-580 pending at entry. Prior code and pending growth retained, no artificial overall growth. Feature-first 80/20.
+- A ID4: ScheduleSheet offers a confirmed batch retry of eligible schedules on the displayed page (maximum 30), using the same bounded selection validator and existing authenticated retry operation for each row. Preserves original ID, scheduled time, expiry, attempt count and cooldown. Changed/failed/unavailable/skipped are independent results; closing or leaving the page stops new operations. New/future schedules are excluded, no new durable sender. Page resets on scope change. ID4 +0,8 provisional.
+- F ID9: bounded XZ final stream footer verification checks magic, flags, CRC32, backward index range and zero padding alignment. Concatenated streams may use different check algorithms. Up to 64 KiB suffix via existing cancellable reader; long padding that hides the footer retains header-only verification. No decompression, index parsing, full data checksum or malware detection claim. ID9 +0,8 provisional.
+- Three targeted regression cases for retry selection, cancellation and real XZ container samples; local dependency/Android runner unavailable, exact code CI required. No physical device tasks, no new protocol/schema/keys/dependencies or changes to paused/closed directions. Autonomous outbound after destroyed WebView and durable transfer recovery remain open.
 
 ## 2026-12-07 — синхронизация после повторного добавления контакта и возврата сети
 

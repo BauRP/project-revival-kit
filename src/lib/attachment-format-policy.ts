@@ -233,10 +233,12 @@ export function matchesDeclaredAttachmentFormat(
 }
 
 /** Additional bounded checksum verification for explicitly declared Ogg
- * and 7z containers. No decompression, parsing of archive entries or claims
+ * and 7z containers, plus the final XZ stream footer. No decompression, parsing of archive entries or claims
  * about the safety of the complete file. Large 7z next headers retain the
  * earlier structural checks rather than blocking legitimate large archives. */
-export type AttachmentChecksumRange={offset:number;length:number;crc:number;kind:"ogg"|"7z"};
+export type AttachmentChecksumRange=
+  | {offset:number;length:number;crc:number;kind:"ogg"|"7z"}
+  | {offset:number;length:number;kind:"xz"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -247,6 +249,10 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     for(let i=27;i<27+header[26];i++)length+=header[i];
     return {offset:0,length,crc:view.getUint32(22,true),kind:"ogg"};
   }
+  if(family==="xz" && matchesFamily("xz",header,size)){
+    const length=Math.min(size,65536);
+    return {offset:size-length,length,kind:"xz"};
+  }
   if(family==="7z" && matchesFamily("7z",header,size)){
     const offset=32+view.getUint32(16,true)*0x100000000+view.getUint32(12,true);
     const length=view.getUint32(24,true)*0x100000000+view.getUint32(20,true);
@@ -256,6 +262,30 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
 }
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
   if(bytes.length!==range.length || bytes.length>65536)return false;
+  if(range.kind==="xz"){
+    // XZ allows concatenated streams and zero stream padding in multiples
+    // of four. Only the final footer is in scope; do not compare its flags
+    // with the first header or reject long legitimate padding.
+    let end=bytes.length;
+    while(end>0 && bytes[end-1]===0)end--;
+    if((bytes.length-end)%4!==0 && end!==0)return false;
+    const fileSize=range.offset+bytes.length;
+    if(fileSize<32 || fileSize%4!==0)return false;
+    if(end===0)return range.offset>0;
+    if(end<2 || bytes[end-2]!==0x59 || bytes[end-1]!==0x5a)return false;
+    if(end<12)return range.offset>0;
+    const footer=bytes.subarray(end-12,end);
+    const view=new DataView(footer.buffer,footer.byteOffset,footer.byteLength);
+    if(footer[8]!==0 || (footer[9]&0xf0)!==0)return false;
+    const indexBytes=(view.getUint32(4,true)+1)*4;
+    if(indexBytes<8 || indexBytes>range.offset+end-24)return false;
+    let crc=0xffffffff;
+    for(const byte of footer.subarray(4,10)){
+      crc^=byte;
+      for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    return ((crc^0xffffffff)>>>0)===view.getUint32(0,true);
+  }
   if(range.kind==="7z"){
     let crc=0xffffffff;
     for(const byte of bytes){

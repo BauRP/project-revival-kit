@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges, retryChatSchedule, cancelChatSchedulePage } from "@/lib/outbox";
+import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges, retryChatSchedule, cancelChatSchedulePage, retryChatSchedulePage } from "@/lib/outbox";
 import type { ScheduledDisplayEntry, ScheduledDisplayState } from "@/lib/scheduled-policy";
 import { useLanguage } from "@/contexts/LanguageContext";
 
@@ -41,14 +41,17 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     : language === "kk" ? { button:"Ертерек қайталау", unavailable:"Қазір қайталау қолжетімсіз.", failed:"Қайталауды жеделдету мүмкін болмады." }
     : { button:"Retry sooner", unavailable:"Retry is not available now.", failed:"Unable to accelerate retry." };
   const cancelBusy = useRef(false);
-  const [batchBusy,setBatchBusy]=useState(false);
-  const [batchResult,setBatchResult]=useState<Awaited<ReturnType<typeof cancelChatSchedulePage>>|null>(null);
+  const [batchAction,setBatchAction]=useState<"cancel"|"retry"|null>(null);
+  const batchBusy=batchAction!==null;
+  const [batchResult,setBatchResult]=useState<{kind:"cancel"|"retry";changed:number;unavailable:number;failed:number;skipped:number}|null>(null);
   const batchEpoch=useRef(0);
   useEffect(()=>{
     setBatchResult(null);
+    setPage(0);
     return ()=>{batchEpoch.current++;};
   },[open,chatId]);
   const bulkCopy=language==="ru"?{action:"Отменить сообщения на странице",confirm:"Отменить все показанные отложенные сообщения? Уже переданные сообщения отозвать нельзя.",busy:"Отмена сообщений…",cancelled:"Отменено",unavailable:"Уже переданы или изменены",failed:"Ошибки",skipped:"Пропущено"}:language==="kk"?{action:"Беттегі хабарламалардан бас тарту",confirm:"Көрсетілген жоспарланған хабарламалардан бас тартасыз ба? Жіберілген хабарламаларды кері қайтару мүмкін емес.",busy:"Бас тартылуда…",cancelled:"Бас тартылды",unavailable:"Жіберілген немесе өзгерген",failed:"Қателер",skipped:"Өткізілген"}:{action:"Cancel schedules on this page",confirm:"Cancel all displayed schedules? Already handed-off messages cannot be recalled.",busy:"Cancelling schedules…",cancelled:"Cancelled",unavailable:"Handed off or changed",failed:"Failed",skipped:"Skipped"};
+  const bulkRetryCopy=language==="ru"?{action:"Повторить доступные на странице",confirm:"Ускорить повтор для выбранных отложенных сообщений? Исходное время и ограничения сохраняются.",busy:"Обновляем время повтора…",retried:"Повтор ускорен",unavailable:"Повтор недоступен"}:language==="kk"?{action:"Беттегі қолжетімділерді қайталау",confirm:"Таңдалған хабарламаларды ертерек қайталау керек пе? Бастапқы уақыт пен шектеулер сақталады.",busy:"Қайталау уақыты жаңартылуда…",retried:"Қайталау жеделдетілді",unavailable:"Қайталау қолжетімсіз"}:{action:"Retry eligible messages on this page",confirm:"Accelerate retry for the selected schedules? Original time and restrictions are preserved.",busy:"Updating retry times…",retried:"Retry accelerated",unavailable:"Retry unavailable"};
   const scope = useRef({ open, chatId });
   scope.current = { open, chatId };
   const statusLabels: Record<ScheduledDisplayState, string> = language === "ru"
@@ -106,22 +109,25 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     }
     finally { cancelBusy.current = false; setCancelling(null); }
   };
-  const cancelPage = async () => {
-    if(cancelBusy.current || loading || !entries.length || !scope.current.open || document.hidden)return;
-    const selected=entries.map(entry=>({...entry}));
-    if(!window.confirm(bulkCopy.confirm+" ("+selected.length+")"))return;
+  const runPageAction = async (kind:"cancel"|"retry") => {
+    if(cancelBusy.current || saveBusy.current || loading || !scope.current.open || document.hidden)return;
+    const selected=entries.filter(entry=>entry.chatId===chatId &&
+      (kind==="cancel" || entry.canRetrySooner===true)).map(entry=>({...entry}));
+    if(!selected.length || !window.confirm((kind==="cancel"?bulkCopy.confirm:bulkRetryCopy.confirm)+" ("+selected.length+")"))return;
     const epoch=batchEpoch.current;
     const active=()=>batchEpoch.current===epoch && scope.current.open &&
       scope.current.chatId===chatId && !document.hidden;
     if(!active())return;
-    cancelBusy.current=true;setBatchBusy(true);setBatchResult(null);setListError(null);
+    cancelBusy.current=true;setBatchAction(kind);setBatchResult(null);setListError(null);
     try {
-      const result=await cancelChatSchedulePage(chatId,selected,active);
+      const result=kind==="cancel"
+        ? await cancelChatSchedulePage(chatId,selected,active).then(({cancelled,...rest})=>({changed:cancelled,...rest}))
+        : await retryChatSchedulePage(chatId,selected,active).then(({retried,...rest})=>({changed:retried,...rest}));
       if(batchEpoch.current===epoch && scope.current.open && scope.current.chatId===chatId){
-        setBatchResult(result);refresh(v=>v+1);
+        setBatchResult({kind,...result});refresh(v=>v+1);
       }
-    }catch{if(active())setListError("cancel");}
-    finally{cancelBusy.current=false;setBatchBusy(false);}
+    }catch{if(active())setListError(kind==="cancel"?"cancel":"retryFailed");}
+    finally{cancelBusy.current=false;setBatchAction(null);}
   };
   const retryEntry = async (entry: ScheduledDisplayEntry) => {
     if (cancelBusy.current || entry.chatId !== chatId || !entry.canRetrySooner) return;
@@ -205,9 +211,10 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                   <span>{loading ? copy.pending : `${total}`}</span>
                   <button type="button" disabled={loading || !!cancelling || batchBusy} onClick={() => refresh(v => v + 1)}>{copy.refresh}</button>
                 </div>
-                {entries.length>0 && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void cancelPage()} className="text-xs text-destructive disabled:opacity-40">{bulkCopy.action} ({entries.length})</button>}
-                {batchBusy && <p role="status" className="text-xs text-muted-foreground">{bulkCopy.busy}</p>}
-                {batchResult && <p role="status" className="text-xs text-muted-foreground">{bulkCopy.cancelled}: {batchResult.cancelled} · {bulkCopy.unavailable}: {batchResult.unavailable} · {bulkCopy.failed}: {batchResult.failed} · {bulkCopy.skipped}: {batchResult.skipped}</p>}
+                {entries.length>0 && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void runPageAction("cancel")} className="text-xs text-destructive disabled:opacity-40">{bulkCopy.action} ({entries.length})</button>}
+                {entries.some(entry=>entry.canRetrySooner===true) && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void runPageAction("retry")} className="block text-xs text-primary disabled:opacity-40">{bulkRetryCopy.action} ({entries.filter(entry=>entry.canRetrySooner===true).length})</button>}
+                {batchBusy && <p role="status" className="text-xs text-muted-foreground">{batchAction==="retry"?bulkRetryCopy.busy:bulkCopy.busy}</p>}
+                {batchResult && <p role="status" className="text-xs text-muted-foreground">{batchResult.kind==="retry"?bulkRetryCopy.retried:bulkCopy.cancelled}: {batchResult.changed} · {batchResult.kind==="retry"?bulkRetryCopy.unavailable:bulkCopy.unavailable}: {batchResult.unavailable} · {bulkCopy.failed}: {batchResult.failed} · {bulkCopy.skipped}: {batchResult.skipped}</p>}
                 {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : listError === "retryUnavailable" ? retryCopy.unavailable : listError === "retryFailed" ? retryCopy.failed : copy.failed}</p>}
                 {!loading && !listError && !entries.length && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
                 {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">

@@ -512,3 +512,20 @@ it("checks a bounded 7z next header at its declared offset without extracting th
   data[3035]^=1;
   expect((await inspectAttachmentBlob("archive.7z","application/x-7z-compressed",new Blob([data]))).safe).toBe(false);
 });
+
+it("checks XZ footer CRC and bounds without decompression, including concatenated streams and padding",async()=>{
+  const fromHex=(hex:string)=>new Uint8Array(hex.match(/../g)!.map(part=>parseInt(part,16)));
+  // Real XZ streams for "hello world", using different check algorithms.
+  const first=fromHex("fd377a585a0000016922de360200210116000000742fe5a301000a68656c6c6f20776f726c64000085114a0d00011f0b3d620e7a9042990d010000000001595a");
+  const last=fromHex("fd377a585a000004e6d6b4460200210116000000742fe5a301000a68656c6c6f20776f726c640000da5223efcd7e03530001230bc21bfd091fb6f37d010000000004595a");
+  const safe=async (...parts:Uint8Array[])=>
+    (await inspectAttachmentBlob("archive.xz","application/x-xz",new Blob(parts.map(part=>part.slice().buffer as ArrayBuffer)))).safe;
+  expect(await safe(first)).toBe(true);
+  expect(await safe(first,new Uint8Array(4),last,new Uint8Array(8))).toBe(true);
+  expect(await safe(last,new Uint8Array(65536))).toBe(true);
+  expect(await safe(last,new Uint8Array(65528))).toBe(true);
+  expect(await safe(last,new Uint8Array(1))).toBe(false);
+  expect(await safe(last.slice(0,-4))).toBe(false);
+  const bad=last.slice();bad[bad.length-12]^=1;
+  expect(await safe(first,bad)).toBe(false);
+});

@@ -466,11 +466,11 @@ export class ScheduledAttemptLease {
 /** Cancel only the explicitly confirmed snapshot of one chat page. Newly
  * arriving schedules are not included. Each existing cancellation remains
  * authoritative; this is not a cross-database atomic batch. */
-export async function cancelScheduledSelectionBatch(
+async function applyScheduledSelectionBatch(
   chatId: string, selected: readonly ScheduledListEntry[],
-  cancel: (entry: ScheduledListEntry)=>Promise<boolean>,
+  apply: (entry: ScheduledListEntry)=>Promise<boolean>,
   active: ()=>boolean,
-): Promise<{cancelled:number;unavailable:number;failed:number;skipped:number}> {
+): Promise<{changed:number;unavailable:number;failed:number;skipped:number}> {
   if(!canScheduleRecipient(chatId) || selected.length<1 || selected.length>30 ||
       new Set(selected.map(entry=>entry.id)).size!==selected.length)
     throw new Error("Invalid batch schedule selection");
@@ -479,13 +479,32 @@ export async function cancelScheduledSelectionBatch(
     if(!snapshot)throw new Error("Invalid batch schedule selection");
     return snapshot;
   });
-  const result={cancelled:0,unavailable:0,failed:0,skipped:0};
+  const result={changed:0,unavailable:0,failed:0,skipped:0};
   for(let i=0;i<entries.length;i++){
     if(!active()){result.skipped=entries.length-i;break;}
     try {
-      if(await cancel(entries[i]))result.cancelled++;
+      if(await apply(entries[i]))result.changed++;
       else result.unavailable++;
     }catch{result.failed++;}
   }
   return result;
+}
+
+/** Each operation retains its own authenticated admission and transaction. */
+export async function cancelScheduledSelectionBatch(
+  chatId: string, selected: readonly ScheduledListEntry[],
+  cancel: (entry: ScheduledListEntry)=>Promise<boolean>, active: ()=>boolean,
+): Promise<{cancelled:number;unavailable:number;failed:number;skipped:number}> {
+  const {changed,...rest}=await applyScheduledSelectionBatch(chatId,selected,cancel,active);
+  return {cancelled:changed,...rest};
+}
+
+/** Retry only the selected eligible rows, not future messages or the entire
+ * outbox. The existing retry operation reauthenticates every current row. */
+export async function retryScheduledSelectionBatch(
+  chatId: string, selected: readonly ScheduledListEntry[],
+  retry: (entry: ScheduledListEntry)=>Promise<boolean>, active: ()=>boolean,
+): Promise<{retried:number;unavailable:number;failed:number;skipped:number}> {
+  const {changed,...rest}=await applyScheduledSelectionBatch(chatId,selected,retry,active);
+  return {retried:changed,...rest};
 }

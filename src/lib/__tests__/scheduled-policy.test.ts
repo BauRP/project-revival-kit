@@ -530,3 +530,27 @@ it("rejects mixed-chat or duplicate selections before performing any cancellatio
     await expect(cancelScheduledSelectionBatch(peer,rows,async()=>{called++;return true;},()=>true)).rejects.toThrow();
   expect(called).toBe(0);
 });
+
+import { retryScheduledSelectionBatch } from "../scheduled-policy";
+it("retries only a validated snapshot and stops after leaving the page",async()=>{
+  const peer=onionFromPublicKey(new Uint8Array(32).fill(22));
+  const rows=["a","b","c","d"].map(id=>({id,chatId:peer,createdAt:1,scheduledAt:100,silent:false}));
+  const visited:string[]=[];
+  const retry=async (entry:typeof rows[number])=>{
+    visited.push(entry.id);
+    if(entry.id==="c")throw Error("storage failure");
+    return entry.id==="a";
+  };
+  await expect(retryScheduledSelectionBatch(peer,rows,retry,()=>visited.length<3))
+    .resolves.toEqual({retried:1,unavailable:1,failed:1,skipped:1});
+  expect(visited).toEqual(["a","b","c"]);
+});
+it("rejects duplicate and foreign-chat retry selections before changing any schedule",async()=>{
+  const peer=onionFromPublicKey(new Uint8Array(32).fill(22));
+  const other=onionFromPublicKey(new Uint8Array(32).fill(23));
+  const row={id:"a",chatId:peer,createdAt:1,scheduledAt:100,silent:false};
+  const retry=vi.fn(async()=>true);
+  for(const rows of [[row,row],[row,{...row,id:"b",chatId:other}]])
+    await expect(retryScheduledSelectionBatch(peer,rows,retry,()=>true)).rejects.toThrow();
+  expect(retry).not.toHaveBeenCalled();
+});
