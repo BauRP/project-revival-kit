@@ -136,11 +136,33 @@ export function assertPublishedBackupSize(stat: {type?:unknown;size?:unknown}, e
       stat?.type !== "file" || stat.size !== expectedBytes)
     throw new Error("Encrypted backup write is incomplete");
 }
+/** The new encrypted V2 envelope is ASCII. Compare the actual saved bytes
+ * in bounded sequential ranges; never materialize a second entire archive
+ * in the mobile WebView. No password or plaintext is needed for verification. */
+export const BACKUP_VERIFY_CHUNK_BYTES = 4 * 1024 * 1024;
+export async function verifyEncryptedBackupContents(
+  expected: string, read: (offset:number,length:number)=>Promise<unknown>,
+  chunkBytes = BACKUP_VERIFY_CHUNK_BYTES,
+): Promise<void> {
+  if (typeof expected !== "string" || expected.length === 0 ||
+      !Number.isSafeInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > BACKUP_VERIFY_CHUNK_BYTES)
+    throw new Error("Invalid encrypted backup verification input");
+  for(let offset=0;offset<expected.length;offset+=chunkBytes) {
+    const length=Math.min(chunkBytes,expected.length-offset);
+    const value=await read(offset,length);
+    // Require exact range length as well as content. A bridge ignoring
+    // offset/length must fail rather than authorize automatic rotation.
+    if(typeof value!=="string" || value.length!==length ||
+        value!==expected.slice(offset,offset+length))
+      throw new Error("Encrypted backup content verification failed");
+  }
+}
 export async function publishVerifiedBackup(
   filename: string, expectedBytes: number,
   io: {
     write: (pending:string)=>Promise<void>;
-    stat: (path:string)=>Promise<{type?:unknown;size?:unknown}>;
+    stat: (path:string)=>Promise<{type?:unknown;size?:unknown;mtime?:unknown}>;
+    verifyPending: (path:string)=>Promise<void>;
     rename: (pending:string,final:string)=>Promise<void>;
     removePending: (pending:string)=>Promise<void>;
   },
@@ -150,7 +172,11 @@ export async function publishVerifiedBackup(
     throw new Error("Invalid encrypted backup size");
   try {
     await io.write(pending);
-    assertPublishedBackupSize(await io.stat(pending),expectedBytes);
+    const before=await io.stat(pending);
+    assertPublishedBackupSize(before,expectedBytes);
+    await io.verifyPending(pending);
+    // Reject a changed file during range verification before publication.
+    assertBackupReadUnchanged(before,await io.stat(pending),expectedBytes);
     await io.rename(pending,filename);
     assertPublishedBackupSize(await io.stat(filename),expectedBytes);
   } catch (error) {

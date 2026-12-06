@@ -16,7 +16,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -123,6 +123,11 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
           encoding:Encoding.UTF8,recursive:true});
       },
       stat: path => Filesystem.stat({path,directory:Directory.Documents}),
+      verifyPending: path => verifyEncryptedBackupContents(json,async(offset,length) => {
+        const result=await Filesystem.readFile({path,directory:Directory.Documents,
+          encoding:Encoding.UTF8,offset,length});
+        return result.data;
+      }),
       rename: async (from,to) => {
         await Filesystem.rename({from,to,directory:Directory.Documents,toDirectory:Directory.Documents});
       },

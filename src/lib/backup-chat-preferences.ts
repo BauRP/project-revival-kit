@@ -10,6 +10,7 @@ import {
 import { platform } from "./platform";
 import { dbUpdateStrict } from "./storage";
 import { dbListKeysByPrefixStrict } from "./storage";
+import { publishPrivacyChange } from "./privacy-change-signal";
 
 const PREFIX = "chat-preferences-";
 const SEALED_PREFIX = "chat-preferences-sealed-";
@@ -136,6 +137,8 @@ export async function restorePortableChatPreferences(
   items: unknown,
 ): Promise<number> {
   const rows = validatePortableChatPreferences(items);
+  let committed=0;
+  try {
   for (const { chatId, state } of rows) {
     // Every retry merges the incoming privacy state against the LATEST
     // committed value, not an old snapshot from another open WebView.
@@ -148,6 +151,13 @@ export async function restorePortableChatPreferences(
         mergePortableChatPreferenceState(
           validateChatPreferenceState(current), state));
     }
+    committed++;
   }
-  return rows.length;
+  return committed;
+  } finally {
+    // Restrictive settings may have committed before a later row failed.
+    // Notify existing notification/dispatch observers once, even on a
+    // partial restore. Never emit the explicit-unblock signal here.
+    if (committed>0) publishPrivacyChange();
+  }
 }

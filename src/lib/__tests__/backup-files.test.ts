@@ -89,16 +89,19 @@ describe("verified encrypted archive publication",()=>{
   const name="TrivoBackup.tvc";
   const fixture=()=>({
     write:vi.fn(async(_path:string)=>{}),
-    stat:vi.fn(async(_path:string)=>({type:"file",size:128})),
+    stat:vi.fn(async(_path:string):Promise<{type:string;size:number;mtime?:number}>=>({type:"file",size:128})),
+    verifyPending:vi.fn(async(_path:string)=>{}),
     rename:vi.fn(async(_from:string,_to:string)=>{}),
     removePending:vi.fn(async(_path:string)=>{}),
   });
   it("checks pending and final sizes before reporting success",async()=>{
     const io=fixture();
     await publishVerifiedBackup(name,128,io);
-    expect(io.stat.mock.calls).toEqual([[name+".pending"],[name]]);
-    expect(io.stat.mock.invocationCallOrder[0]).toBeLessThan(io.rename.mock.invocationCallOrder[0]);
-    expect(io.rename.mock.invocationCallOrder[0]).toBeLessThan(io.stat.mock.invocationCallOrder[1]);
+    expect(io.stat.mock.calls).toEqual([[name+".pending"],[name+".pending"],[name]]);
+    expect(io.stat.mock.invocationCallOrder[0]).toBeLessThan(io.verifyPending.mock.invocationCallOrder[0]);
+    expect(io.verifyPending.mock.invocationCallOrder[0]).toBeLessThan(io.stat.mock.invocationCallOrder[1]);
+    expect(io.stat.mock.invocationCallOrder[1]).toBeLessThan(io.rename.mock.invocationCallOrder[0]);
+    expect(io.rename.mock.invocationCallOrder[0]).toBeLessThan(io.stat.mock.invocationCallOrder[2]);
     expect(io.removePending).not.toHaveBeenCalled();
   });
   it("does not publish a partial write or delete an existing final archive",async()=>{
@@ -108,10 +111,22 @@ describe("verified encrypted archive publication",()=>{
     expect(io.rename).not.toHaveBeenCalled();
     expect(io.removePending).toHaveBeenCalledExactlyOnceWith(name+".pending");
   });
+  it("keeps prior archives when content verification fails or pending file changes",async()=>{
+    const corrupted=fixture();
+    corrupted.verifyPending.mockRejectedValueOnce(Error("content verification failed"));
+    await expect(publishVerifiedBackup(name,128,corrupted)).rejects.toThrow("content verification");
+    expect(corrupted.rename).not.toHaveBeenCalled();
+    expect(corrupted.removePending).toHaveBeenCalledExactlyOnceWith(name+".pending");
+    const replaced=fixture();
+    replaced.stat.mockResolvedValueOnce({type:"file",size:128,mtime:1000})
+      .mockResolvedValueOnce({type:"file",size:128,mtime:1001});
+    await expect(publishVerifiedBackup(name,128,replaced)).rejects.toThrow("changed");
+    expect(replaced.rename).not.toHaveBeenCalled();
+  });
   it("reports a final size mismatch or missing publication instead of successful backup",async()=>{
     for(const final of [{type:"file",size:127},{type:"directory",size:128}]){
       const io=fixture();
-      io.stat.mockResolvedValueOnce({type:"file",size:128}).mockResolvedValueOnce(final);
+      io.stat.mockResolvedValueOnce({type:"file",size:128}).mockResolvedValueOnce({type:"file",size:128}).mockResolvedValueOnce(final);
       await expect(publishVerifiedBackup(name,128,io)).rejects.toThrow("incomplete");
       expect(io.removePending).toHaveBeenCalledExactlyOnceWith(name+".pending");
     }
@@ -206,4 +221,21 @@ it("does not delete a rotation candidate replaced during the final authority che
   expect(await mayPruneAutomaticBackup(()=>true,async()=>{},async()=>{unchanged=false;return true;},
     async()=>unchanged)).toBe(false);
   expect(await mayPruneAutomaticBackup(()=>true,async()=>{},async()=>true,async()=>true)).toBe(true);
+});
+
+import { verifyEncryptedBackupContents } from "../backup-files";
+it("verifies all encrypted bytes in bounded ranges including final short range",async()=>{
+  const expected="abcdefghi";
+  const read=vi.fn(async(offset:number,length:number)=>expected.slice(offset,offset+length));
+  await verifyEncryptedBackupContents(expected,read,4);
+  expect(read.mock.calls).toEqual([[0,4],[4,4],[8,1]]);
+});
+it("rejects same-size corruption, truncated ranges and a provider ignoring range options",async()=>{
+  const expected="abcdefgh";
+  for(const read of [
+    async(offset:number,length:number)=>offset===4?"xxxx":expected.slice(offset,offset+length),
+    async(offset:number,length:number)=>expected.slice(offset,offset+length-1),
+    async()=>expected,
+    async()=>null,
+  ]) await expect(verifyEncryptedBackupContents(expected,read,4)).rejects.toThrow("verification failed");
 });
