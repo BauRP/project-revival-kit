@@ -1312,8 +1312,12 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       session.assertActive();
       const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
         () => session.assertActive(), () => setMessages(previous => previous.map(item =>
-          item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)),session.signal);
-      if (!session.active || document.hidden) {
+          item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)),session.signal,
+        deadline=>session.limitUntil(deadline,closeOneTimeMessage));
+      try {
+        session.assertActive();
+        if(document.hidden)throw new Error("One-time viewer hidden");
+      } catch {
         URL.revokeObjectURL(isolatedUrl);
         return;
       }

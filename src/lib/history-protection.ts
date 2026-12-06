@@ -9,8 +9,11 @@
 import { dxdb, type LifecycleRecord } from "./dexie-db";
 import { isValidOnion } from "./onion-id";
 import { onionOnConnectionChange, onionOnStatus, onionRegisterIncomingListener, onionSendDispatch, onionSelfAddress } from "./onion-engine";
-import { ProfileReconnectGate, createProfileRecovery } from "./profile-sync-policy";
-import { isTorServiceReady } from "./tor-status-policy";
+import { ProfileReconnectGate, createProfileRecovery, ProfileMembershipFlights } from "./profile-sync-policy";
+import { createTorReadinessObserver } from "./tor-status-policy";
+import { subscribeContactMembershipChanges } from "./contact-membership-policy";
+import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
+import { watchTransportResume } from "./transport-startup";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -111,7 +114,13 @@ export async function setLocalHistoryProtection(
   // Await durable sealing/queue insertion before the setting is reported as
   // synchronized. A temporarily unreachable peer is fine: its frame remains
   // in the Tor outbox. Failure to seal is explicitly surfaced to the caller.
-  await publishHistoryProtection(peer, state);
+  try { await publishHistoryProtection(peer, state); }
+  catch (error) {
+    // The local restriction is already committed. Recover publication even
+    // if Tor never emits another reconnect for this peer.
+    recoverOnReady.requestRetry(self);
+    throw error;
+  }
   return state;
 }
 
@@ -120,29 +129,45 @@ export async function setLocalHistoryProtection(
  * interrupted before persistence. Duplicate updates are idempotent on receipt.
  */
 const publishQueue = new KeyedSerialQueue();
-async function publishHistoryProtection(peer: string, state: HistoryProtectionState, active: () => boolean = () => true): Promise<void> {
-  await publishQueue.run(peer, async () => {
-    if (!active()) return;
-    const current = await getLocalHistoryProtection(peer);
-    if (!active() || current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
-    await onionSendDispatch(peer, {
-      type: "history_protection",
-      id: crypto.randomUUID(),
-      enabled: state.enabled,
-      updatedAt: state.updatedAt,
-    }, true);
-  });
+const membershipFlights = new ProfileMembershipFlights();
+async function historyPeerAllowed(peer:string):Promise<boolean>{
+  return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) &&
+    chatAllowsOutbound(await getChatPreferences(peer));
+}
+async function publishHistoryProtection(peer: string, state: HistoryProtectionState, permitted: () => boolean = () => true): Promise<void> {
+  const flight=membershipFlights.capture(peer);
+  const active=()=>flight.active()&&permitted();
+  try {
+    await publishQueue.run(peer, async () => {
+      if (!active() || !await historyPeerAllowed(peer)) return;
+      const current = await getLocalHistoryProtection(peer);
+      if (!active() || current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
+      await onionSendDispatch(peer, {
+        type: "history_protection",
+        id: crypto.randomUUID(),
+        enabled: state.enabled,
+        updatedAt: state.updatedAt,
+      }, true, active);
+    });
+  } finally {flight.release();}
 }
 
 const reconnectGate = new ProfileReconnectGate();
 onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
   void (async () => {
-    const state = await getLocalHistoryProtection(peer);
-    if (state.updatedAt === 0 || !reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
-    try { await publishHistoryProtection(peer, state); }
-    catch (error) {
-      reconnectGate.failed(peer, state.updatedAt);
+    try {
+      if(!await historyPeerAllowed(peer))return;
+      const state = await getLocalHistoryProtection(peer);
+      if (state.updatedAt === 0 || !reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
+      try { await publishHistoryProtection(peer, state); }
+      catch (error) {
+        reconnectGate.failed(peer, state.updatedAt);
+        throw error;
+      }
+    } catch(error) {
+      const owner=onionSelfAddress();
+      if(owner)recoverOnReady.requestRetry(owner);
       throw error;
     }
   })().catch(() => console.warn("[history-protection] reconnect sync failed"));
@@ -156,23 +181,43 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
   const prefix = "history-protection::local::";
   let after = prefix;
   let failed = 0;
+  let publicationFailed = 0;
   while (active()) {
     const rows = await dxdb.lifecycle.where("key")
       .between(after, prefix + "\uffff", false, false).limit(32).toArray();
     if (!active() || !rows.length) break;
     after = rows[rows.length - 1].key;
     failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state) => {
-      if (!active() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) ||
-          !chatAllowsOutbound(await getChatPreferences(peer)) || !active()) return;
-      if (!reconnectGate.begin(peer,state.updatedAt,Date.now())) return;
-      try { await publishHistoryProtection(peer,state,active); }
-      catch (error) { reconnectGate.failed(peer,state.updatedAt); throw error; }
-    },active);
+      try {
+        if (!active() || !await historyPeerAllowed(peer) || !active()) return;
+        if (!reconnectGate.begin(peer,state.updatedAt,Date.now())) return;
+        await publishHistoryProtection(peer,state,active);
+      } catch (error) {
+        reconnectGate.failed(peer,state.updatedAt);
+        publicationFailed++;
+        throw error;
+      }
+    },active,4);
     if (rows.length < 32) break;
   }
   if (failed && active()) console.warn("[history-protection] some recovery records deferred");
+  // Only transient publication/storage failures retry automatically.
+  // Corrupt authority rows remain isolated, never converted into "off".
+  if(publicationFailed && active())throw new Error("History protection publication deferred");
 }, () => console.warn("[history-protection] readiness recovery deferred"));
-onionOnStatus(status => recoverOnReady(isTorServiceReady(status) ? status.onion : null));
+let stopResume:(()=>void)|undefined;
+onionOnStatus(createTorReadinessObserver(owner=>{
+  reconnectGate.reset();
+  stopResume?.();stopResume=undefined;
+  recoverOnReady(owner);
+  if(owner && typeof document!=="undefined" && typeof window!=="undefined")
+    stopResume=watchTransportResume(document,window,recoverOnReady.requestCurrent);
+}));
+subscribeContactMembershipChanges(({peer})=>{
+  membershipFlights.invalidate(peer);
+  reconnectGate.forget(peer);
+});
+subscribeOutboundPermissionChanges(recoverOnReady.requestCurrent);
 
 const localListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
 const remoteListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();

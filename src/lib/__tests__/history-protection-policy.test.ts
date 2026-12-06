@@ -128,3 +128,18 @@ describe("recover committed history protection after restart",()=>{
     expect(seen).toEqual(["a","b"]);
   });
 });
+
+it("recovers independent history choices without waiting for one slow peer",async()=>{
+  const row=(peer:string)=>({key:"history-protection::local::"+peer,
+    chatKey:"history-protection-local",messageId:peer,updatedAt:12,data:{enabled:true,updatedAt:12}});
+  let finish!:()=>void;
+  const slow=new Promise<void>(resolve=>{finish=resolve;});
+  let fast!:()=>void;
+  const fastDone=new Promise<void>(resolve=>{fast=resolve;});
+  const visited:string[]=[];
+  const pending=recoverHistoryProtectionPage([row("a"),row("b"),row("c")],"self",()=>true,
+    async peer=>{visited.push(peer);if(peer==="a")await slow;if(peer==="c")fast();},()=>true,2);
+  await fastDone;
+  expect(visited).toEqual(["a","b","c"]);
+  finish();expect(await pending).toBe(0);
+});

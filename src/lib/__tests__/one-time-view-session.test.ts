@@ -51,3 +51,31 @@ it("cancellation invalidates the preparation signal before releasing window prot
   session.cancel();expect(session.signal.aborted).toBe(true);
   await session.release();expect(session.signal.aborted).toBe(true);
 });
+
+import { vi } from "vitest";
+it("ends a live view at its authenticated deadline and cancels preparation",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(1000);
+  try{
+    const session=new OneTimeViewSession(async()=>{},()=>{});
+    const close=vi.fn();
+    session.limitUntil(1500,close);
+    await vi.advanceTimersByTimeAsync(499);expect(session.active).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.active).toBe(false);expect(session.signal.aborted).toBe(true);
+    expect(close).toHaveBeenCalledOnce();expect(()=>session.assertActive()).toThrow();
+    await session.release();expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
+it("cannot extend an earlier one-time deadline and clears the timer on manual close",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(1000);
+  try{
+    const session=new OneTimeViewSession(async()=>{},()=>{});
+    const close=vi.fn();
+    session.limitUntil(1500,close);session.limitUntil(2000,close);
+    await vi.advanceTimersByTimeAsync(500);expect(close).toHaveBeenCalledOnce();
+    const other=new OneTimeViewSession(async()=>{},()=>{});
+    other.limitUntil(2000,close);other.cancel();
+    await vi.advanceTimersByTimeAsync(1000);expect(close).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

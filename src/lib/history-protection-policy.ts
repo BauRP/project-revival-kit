@@ -100,17 +100,23 @@ export async function recoverHistoryProtectionPage(
   validPeer: (peer:string)=>boolean,
   publish: (peer:string,state:{enabled:boolean;updatedAt:number})=>Promise<void>,
   active: ()=>boolean,
+  concurrency=1,
 ): Promise<number> {
-  let failed=0;
-  for (const row of rows) {
-    if (!active()) break;
-    try {
+  if(!Number.isSafeInteger(concurrency)||concurrency<1||concurrency>4)
+    throw new Error("Invalid history recovery concurrency");
+  let failed=0,next=0;
+  const worker=async()=>{
+    while(active() && next<rows.length){
+      const row=rows[next++];
+      try {
       const peer=row.messageId;
       if (typeof peer!=="string" || peer===self || !validPeer(peer)) throw new Error("Invalid recovery peer");
       const state=readHistoryProtectionAuthority(row,peer,"local");
       if (!state) throw new Error("Missing recovery state");
       if (active()) await publish(peer,state);
-    } catch { failed++; }
-  }
+      } catch { failed++; }
+    }
+  };
+  await Promise.all(Array.from({length:Math.min(concurrency,rows.length)},worker));
   return failed;
 }

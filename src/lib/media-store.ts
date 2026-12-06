@@ -269,6 +269,7 @@ export async function purgeConsumedMedia(fileId: string): Promise<void> {
 export async function consumeOneTimeMediaForViewing(
   messageId: string, fileId: string, peer?: string, assertActive: () => void = () => {},
   onConsumed: () => void = () => {}, signal?: AbortSignal,
+  onDeadline: (deadline:number|undefined)=>void = () => {},
 ): Promise<string> {
   if (!messageId || !validBlobFileId(fileId)) throw new Error("Missing one-time media identity");
   assertActive();
@@ -282,6 +283,8 @@ export async function consumeOneTimeMediaForViewing(
     return message;
   });
   await openMessageBody(snapshot);
+  assertActive();
+  onDeadline(typeof snapshot.deleteAt==="number"?snapshot.deleteAt:undefined);
   assertActive();
   revokeStoredMediaUrls([fileId]);
   const attachment = await awaitOneTimePreparation(loadAttachment(fileId, peer, assertActive),signal);
@@ -312,5 +315,9 @@ export async function consumeOneTimeMediaForViewing(
   revokeStoredMediaUrls([fileId]);
   // Only after durable consume may the viewer acquire an isolated URL.
   // If the session was cancelled after commit, keep the tombstone and do not reveal.
-  return completeOneTimeConsumption(onConsumed, assertActive, () => URL.createObjectURL(attachment.record.data));
+  return completeOneTimeConsumption(onConsumed, () => {
+    assertActive();
+    if(typeof snapshot.deleteAt==="number" && Date.now()>=snapshot.deleteAt)
+      throw new Error("One-time attachment expired");
+  }, () => URL.createObjectURL(attachment.record.data));
 }
