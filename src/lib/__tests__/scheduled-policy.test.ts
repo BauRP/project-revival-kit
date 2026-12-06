@@ -484,3 +484,27 @@ it("releases stalled support waiting on cancellation and never starts already ca
     expect(reply).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
   } finally {vi.useRealTimers();}
 });
+
+import { acceleratedScheduledRetry } from "../scheduled-policy";
+describe("explicit earlier retry", () => {
+  const row = { id:"retry-id", scheduledAt:1000, nextAttemptAt:121000, attempts:3, deleteAt:200000 };
+  it("keeps identity, attempts, expiry and the initial cooldown", () => {
+    const next = acceleratedScheduledRetry(row, 1100);
+    expect(next).toEqual({...row,nextAttemptAt:31000});
+    expect(acceleratedScheduledRetry(next!, 1100)).toBeNull();
+    expect(acceleratedScheduledRetry(row, 50000)?.nextAttemptAt).toBe(50000);
+  });
+  it("never advances future, expired, first or already-due attempts", () => {
+    expect(acceleratedScheduledRetry(row, 999)).toBeNull();
+    expect(acceleratedScheduledRetry({...row,deleteAt:30000}, 30000)).toBeNull();
+    expect(acceleratedScheduledRetry({...row,expiryRetryAt:200000}, 50000)).toBeNull();
+    expect(acceleratedScheduledRetry({...row,attempts:1}, 1100)).toBeNull();
+    expect(acceleratedScheduledRetry(row, 121000)).toBeNull();
+  });
+  it("does not expose a retry action for an untrusted schedule", () => {
+    const peer = onionFromPublicKey(new Uint8Array(32));
+    const item = {...row,chatId:peer,createdAt:10,silent:false,text:"private"};
+    expect(describeScheduledEntry(item,peer,false,1100)?.canRetrySooner).toBe(true);
+    expect(describeScheduledEntry(item,peer,true,1100)?.canRetrySooner).toBeUndefined();
+  });
+});

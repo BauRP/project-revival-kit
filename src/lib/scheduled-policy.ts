@@ -291,6 +291,24 @@ export type ScheduledDisplayState = "scheduled" | "due" | "waiting" | "retry" | 
 export interface ScheduledDisplayEntry extends ScheduledListEntry {
   state: ScheduledDisplayState;
   retryAt?: number;
+  canRetrySooner?: true;
+}
+
+/** Shorten a long retry only; preserve the first 30s cooldown, original
+ * schedule and expiry. Repeated requests cannot reset the attempts. */
+export function acceleratedScheduledRetry<T extends ScheduledRetryState>(item: T, now: number): T | null {
+  const attempts = item.attempts ?? 0, next = item.nextAttemptAt;
+  if (!Number.isSafeInteger(now) || now <= 0 ||
+      !Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0 || item.scheduledAt > now ||
+      !Number.isSafeInteger(attempts) || attempts < 2 || attempts > 1000 ||
+      next === undefined || !Number.isSafeInteger(next) || next <= now + 30_000 ||
+      scheduledExpiryObserved(item, now) || scheduledWakeAt(item, now) !== next) return null;
+  const delay = Math.min(30_000 * 2 ** Math.min(attempts - 1, 7), 60 * 60_000);
+  const lastAttempt = next - delay;
+  if (lastAttempt < item.scheduledAt || lastAttempt > now) return null;
+  const retryAt = Math.max(now, lastAttempt + 30_000);
+  if (retryAt >= next || (item.deleteAt !== undefined && retryAt >= item.deleteAt)) return null;
+  return { ...item, nextAttemptAt: retryAt };
 }
 export function describeScheduledEntry(value: unknown, chatId: string, native: boolean,
   now = Date.now()): ScheduledDisplayEntry | null {
@@ -304,7 +322,8 @@ export function describeScheduledEntry(value: unknown, chatId: string, native: b
     return { ...entry, state: "expired" };
   if (row.scheduledAt > now) return { ...entry, state: "scheduled" };
   const wake = scheduledWakeAt(row, now);
-  if (wake > now) return { ...entry, state: (row.attempts ?? 0) > 0 ? "retry" : "waiting", retryAt: wake };
+  if (wake > now) return { ...entry, state: (row.attempts ?? 0) > 0 ? "retry" : "waiting", retryAt: wake,
+    ...(acceleratedScheduledRetry(row, now) ? { canRetrySooner: true as const } : {}) };
   return { ...entry, state: "due" };
 }
 

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges } from "@/lib/outbox";
+import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges, retryChatSchedule } from "@/lib/outbox";
 import type { ScheduledDisplayEntry, ScheduledDisplayState } from "@/lib/scheduled-policy";
 import { useLanguage } from "@/contexts/LanguageContext";
 
@@ -37,6 +37,9 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
+  const retryCopy = language === "ru" ? { button:"Повторить раньше", unavailable:"Повтор сейчас недоступен.", failed:"Не удалось ускорить повтор." }
+    : language === "kk" ? { button:"Ертерек қайталау", unavailable:"Қазір қайталау қолжетімсіз.", failed:"Қайталауды жеделдету мүмкін болмады." }
+    : { button:"Retry sooner", unavailable:"Retry is not available now.", failed:"Unable to accelerate retry." };
   const cancelBusy = useRef(false);
   const scope = useRef({ open, chatId });
   scope.current = { open, chatId };
@@ -94,6 +97,18 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
       if (scope.current.open && scope.current.chatId === entry.chatId) setListError("cancel");
     }
     finally { cancelBusy.current = false; setCancelling(null); }
+  };
+  const retryEntry = async (entry: ScheduledDisplayEntry) => {
+    if (cancelBusy.current || entry.chatId !== chatId || !entry.canRetrySooner) return;
+    cancelBusy.current = true; setCancelling(entry.id); setListError(null);
+    try {
+      const changed = await retryChatSchedule(entry);
+      if (!scope.current.open || scope.current.chatId !== entry.chatId) return;
+      if (!changed) setListError("retryUnavailable");
+      else refresh(v => v + 1);
+    } catch {
+      if (scope.current.open && scope.current.chatId === entry.chatId) setListError("retryFailed");
+    } finally { cancelBusy.current = false; setCancelling(null); }
   };
   const [custom, setCustom] = useState("");
   const [saving, setSaving] = useState(false);
@@ -165,11 +180,14 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                   <span>{loading ? copy.pending : `${total}`}</span>
                   <button type="button" disabled={loading || !!cancelling} onClick={() => refresh(v => v + 1)}>{copy.refresh}</button>
                 </div>
-                {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : copy.failed}</p>}
+                {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : listError === "retryUnavailable" ? retryCopy.unavailable : listError === "retryFailed" ? retryCopy.failed : copy.failed}</p>}
                 {!loading && !listError && !entries.length && <p className="text-xs text-muted-foreground">{copy.empty}</p>}
                 {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">
                   <span className="min-w-0 break-words"><span className="block font-medium">{statusLabels[entry.state]}{entry.retryAt !== undefined ? ` · ${new Date(entry.retryAt).toLocaleString(language)}` : ""}</span>{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""}{entry.deleteAt !== undefined ? ` · ${language === "ru" ? "Исчезнет" : language === "kk" ? "Жойылады" : "Expires"} ${new Date(entry.deleteAt).toLocaleString(language)}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
-                  <button type="button" className="shrink-0 text-destructive disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {entry.canRetrySooner && <button type="button" className="text-primary disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void retryEntry(entry)}>{retryCopy.button}</button>}
+                    <button type="button" className="text-destructive disabled:opacity-40" disabled={!!cancelling || loading} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
+                  </div>
                 </div>)}
                 {(page > 0 || (page + 1) * 30 < total) && <div className="flex justify-between text-xs">
                   <button type="button" disabled={page === 0 || loading || !!cancelling} onClick={() => setPage(v => v - 1)}>{copy.prev}</button>

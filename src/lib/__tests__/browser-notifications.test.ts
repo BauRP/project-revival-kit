@@ -141,3 +141,26 @@ it("withdraws a posted browser preview after a direct privacy preference change"
   await notifyIncomingMessage("Peer","Private");
   expect(close).toHaveBeenCalledOnce();
 });
+
+import { startNativeNotificationRecovery } from "../notifications";
+import { publishPrivacyChange } from "../privacy-change-signal";
+it("withdraws an existing browser preview on a durable privacy change", async () => {
+  vi.useFakeTimers();
+  const close = vi.fn();
+  vi.stubGlobal("document",new EventTarget());
+  vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification { static permission="granted"; close=close; }
+  vi.stubGlobal("Notification",AllowedNotification);
+  vi.stubGlobal("localStorage",{getItem:()=>null});
+  let valid=true;
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Private",{},async()=>valid ? {} : null);
+    expect(close).not.toHaveBeenCalled();
+    valid=false;publishPrivacyChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(close).toHaveBeenCalledOnce();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
+});

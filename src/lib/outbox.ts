@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -841,4 +841,36 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
   });
   scheduleNextWake();
   return cancelled;
+}
+
+/** Accelerate the same authenticated durable schedule, not a second send. */
+export async function retryChatSchedule(selection: ScheduledListEntry): Promise<boolean> {
+  if (closed) throw new Error("Scheduled outbox is closed");
+  const changed = await serialized(async () => {
+    if (closed) return false;
+    const row = await tx<ScheduledItem | undefined>("readonly",
+      store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
+    if (!row || !matchesScheduledSelection(selection, row) ||
+        classifyScheduledRow(row, isNative()) !== "ready" ||
+        !acceleratedScheduledRetry(row, Date.now()) ||
+        writeCooldown.remaining(row, performance.now()) > 0) return false;
+    const text = await revealScheduledItem(row);
+    validateScheduledItem({ ...row, text });
+    if (closed || !await scheduledRecipientAvailable(row.chatId) || closed) return false;
+    if (await reconcileScheduledHandoff(row, text)) {
+      if (!closed) await updateScheduledIfCurrent(row, store => { store.delete(row.id); });
+      return false;
+    }
+    if (closed) return false;
+    let accelerated = false;
+    const current = await updateScheduledIfCurrent(row, (store, latest) => {
+      if (closed) return;
+      const next = acceleratedScheduledRetry(latest, Date.now());
+      if (next) { store.put(next); accelerated = true; }
+    });
+    return current && accelerated;
+  });
+  if (changed) wakeScheduledOutbox();
+  else scheduleNextWake();
+  return changed;
 }

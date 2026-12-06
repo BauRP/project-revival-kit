@@ -338,6 +338,28 @@ it("keeps cleanup ownership through the final asynchronous posted-alert check",a
   } finally {stop();await clearPrivateNotifications();}
 });
 
+import { publishPrivacyChange } from "../privacy-change-signal";
+it("rechecks an existing Android alert immediately on committed preference invalidation",async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal("document",Object.assign(new EventTarget(),{hidden:false}));
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.cancel.mockResolvedValue(undefined);
+  calls.removeDeliveredNotifications.mockResolvedValue(undefined);
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  let valid=true;
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Private",{},async()=>valid?{}:null);
+    const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[{id}]});
+    valid=false;publishPrivacyChange();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
+  } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
+});
+
 it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);

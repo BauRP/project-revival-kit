@@ -1,5 +1,6 @@
 import { dbGet, dbPut, dbUpdateStrict } from "@/lib/storage";
 import { platform } from "@/lib/platform";
+import { publishPrivacyChange } from "./privacy-change-signal";
 
 export type DisappearingDuration = "1h" | "6h" | "12h" | "24h" | "off";
 
@@ -109,9 +110,10 @@ export async function saveChatPreferences(
   if (platform() === "android") {
     const { saveProtectedChatPreferences } = await import("./protected-chat-preferences");
     await saveProtectedChatPreferences(chatId, valid);
-    return;
+  } else {
+    await dbPut("settings", preferenceKey(chatId), valid);
   }
-  await dbPut("settings", preferenceKey(chatId), valid);
+  publishPrivacyChange();
 }
 
 export async function updateChatPreferences(
@@ -122,15 +124,19 @@ export async function updateChatPreferences(
   validateChatPreferenceState(patch);
   if (platform() === "android") {
     const { updateProtectedChatPreferences } = await import("./protected-chat-preferences");
-    return updateProtectedChatPreferences(chatId,
+    const result = await updateProtectedChatPreferences(chatId,
       (current) => validateChatPreferenceState({ ...current, ...patch }));
+    publishPrivacyChange();
+    return result;
   }
-  return dbUpdateStrict<ChatPreferenceState>(
+  const result = await dbUpdateStrict<ChatPreferenceState>(
     "settings", preferenceKey(chatId),
     (current) => validateChatPreferenceState({
       ...validateChatPreferenceState(current), ...patch,
     }),
   );
+  publishPrivacyChange();
+  return result;
 }
 
 export function getDeleteAt(timestamp: number, duration: DisappearingDuration): number | undefined {

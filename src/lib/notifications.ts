@@ -9,6 +9,8 @@ import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
 import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, type NotificationPolicyInput } from "./notification-policy";
 
+import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
+
 function preference(key: string, fallback: boolean): boolean {
   // The boot guard may replace blocked DOM storage with a fresh in-memory
   // map that returns null. That must NOT turn a user's disabled notifications
@@ -33,11 +35,16 @@ let clearingNotifications: Promise<void> | null = null;
 let nativeCleanupRequired = false;
 const nativeSchedules = new Set<Promise<unknown>>();
 const browserNotifications = new Set<Notification>();
+const browserPrivacyChecks = new Map<Notification, () => Promise<boolean>>();
+let browserPrivacyOwners = 0;
+let sweepingBrowserPrivacy = false;
+let browserSweepRequested = false;
 // Only active workspace alerts are tracked; never persist message text or
 // a second notification database. Bound retained recheck closures.
 const nativePrivacyChecks = new Map<number, () => Promise<boolean>>();
 let nativePrivacyOwners = 0;
 let sweepingNativePrivacy = false;
+let nativeSweepRequested = false;
 let workspaceTrayOwned = false;
 let notificationAdmissionClosed=false;
 
@@ -96,6 +103,7 @@ export function clearPrivateNotifications(): Promise<void> {
       try { notification.close(); } catch { /* browser may have closed it */ }
     }
     browserNotifications.clear();
+    browserPrivacyChecks.clear();
     await Promise.allSettled([...nativeSchedules]);
     if (!isNative()) return;
     // Both pending and delivered alerts can contain a previous private preview.
@@ -152,13 +160,65 @@ async function sweepNativePrivacy(): Promise<void> {
   } catch {
     if (active()) requireNativeTrayCleanup();
     console.warn("[notifications] posted-alert privacy recovery deferred");
-  } finally { sweepingNativePrivacy = false; }
+  } finally {
+    sweepingNativePrivacy = false;
+    if (nativeSweepRequested) {
+      nativeSweepRequested = false;
+      void sweepNativePrivacy();
+    }
+  }
+}
+
+/** Browser notifications may remain visible after the initial recheck. */
+async function sweepBrowserPrivacy(): Promise<void> {
+  if (sweepingBrowserPrivacy) { browserSweepRequested = true; return; }
+  if (!browserPrivacyOwners || clearingNotifications || !browserPrivacyChecks.size) return;
+  sweepingBrowserPrivacy = true;
+  const revision = notificationRevision;
+  try {
+    for (const [notification, check] of [...browserPrivacyChecks]) {
+      if (!browserPrivacyOwners || revision !== notificationRevision || clearingNotifications) break;
+      if (browserPrivacyChecks.get(notification) !== check) continue;
+      let allowed = false;
+      try { allowed = Notification.permission === "granted" && await check(); } catch { /* fail closed */ }
+      if (revision !== notificationRevision || browserPrivacyChecks.get(notification) !== check) continue;
+      if (!allowed) {
+        browserPrivacyChecks.delete(notification);
+        browserNotifications.delete(notification);
+        try { notification.close(); } catch { /* already closed */ }
+      }
+    }
+  } finally {
+    sweepingBrowserPrivacy = false;
+    if (browserSweepRequested) {
+      browserSweepRequested = false;
+      void sweepBrowserPrivacy();
+    }
+  }
+}
+function startBrowserNotificationRecovery(): () => void {
+  if (typeof document === "undefined") return () => {};
+  browserPrivacyOwners++;
+  const recover = () => { void sweepBrowserPrivacy(); };
+  const unsubscribe = subscribePrivacyChanges(recover);
+  document.addEventListener("visibilitychange", recover);
+  const timer = setInterval(recover, 30_000);
+  let stopped = false;
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    unsubscribe();
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", recover);
+    if (--browserPrivacyOwners === 0) void clearPrivateNotifications();
+  };
 }
 
 /** The signed-in workspace owns recovery of failed cleanup and ongoing
  * privacy of posted alerts, even when no other message arrives. */
 export function startNativeNotificationRecovery(): () => void {
-  if (!isNative() || typeof document === "undefined") return () => {};
+  if (!isNative()) return startBrowserNotificationRecovery();
+  if (typeof document === "undefined") return () => {};
   // A killed WebView cannot run its teardown or retain per-alert checks.
   // On the first owner, revoke the old tray before accepting fresh alerts.
   if (nativePrivacyOwners===0 && previousWorkspaceTrayExists()) requireNativeTrayCleanup();
@@ -171,8 +231,10 @@ export function startNativeNotificationRecovery(): () => void {
       });
       return;
     }
-    void sweepNativePrivacy();
+    if (sweepingNativePrivacy) nativeSweepRequested = true;
+    else void sweepNativePrivacy();
   };
+  const unsubscribe = subscribePrivacyChanges(recover);
   document.addEventListener("visibilitychange", recover);
   const timer = setInterval(recover, 30_000);
   recover();
@@ -182,6 +244,7 @@ export function startNativeNotificationRecovery(): () => void {
     stopped = true;
     clearInterval(timer);
     document.removeEventListener("visibilitychange", recover);
+    unsubscribe();
     nativePrivacyOwners--;
     if (!nativePrivacyOwners && (workspaceTrayOwned || nativePrivacyChecks.size || nativeSchedules.size))
       void clearPrivateNotifications().catch(()=>console.warn("[notifications] workspace tray cleanup deferred"));
@@ -195,6 +258,7 @@ export function saveNotificationPreference(
   if (!isStorageAvailable("localStorage")) throw new Error("Notification settings unavailable");
   localStorage.setItem(key, String(value));
   if (localStorage.getItem(key) !== String(value)) throw new Error("Notification setting was not saved");
+  publishPrivacyChange();
 }
 
 /** Withdraw only our submitted alert, not unrelated chat notifications.
@@ -259,11 +323,15 @@ export async function notifyIncomingMessage(
       const notification = new Notification(safeTitle, { body: safeBody });
       if (typeof notification.close === "function") {
         browserNotifications.add(notification);
-        notification.addEventListener?.("close", () => browserNotifications.delete(notification), { once: true });
+        notification.addEventListener?.("close", () => {
+          browserNotifications.delete(notification);
+          browserPrivacyChecks.delete(notification);
+        }, { once: true });
         if (browserNotifications.size > 128) {
           const oldest = browserNotifications.values().next().value;
           if (oldest) {
             browserNotifications.delete(oldest);
+            browserPrivacyChecks.delete(oldest);
             oldest.close();
           }
         }
@@ -276,7 +344,12 @@ export async function notifyIncomingMessage(
         } catch { /* fail closed */ }
         if (!allowed && stillCurrent() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
+          browserPrivacyChecks.delete(notification);
           notification.close();
+        } else if (allowed && stillCurrent() && browserPrivacyOwners > 0 &&
+            browserNotifications.has(notification)) {
+          browserPrivacyChecks.set(notification, async () => await allowedNow() &&
+            (hidePreview || !preference("trivo-hide-content", true)));
         }
       }
     } catch (error) {
