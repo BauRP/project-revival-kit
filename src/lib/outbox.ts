@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -879,4 +879,9 @@ export async function retryChatSchedule(selection: ScheduledListEntry): Promise<
   if (changed) wakeScheduledOutbox();
   else scheduleNextWake();
   return changed;
+}
+
+export async function cancelChatSchedulePage(chatId:string, entries:readonly ScheduledListEntry[],
+  active:()=>boolean) {
+  return cancelScheduledSelectionBatch(chatId,entries,cancelChatSchedule,()=>!closed&&active());
 }

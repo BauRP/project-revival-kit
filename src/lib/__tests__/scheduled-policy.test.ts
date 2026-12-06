@@ -508,3 +508,25 @@ describe("explicit earlier retry", () => {
     expect(describeScheduledEntry(item,peer,true,1100)?.canRetrySooner).toBeUndefined();
   });
 });
+
+import { cancelScheduledSelectionBatch } from "../scheduled-policy";
+it("cancels only the confirmed page and reports partial results",async()=>{
+  const peer=onionFromPublicKey(new Uint8Array(32).fill(22));
+  const rows=["a","b","c","d"].map(id=>({id,chatId:peer,createdAt:1,scheduledAt:100,silent:false}));
+  const visited:string[]=[];
+  const result=await cancelScheduledSelectionBatch(peer,rows,async entry=>{
+    visited.push(entry.id);
+    if(entry.id==="c")throw Error("storage failure");
+    return entry.id==="a";
+  },()=>visited.length<3);
+  expect(visited).toEqual(["a","b","c"]);
+  expect(result).toEqual({cancelled:1,unavailable:1,failed:1,skipped:1});
+});
+it("rejects mixed-chat or duplicate selections before performing any cancellation",async()=>{
+  const peer=onionFromPublicKey(new Uint8Array(32).fill(22));
+  const row={id:"a",chatId:peer,createdAt:1,scheduledAt:100,silent:false};
+  let called=0;
+  for(const rows of [[row,row],[row,{...row,id:"b",chatId:"bad"}]])
+    await expect(cancelScheduledSelectionBatch(peer,rows,async()=>{called++;return true;},()=>true)).rejects.toThrow();
+  expect(called).toBe(0);
+});

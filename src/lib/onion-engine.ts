@@ -382,6 +382,10 @@ async function bindNativeListeners(): Promise<void> {
  * protection against a global network observer. No backend is required.
  */
 const coverAttemptBudget = new CoverAttemptBudget();
+/** Local diagnostics only: no peer list, traffic content or socket probe. */
+export function onionCoverBudgetSnapshot() {
+  return coverAttemptBudget.snapshot(performance.now());
+}
 function coverTransportIdle(): boolean {
   return !stopping && !accountDeletionPending && coverMayUseTransport(
     outboxFlights.size, dispatchInFlight.size, blobRequests.size, false);

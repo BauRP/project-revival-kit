@@ -20,6 +20,7 @@ import { motion } from "framer-motion";
 import { useIdentity } from "@/contexts/IdentityContext";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { useBiometricAuth } from "@/hooks/useBiometricAuth";
+import { readCoverTrafficDiagnostics } from "@/lib/stealth";
 
 const SecurityDashboard = () => {
   const { identity, fingerprint, stealthMode } = useIdentity();
@@ -27,6 +28,15 @@ const SecurityDashboard = () => {
   const { isEnabled: biometricEnabled } = useBiometricAuth();
   // Key Information accordion — collapsed by default to save vertical space.
   const [keysOpen, setKeysOpen] = useState(false);
+  const [coverSnapshot,setCoverSnapshot]=useState(()=>readCoverTrafficDiagnostics());
+  const coverCopy=language==="ru"?{title:"Маскировка трафика",refresh:"Обновить состояние",used:"Попытки за последний час",sent:"Принятые сокетом пакеты за сеанс",note:"Дополнительные пакеты только при свободной сети. Не гарантия анонимности.",states:{off:"Выключена",unknown:"Неизвестно", "system-saver":"Приостановлена системной экономией", "app-saver":"Приостановлена экономией трафика",unsupported:"Недоступна", "tor-unready":"Ожидает Tor",hidden:"Приостановлена в фоне",stopped:"Таймер остановлен",limited:"Ожидает лимита",eligible:"Разрешена, ожидает свободной сети"}}:language==="kk"?{title:"Трафикті бүркемелеу",refresh:"Күйді жаңарту",used:"Соңғы сағаттағы әрекеттер",sent:"Сеанста сокет қабылдаған пакеттер",note:"Қосымша пакеттер тек желі бос кезде. Анонимдікке кепілдік бермейді.",states:{off:"Өшірулі",unknown:"Белгісіз","system-saver":"Жүйелік үнемдеу тоқтатты","app-saver":"Трафик үнемдеу тоқтатты",unsupported:"Қолжетімсіз","tor-unready":"Tor күтілуде",hidden:"Фонда тоқтатылған",stopped:"Таймер тоқтатылған",limited:"Лимит күтілуде",eligible:"Рұқсат етілген, бос желіні күтуде"}}:{title:"Traffic masking",refresh:"Refresh status",used:"Attempts in the last hour",sent:"Socket-accepted packets this session",note:"Extra packets only when the transport is idle. Not an anonymity guarantee.",states:{off:"Off",unknown:"Unknown","system-saver":"Paused by system data saver","app-saver":"Paused by data saver",unsupported:"Unavailable","tor-unready":"Waiting for Tor",hidden:"Paused in background",stopped:"Timer stopped",limited:"Waiting for budget",eligible:"Eligible, waiting for idle transport"}};
+  useEffect(()=>{
+    const refresh=()=>setCoverSnapshot(readCoverTrafficDiagnostics());
+    const stop=onionOnStatus(refresh);
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("trivo:data-saver",refresh);
+    return ()=>{stop();document.removeEventListener("visibilitychange",refresh);window.removeEventListener("trivo:data-saver",refresh);};
+  },[]);
   const [torState, setTorState] = useState(() => onionCurrentStatus());
   const [reconnecting, setReconnecting] = useState(false);
   const [torRetryError, setTorRetryError] = useState<string | null>(null);
@@ -220,6 +230,15 @@ const SecurityDashboard = () => {
                 )}
               </div>
             </div>
+          </div>
+
+          <div className="glass-panel-sm neon-border rounded-xl p-3 space-y-1 text-xs text-muted-foreground">
+            <p className="text-sm font-medium text-foreground">{coverCopy.title}</p>
+            <p role="status">{coverCopy.states[coverSnapshot.state]}</p>
+            {coverSnapshot.budget && <p>{coverCopy.used}: {coverSnapshot.budget.used}/{coverSnapshot.budget.limit}</p>}
+            <p>{coverCopy.sent}: {coverSnapshot.packetsSent}</p>
+            <p>{coverCopy.note}</p>
+            <button type="button" className="text-primary" onClick={()=>setCoverSnapshot(readCoverTrafficDiagnostics())}>{coverCopy.refresh}</button>
           </div>
 
           {/* 5. Key Info — collapsible accordion (collapsed by default), always last */}

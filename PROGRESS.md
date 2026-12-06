@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-575](https://github.com/BauRP/project-revival-kit/actions/runs/47683194140) / `f07bbf2c3f8cab2407f5059c8fbc6c40ad8e2bf8` pending на момент входа. Текущий B пакет: явное безопасное продолжение частично завершённого переноса аккаунта в текущем WebView, только после повторной аутентификации того же архива и проверки установленной identity; запрет экспорта незавершённого восстановления. Историческая общая оценка 99,8% оставлена без увеличения. ID3 99,9 предварительно, ID2 +0,5 п.п. предварительно. Полное crash recovery между native/IndexedDB и запуском процесса не реализовано; 16 активных направлений и exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView остаётся открытым; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574/575 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-576](https://github.com/BauRP/project-revival-kit/actions/runs/47688918993) / `4b677c1aa6dd2f9ab27676c235196b2ea426c9eb` pending на момент входа. Текущий A/F пакет: массовая отмена подтверждённой страницы отложенных сообщений с результатами и прекращением новых отмен при выходе; локальная диагностика реального opt-in, data saver, readiness, таймера и лимита попыток маскировки Tor. ID4 +0,9 п.п., ID16 +1,1 п.п., ID15 +0,4 п.п. предварительно. Историческая общая оценка 99,8% не увеличена, 16 активных направлений. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView и полное crash recovery переноса остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -47,7 +47,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 0 (предыдущий pending +0,1% → 78,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 🟩 +0,9% (предв.) → 79,8% (включая прежние +0,1%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
@@ -56,7 +56,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +0,3% → 67,7%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 🟩 +0,5% (предв.) → 64,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0 (предыдущий pending +0,5% → 64,8%)
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0 (предыдущий pending +0,8% → 64,7%)
@@ -71,7 +71,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,1%** · 0 (предыдущий pending +0,5% → 50,6%)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0 (предыдущий pending +0,8% → 49,3%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 🟩 +0,4% (предв.) → 49,7% (включая прежние +0,8%)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0 (предыдущий pending +0,5% → 47,8%)
@@ -80,7 +80,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 0
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 🟩 +1,1% (предв.) → 23,5%
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,5 п.п. (предв.); ID3 дополнительный критерий без закрытия, общий показатель не увеличен, прежние +0,4 п.п. не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,9; ID16 +1,1; ID15 +0,4 п.п. (предв.); общий показатель не увеличен, предыдущие пакеты не подтверждены.
+
+## 2026-12-07 — массовая отмена расписания и диагностика маскировки Tor
+
+- Build-572 queued / Build-575 cancelled / Build-576 pending at entry; no new CI success. User reiterated 80% functional development and integration, 20% fixes and essential checks; existing AGENTS2 contract unchanged. Prioritize feature work.
+- A ID4: ScheduleSheet offers explicit confirmed cancellation of the current page (up to 30 entries). The batch freezes metadata-only selection, rejects duplicates/mixed chats, delegates each operation to the existing authenticated cancelChatSchedule, and reports cancelled/handed-off-or-changed/failed/skipped independently. Closing or leaving the chat stops new cancellations; the current admitted transaction may finish. Concurrent new schedules are not included; cannot recall handed-off messages. ID4 +0,9 provisional, including prior pending 79,8%.
+- F/A ID16/15: SecurityDashboard displays actual local opt-in/data-saver gates, Tor readiness, timer status, last-hour attempts/limit and socket-accepted cover packets in current process. No network probes, peer identities or message content; read-only budget snapshot never reserves a send. Localized states and manual refresh, visibility/data-saver/Tor updates. Existing cover admission, budget, encryption, real-traffic priority and no presence from cover remain unchanged. This is diagnostics/control transparency, not a stronger anonymity protocol or delivery guarantee. ID16 +1,1, ID15 +0,4 provisional.
+- Four targeted regression tests for bounded batch/partial outcomes and preference/budget diagnostics; 11 files including docs. No local full runner; exact CI required. Overall historical 99,8 unchanged; 16 directions active. No physical-device tasks. All code in one atomic package, no changes to paused/closed directions.
 
 ## 2026-12-06 — продолжение частично завершённого переноса аккаунта
 

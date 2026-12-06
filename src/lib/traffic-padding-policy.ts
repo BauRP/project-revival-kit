@@ -22,20 +22,24 @@ export function allowsExtraTraffic(
   return optedIn && !systemSaver && (!saver || connection === "wifi");
 }
 
-export function isTorPaddingEnabled(): boolean {
+export type CoverPreferenceStatus="off"|"unknown"|"system-saver"|"app-saver"|"allowed";
+export function coverPreferenceStatus(optIn:unknown,saver:unknown,
+  connection:"wifi"|"cellular"|"unknown",systemSaver:boolean):CoverPreferenceStatus {
+  if((optIn!==null && optIn!=="true" && optIn!=="false") ||
+      (saver!==null && saver!=="true" && saver!=="false"))return "unknown";
+  if(optIn!=="true")return "off";
+  if(systemSaver)return "system-saver";
+  return allowsExtraTraffic(true,saver==="true",connection,false)?"allowed":"app-saver";
+}
+export function readCoverPreferenceStatus():CoverPreferenceStatus {
   try {
-    if (!isStorageAvailable("localStorage")) return false;
-    const saver = localStorage.getItem("trivo-data-saver");
-    // A corrupt or unavailable preference is not permission for extra traffic.
-    if (saver !== null && saver !== "true" && saver !== "false") return false;
-    return allowsExtraTraffic(
-      localStorage.getItem("trivo-cover-traffic") === "true",
-      saver === "true",
-      getConnectionKind(), isSystemDataSaverEnabled(),
-    );
-  } catch {
-    return false;
-  }
+    if(!isStorageAvailable("localStorage"))return "unknown";
+    return coverPreferenceStatus(localStorage.getItem("trivo-cover-traffic"),
+      localStorage.getItem("trivo-data-saver"),getConnectionKind(),isSystemDataSaverEnabled());
+  }catch{return "unknown";}
+}
+export function isTorPaddingEnabled(): boolean {
+  return readCoverPreferenceStatus()==="allowed";
 }
 
 
@@ -92,6 +96,15 @@ export class CoverAttemptBudget {
     const last = this.attempts[this.attempts.length - 1];
     return this.attempts.length < this.hourlyLimit &&
       (last === undefined || now - last >= this.minimumIntervalMs);
+  }
+  /** Read-only local usage; never grants or reserves a socket attempt. */
+  snapshot(now:number):{used:number;limit:number;nextInMs:number}|null {
+    if(!Number.isFinite(now)||now<0||now<this.lastClock)return null;
+    const recent=this.attempts.filter(at=>now-at<3_600_000);
+    const last=recent.at(-1);
+    const interval=last===undefined?0:Math.max(0,last+this.minimumIntervalMs-now);
+    const hourly=recent.length>=this.hourlyLimit?Math.max(0,recent[0]+3_600_000-now):0;
+    return {used:recent.length,limit:this.hourlyLimit,nextInMs:Math.max(interval,hourly)};
   }
   reserve(now: number): boolean {
     if (!this.available(now)) return false;

@@ -7,8 +7,10 @@
  * Traffic analysis resistance is LIMITED: timing/padding is not constant-rate,
  * it consumes network data and battery, and it cannot defeat a global observer.
  */
-import { onionSendCoverFrame } from "./onion-engine";
-import { isTorPaddingEnabled } from "./traffic-padding-policy";
+import { onionSendCoverFrame, onionCoverBudgetSnapshot, onionCurrentStatus } from "./onion-engine";
+import { isTorPaddingEnabled, readCoverPreferenceStatus } from "./traffic-padding-policy";
+import { isTorNativeAvailable } from "./tor-native";
+import { isTorServiceReady } from "./tor-status-policy";
 import { CoverSendGate } from "./cover-send-gate";
 const MIN_DELAY_MS = 60_000;
 const JITTER_MS = 60_000;
@@ -109,4 +111,17 @@ export function reassembleFragments(fragments: MessageFragment[]): string {
   const result = complete.join("");
   if (result.length > 200_000) throw new Error("Oversized reassembled message");
   return result;
+}
+
+/** A point-in-time local diagnostic, not evidence of anonymity or delivery. */
+export function readCoverTrafficDiagnostics() {
+  const preference=readCoverPreferenceStatus();
+  const budget=onionCoverBudgetSnapshot();
+  const state=preference!=="allowed"?preference:
+    !isTorNativeAvailable()?"unsupported":
+    !isTorServiceReady(onionCurrentStatus())?"tor-unready":
+    typeof document!=="undefined"&&document.hidden?"hidden":
+    !isNoiseActive()?"stopped":
+    budget===null?"unknown":budget.nextInMs>0?"limited":"eligible";
+  return {state,budget,packetsSent:noisePacketsSent} as const;
 }

@@ -146,3 +146,21 @@ it("yields optional traffic to native sealed inbound and raw Dexie receive work"
   expect(await inboundCoverIdle(async()=>({count:0}),async()=>{throw Error("disk");})).toBe(false);
   expect(await inboundCoverIdle(async()=>{throw Error("native");},raw)).toBe(false);
 });
+
+import { coverPreferenceStatus } from "../traffic-padding-policy";
+it("reports actual optional traffic preference gates without granting traffic on malformed settings",()=>{
+  expect(coverPreferenceStatus(null,null,"wifi",false)).toBe("off");
+  expect(coverPreferenceStatus("true","true","unknown",false)).toBe("app-saver");
+  expect(coverPreferenceStatus("true","false","wifi",true)).toBe("system-saver");
+  expect(coverPreferenceStatus("true","false","wifi",false)).toBe("allowed");
+  expect(coverPreferenceStatus("broken",null,"wifi",false)).toBe("unknown");
+});
+it("reads budget without spending allowance and reports the longer of the hourly and interval wait",()=>{
+  const budget=new CoverAttemptBudget(60_000,2);
+  expect(budget.reserve(0)).toBe(true);
+  expect(budget.snapshot(10_000)).toEqual({used:1,limit:2,nextInMs:50_000});
+  expect(budget.reserve(60_000)).toBe(true);
+  expect(budget.snapshot(120_000)).toEqual({used:2,limit:2,nextInMs:3_480_000});
+  expect(budget.snapshot(3_600_000)).toEqual({used:1,limit:2,nextInMs:0});
+  expect(budget.reserve(3_600_000)).toBe(true);
+});

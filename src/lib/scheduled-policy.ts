@@ -462,3 +462,30 @@ export class ScheduledAttemptLease {
   }
   stop(): void { this.current?.controller.abort(); }
 }
+
+/** Cancel only the explicitly confirmed snapshot of one chat page. Newly
+ * arriving schedules are not included. Each existing cancellation remains
+ * authoritative; this is not a cross-database atomic batch. */
+export async function cancelScheduledSelectionBatch(
+  chatId: string, selected: readonly ScheduledListEntry[],
+  cancel: (entry: ScheduledListEntry)=>Promise<boolean>,
+  active: ()=>boolean,
+): Promise<{cancelled:number;unavailable:number;failed:number;skipped:number}> {
+  if(!canScheduleRecipient(chatId) || selected.length<1 || selected.length>30 ||
+      new Set(selected.map(entry=>entry.id)).size!==selected.length)
+    throw new Error("Invalid batch schedule selection");
+  const entries=selected.map(entry=>{
+    const snapshot=scheduledListEntry(entry,chatId);
+    if(!snapshot)throw new Error("Invalid batch schedule selection");
+    return snapshot;
+  });
+  const result={cancelled:0,unavailable:0,failed:0,skipped:0};
+  for(let i=0;i<entries.length;i++){
+    if(!active()){result.skipped=entries.length-i;break;}
+    try {
+      if(await cancel(entries[i]))result.cancelled++;
+      else result.unavailable++;
+    }catch{result.failed++;}
+  }
+  return result;
+}
