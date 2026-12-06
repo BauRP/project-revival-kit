@@ -164,3 +164,20 @@ it("withdraws an existing browser preview on a durable privacy change", async ()
     expect(vi.getTimerCount()).toBe(0);
   } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
+
+it("withdraws an expiring browser notification before the periodic sweep",async()=>{
+  vi.useFakeTimers();
+  vi.setSystemTime(1000);
+  const close=vi.fn();
+  vi.stubGlobal("document",new EventTarget());
+  vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification { static permission="granted"; close=close; }
+  vi.stubGlobal("Notification",AllowedNotification);
+  vi.stubGlobal("localStorage",{getItem:()=>null});
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Private",{expiresAt:1500},async()=>({}));
+    await vi.advanceTimersByTimeAsync(499);expect(close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);expect(close).toHaveBeenCalledOnce();
+  } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
+});

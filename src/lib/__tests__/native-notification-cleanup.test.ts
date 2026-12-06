@@ -360,6 +360,26 @@ it("rechecks an existing Android alert immediately on committed preference inval
   } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
 
+it("withdraws an expiring Android alert before the periodic sweep",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(1000);
+  vi.stubGlobal("document",Object.assign(new EventTarget(),{hidden:false}));
+  calls.checkPermissions.mockResolvedValue({display:"granted"});
+  calls.schedule.mockResolvedValue(undefined);
+  calls.getPending.mockResolvedValue({notifications:[]});
+  calls.cancel.mockResolvedValue(undefined);
+  calls.removeDeliveredNotifications.mockResolvedValue(undefined);
+  calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+  const stop=startNativeNotificationRecovery();
+  try {
+    await notifyIncomingMessage("Peer","Private",{expiresAt:1500},async()=>({}));
+    const id=calls.schedule.mock.calls[0][0].notifications[0].id;
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[{id}]});
+    await vi.advanceTimersByTimeAsync(499);expect(calls.cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id}]});
+  } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
+});
+
 it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);

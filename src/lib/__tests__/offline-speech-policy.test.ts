@@ -53,3 +53,14 @@ it("accumulates confirmed segments without duplicate empty chunks or overflowing
   expect(appendSpeechPreview("бір","екі")).toBe("бір екі");
   expect(()=>appendSpeechPreview("x".repeat(100000),"y")).toThrow();
 });
+
+import { encodeStereoSpeechPcmChunk } from "../offline-speech-policy";
+it("mixes stereo voice in bounded PCM chunks without retaining another recording",()=>{
+  const left=Float32Array.from([1,1,-1,0,2]);
+  const right=Float32Array.from([-1,1,-1,1,2]);
+  expect(encodeStereoSpeechPcmChunk(left,right)).toEqual(
+    encodeSpeechPcmChunk(Float32Array.from([0,1,-1,0.5,2])));
+  expect(()=>encodeStereoSpeechPcmChunk(left,right.subarray(1))).toThrow();
+  expect(()=>encodeStereoSpeechPcmChunk(Float32Array.of(NaN),Float32Array.of(0))).toThrow();
+  expect(()=>encodeStereoSpeechPcmChunk(new Float32Array(16385),new Float32Array(16385))).toThrow();
+});

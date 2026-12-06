@@ -4,11 +4,14 @@ export interface NotificationPolicyInput {
   mutedUntil?: number | null;
   blocked?: boolean;
   silent?: boolean;
+  expiresAt?: number;
 }
 export function shouldNotifyChat(input: NotificationPolicyInput, now: number = Date.now()): boolean {
   if (input.enabled !== true || !Number.isSafeInteger(now) || now < 0) return false;
   // Corrupted persisted preferences must not silently unmute a private chat.
   // Only absence (undefined) is the legacy default; malformed values fail closed.
+  if (input.expiresAt !== undefined &&
+      (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= now)) return false;
   if (input.blocked !== undefined && typeof input.blocked !== "boolean") return false;
   if (input.silent !== undefined && typeof input.silent !== "boolean") return false;
   if (input.mutedUntil !== undefined && input.mutedUntil !== null &&
@@ -91,4 +94,20 @@ export const NATIVE_TRAY_OWNER_KEY = "trivo-native-tray-owner-v1";
 export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boolean {
   try { return storage.getItem(NATIVE_TRAY_CLEANUP_KEY) !== null; }
   catch { return true; }
+}
+
+/** Schedule an expiry recheck while the workspace lives. Long delays are
+ * split to respect platform timer limits. No message data is retained. */
+export function watchNotificationExpiry(deadline:number, wake:()=>void):()=>void {
+  if(!Number.isSafeInteger(deadline)||deadline<=0)throw new Error("Invalid notification expiry");
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let stopped=false;
+  const tick=()=>{
+    if(stopped)return;
+    const remaining=deadline-Date.now();
+    if(remaining<=0){stopped=true;timer=undefined;wake();return;}
+    timer=setTimeout(tick,Math.min(remaining,2_147_483_647));
+  };
+  timer=setTimeout(tick,Math.max(0,Math.min(deadline-Date.now(),2_147_483_647)));
+  return ()=>{stopped=true;if(timer!==undefined)clearTimeout(timer);};
 }

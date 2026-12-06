@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, type NotificationPolicyInput } from "./notification-policy";
 
 import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
 
@@ -47,6 +47,23 @@ let sweepingNativePrivacy = false;
 let nativeSweepRequested = false;
 let workspaceTrayOwned = false;
 let notificationAdmissionClosed=false;
+const expiryWatches=new Map<number|Notification,()=>void>();
+function forgetExpiry(key:number|Notification):void {
+  expiryWatches.get(key)?.();
+  expiryWatches.delete(key);
+}
+function trackExpiry(key:number|Notification,deadline:number|undefined):void {
+  forgetExpiry(key);
+  if(deadline===undefined)return;
+  expiryWatches.set(key,watchNotificationExpiry(deadline,()=>{
+    expiryWatches.delete(key);
+    publishPrivacyChange();
+  }));
+}
+function clearExpiryWatches():void {
+  for(const stop of expiryWatches.values())stop();
+  expiryWatches.clear();
+}
 
 /** Wipe/identity replacement permanently closes this WebView admission.
  * Await native pending/delivered cleanup before deleting its durable marker. */
@@ -97,6 +114,7 @@ export function clearPrivateNotifications(): Promise<void> {
   notificationRevision++;
   if (clearingNotifications) return clearingNotifications;
   nativePrivacyChecks.clear();
+  clearExpiryWatches();
   if (isNative()) requireNativeTrayCleanup();
   const work = Promise.resolve().then(async () => {
     for (const notification of browserNotifications) {
@@ -148,12 +166,13 @@ async function sweepNativePrivacy(): Promise<void> {
     for (const [id,check] of entries) {
       if (!active() || trayCleanupRequired()) break;
       if (nativePrivacyChecks.get(id) !== check) continue;
-      if (!existing.has(id)) { nativePrivacyChecks.delete(id); continue; }
+      if (!existing.has(id)) { nativePrivacyChecks.delete(id); forgetExpiry(id); continue; }
       let allowed = false;
       try { allowed = permission.display === "granted" && await check(); } catch { /* fail closed */ }
       if (!active() || nativePrivacyChecks.get(id) !== check) continue;
       if (!allowed) {
         nativePrivacyChecks.delete(id);
+        forgetExpiry(id);
         await withdrawNativeNotification(id);
       }
     }
@@ -184,6 +203,7 @@ async function sweepBrowserPrivacy(): Promise<void> {
       if (revision !== notificationRevision || browserPrivacyChecks.get(notification) !== check) continue;
       if (!allowed) {
         browserPrivacyChecks.delete(notification);
+        forgetExpiry(notification);
         browserNotifications.delete(notification);
         try { notification.close(); } catch { /* already closed */ }
       }
@@ -304,9 +324,9 @@ export async function notifyIncomingMessage(
   const stillCurrent = () => !notificationAdmissionClosed && ownsWithdrawal() && (!isNative() || !trayCleanupRequired());
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
-    return stillCurrent() && current !== null && shouldNotifyChat({
-      ...current, enabled: preference("trivo-notifications", true),
-    });
+    return stillCurrent() && current !== null &&
+      shouldNotifyChat({enabled:true,expiresAt:policy.expiresAt}) &&
+      shouldNotifyChat({...current,enabled:preference("trivo-notifications", true)});
   };
   if (!shouldNotifyChat({ ...policy, enabled: preference("trivo-notifications", true) })) return;
   if (!isNative()) {
@@ -326,12 +346,14 @@ export async function notifyIncomingMessage(
         notification.addEventListener?.("close", () => {
           browserNotifications.delete(notification);
           browserPrivacyChecks.delete(notification);
+          forgetExpiry(notification);
         }, { once: true });
         if (browserNotifications.size > 128) {
           const oldest = browserNotifications.values().next().value;
           if (oldest) {
             browserNotifications.delete(oldest);
             browserPrivacyChecks.delete(oldest);
+            forgetExpiry(oldest);
             oldest.close();
           }
         }
@@ -345,11 +367,13 @@ export async function notifyIncomingMessage(
         if (!allowed && stillCurrent() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
           browserPrivacyChecks.delete(notification);
+          forgetExpiry(notification);
           notification.close();
         } else if (allowed && stillCurrent() && browserPrivacyOwners > 0 &&
             browserNotifications.has(notification)) {
           browserPrivacyChecks.set(notification, async () => await allowedNow() &&
             (hidePreview || !preference("trivo-hide-content", true)));
+          trackExpiry(notification,policy.expiresAt);
         }
       }
     } catch (error) {
@@ -405,10 +429,12 @@ export async function notifyIncomingMessage(
       else if (allowed && stillCurrent() && recheck && nativePrivacyOwners > 0) {
         nativePrivacyChecks.set(id, async () => await allowedNow() &&
           (hidePreview || !preference("trivo-hide-content", true)));
+        trackExpiry(id,policy.expiresAt);
         if (nativePrivacyChecks.size > 128) {
           const oldest = nativePrivacyChecks.keys().next().value;
           if (oldest !== undefined) {
             nativePrivacyChecks.delete(oldest);
+            forgetExpiry(oldest);
             if (ownsWithdrawal()) await withdrawNativeNotification(oldest);
           }
         }

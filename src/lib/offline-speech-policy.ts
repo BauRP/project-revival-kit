@@ -33,6 +33,22 @@ export function validateSpeechAudioShape(duration: number, rate: number, channel
       frames > rate * STT_MAX_SECONDS || Math.abs(duration - frames / rate) > 1 / rate)
     throw new Error("Unsupported voice duration or decoded audio size");
 }
+/** Web Audio stereo-to-mono speaker mix: half of each channel. Encode
+ * only the current chunk rather than allocate a second full voice buffer. */
+export function encodeStereoSpeechPcmChunk(left:Float32Array,right:Float32Array):Uint8Array {
+  if(left.length!==right.length||!left.length||left.length*2>STT_CHUNK_BYTES)
+    throw new Error("Invalid stereo speech PCM chunk length");
+  for(let i=0;i<left.length;i++){
+    if(!Number.isFinite(left[i])||!Number.isFinite(right[i]))throw new Error("Invalid speech sample");
+  }
+  const bytes=new Uint8Array(left.length*2);
+  const view=new DataView(bytes.buffer);
+  for(let i=0;i<left.length;i++){
+    const mixed=Math.max(-1,Math.min(1,(left[i]+right[i])*0.5));
+    view.setInt16(i*2,Math.round(mixed<0?mixed*32768:mixed*32767),true);
+  }
+  return bytes;
+}
 export function encodeSpeechPcmChunk(samples: Float32Array): Uint8Array {
   if (!samples.length || samples.length * 2 > STT_CHUNK_BYTES)
     throw new Error("Invalid speech PCM chunk length");

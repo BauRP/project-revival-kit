@@ -114,3 +114,23 @@ it("does not admit private notifications when durable tray cleanup state cannot 
   expect(storedTrayCleanupRequired({getItem: () => "pending"})).toBe(true);
   expect(storedTrayCleanupRequired({getItem: () => null})).toBe(false);
 });
+
+import { watchNotificationExpiry } from "../notification-policy";
+import { vi } from "vitest";
+it("rejects expired or malformed notification deadlines independently of mute",()=>{
+  expect(shouldNotifyChat({enabled:true,expiresAt:101},100)).toBe(true);
+  for(const expiresAt of [100,99,NaN,Infinity,-1,1.5])
+    expect(shouldNotifyChat({enabled:true,expiresAt},100)).toBe(false);
+});
+it("wakes exactly at expiry and cancels an abandoned deadline",async()=>{
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(1000);
+    const wake=vi.fn();
+    const stop=watchNotificationExpiry(1200,wake);
+    await vi.advanceTimersByTimeAsync(199);expect(wake).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);expect(wake).toHaveBeenCalledOnce();
+    stop();const abandon=watchNotificationExpiry(1400,wake);abandon();
+    await vi.advanceTimersByTimeAsync(300);expect(wake).toHaveBeenCalledOnce();
+  } finally {vi.useRealTimers();}
+});

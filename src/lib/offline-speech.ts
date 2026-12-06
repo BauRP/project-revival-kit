@@ -1,7 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
-import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
+import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
   awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, speechConfirmedSegment, appendSpeechPreview, type SpeechStage, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
@@ -74,9 +74,10 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     decoded=await awaitAudio(decoder.decodeAudioData(encoded),job.signal);
     validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
     check(job.signal);
-    if(decoded.numberOfChannels===1 && decoded.sampleRate===STT_RATE) {
-      // Most voice recordings are already mono. Reuse decoded PCM instead of
-      // allocating a second full recording, particularly for long messages.
+    const stereoChunks=decoded.numberOfChannels===2 && decoded.sampleRate===STT_RATE;
+    if((decoded.numberOfChannels===1 || stereoChunks) && decoded.sampleRate===STT_RATE) {
+      // Mono and stereo at the recognizer rate can reuse decoded PCM.
+      // Stereo is mixed in bounded PCM chunks below.
       mono=decoded;
     } else {
       const frames=Math.min(STT_RATE*STT_MAX_SECONDS,Math.ceil(decoded.duration*STT_RATE));
@@ -90,7 +91,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     // Check the actual resampled buffer, not only the original decoder's
     // metadata. Never submit a truncated or mismatched sample rate.
     validateSpeechAudioShape(mono.duration,mono.sampleRate,mono.numberOfChannels,mono.length);
-    if (mono.sampleRate!==STT_RATE || mono.numberOfChannels!==1 ||
+    if (mono.sampleRate!==STT_RATE || mono.numberOfChannels!==(stereoChunks?2:1) ||
         Math.abs(mono.duration-decoded.duration)>1/STT_RATE+1/decoded.sampleRate)
       throw new Error("Invalid resampled voice recording");
     failureStage="model";
@@ -100,10 +101,13 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     failureStage="processing";
     onStage("recognizing");
     const samples=mono.getChannelData(0);
+    const right=stereoChunks?mono.getChannelData(1):null;
     const step=STT_CHUNK_BYTES/2;
     for(let i=0;i<samples.length;i+=step){
       check(job.signal);
-      const bytes=encodeSpeechPcmChunk(samples.subarray(i,Math.min(i+step,samples.length)));
+      const end=Math.min(i+step,samples.length);
+      const bytes=right?encodeStereoSpeechPcmChunk(samples.subarray(i,end),right.subarray(i,end)):
+        encodeSpeechPcmChunk(samples.subarray(i,end));
       let segment="";
       try {
         const response=await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);
