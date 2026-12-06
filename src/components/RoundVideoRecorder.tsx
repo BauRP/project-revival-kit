@@ -8,8 +8,9 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Send } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useCallback } from "react";
-import { LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
+import { CaptureFailure, captureFailureText, LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
 import { toast } from "@/hooks/use-toast";
+import { useLanguage } from "@/contexts/LanguageContext";
 
 interface RoundVideoRecorderProps {
   open: boolean;
@@ -28,6 +29,12 @@ const RoundVideoRecorder = ({
   onRecorded,
   maxDurationMs = 60_000,
 }: RoundVideoRecorderProps) => {
+  const { language } = useLanguage();
+  const copy = language === "kk" ? {waiting:"Камера мен микрофон күтілуде…",retry:"Қайта сұрау",start:"Жазуды бастау",stop:"Тоқтату және жіберу",close:"Жабу",finishing:"Жазба аяқталуда…",format:"Бейне жазба пішіміне қолдау жоқ"} :
+    language === "en" ? {waiting:"Waiting for camera and microphone…",retry:"Try again",start:"Start recording",stop:"Stop and send",close:"Close",finishing:"Finalizing recording…",format:"Unsupported recording format"} :
+    {waiting:"Ожидание камеры и микрофона…",retry:"Повторить запрос",start:"Начать запись",stop:"Остановить и отправить",close:"Закрыть",finishing:"Завершение записи…",format:"Неподдерживаемый формат видеозаписи"};
+  const [captureError,setCaptureError] = useState<Error | null>(null);
+  const [captureAttempt,setCaptureAttempt] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const sessionRef = useRef<LocalCaptureSession | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -56,20 +63,21 @@ const RoundVideoRecorder = ({
   }, [release]);
 
   useLayoutEffect(() => {
-    setReady(false); setRecording(false); setStopping(false); setElapsed(0); setProgress(0);
+    setReady(false); setRecording(false); setStopping(false); setElapsed(0); setProgress(0); setCaptureError(null);
     if (!open) return;
-    const session = new LocalCaptureSession(() => {
+    const fail = (error: Error) => {
       if (sessionRef.current !== session) return;
-      toast({ title: "Не удалось завершить видеозапись", variant: "destructive" });
-      cancel();
-    });
+      release();
+      setReady(false); setRecording(false); setStopping(false); setCaptureError(error);
+    };
+    const session = new LocalCaptureSession(fail);
     sessionRef.current = session;
-    const unwatch = watchCapturePageExit(document,window,()=>{
-      if (sessionRef.current === session) cancel();
-    });
+    const unwatch = watchCapturePageExit(document,window,cancel);
     if (document.hidden) cancel();
     else void (async () => {
       try {
+        if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
+          throw new CaptureFailure("unavailable","Video recording unavailable");
         const stream = await session.acquire(() => navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: 480, height: 480 }, audio: true,
         }),["video","audio"]);
@@ -83,17 +91,15 @@ const RoundVideoRecorder = ({
           void videoRef.current.play().catch(() => {});
         }
         setReady(true);
-      } catch {
-        if (sessionRef.current !== session) return;
-        toast({ title: "Камера или микрофон недоступны", variant: "destructive" });
-        cancel();
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error("Capture unavailable"));
       }
     })();
     return () => {
       unwatch();
       release();
     };
-  }, [open, cancel, release]);
+  }, [open, cancel, release, captureAttempt]);
 
   const stopAndSend = async () => {
     const session = sessionRef.current;
@@ -113,7 +119,7 @@ const RoundVideoRecorder = ({
         const ext = type.includes("mp4") ? "mp4" : "webm";
         const file = new File([result.blob], `round-video-${Date.now()}.${ext}`, { type });
         callbacks.current.onRecorded(file, result.durationMs);
-      } else toast({ title: "Неподдерживаемый формат видеозаписи", variant: "destructive" });
+      } else toast({ title: copy.format, variant: "destructive" });
     }
     callbacks.current.onClose();
   };
@@ -157,7 +163,7 @@ const RoundVideoRecorder = ({
             type="button"
             onClick={cancel}
             className="absolute top-[max(env(safe-area-inset-top),16px)] right-4 p-2 rounded-full bg-white/5 text-white"
-            aria-label="Close"
+            aria-label={copy.close}
           >
             <X size={22} />
           </button>
@@ -209,9 +215,14 @@ const RoundVideoRecorder = ({
           </div>
 
           <p className="mt-6 text-xs font-mono tabular-nums text-[#00FFFF]">
-            {recording ? `${elapsedSec}s` : "Tap to record"}
+            {stopping ? copy.finishing : recording ? `${elapsedSec}s` : captureError ? "" : ready ? copy.start : copy.waiting}
           </p>
 
+          {captureError && <div role="alert" className="mt-2 max-w-xs text-center text-sm text-white">
+            <p>{captureFailureText(captureError,language)}</p>
+            <button type="button" onClick={()=>setCaptureAttempt(n=>n+1)}
+              className="mt-3 rounded-lg border border-[#00FFFF]/60 px-4 py-2 text-[#00FFFF]">{copy.retry}</button>
+          </div>}
           <div className="mt-6 flex items-center gap-6">
             {!recording ? (
               <button
@@ -220,7 +231,7 @@ const RoundVideoRecorder = ({
                 disabled={!ready}
                 className="w-16 h-16 rounded-full bg-[#00FFFF] text-black flex items-center justify-center"
                 style={{ boxShadow: "0 0 18px rgba(0,255,255,0.7)" }}
-                aria-label="Start recording"
+                aria-label={copy.start}
               >
                 <span className="w-6 h-6 rounded-full bg-black" />
               </button>
@@ -231,7 +242,7 @@ const RoundVideoRecorder = ({
                 disabled={stopping}
                 className="w-16 h-16 rounded-full bg-[#00FFFF] text-black flex items-center justify-center"
                 style={{ boxShadow: "0 0 22px rgba(0,255,255,0.9)" }}
-                aria-label="Stop and send"
+                aria-label={copy.stop}
               >
                 <Send size={24} />
               </button>

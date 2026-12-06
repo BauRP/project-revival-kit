@@ -1,6 +1,6 @@
 // Private, local MediaRecorder capture. No upload until explicit stop/send.
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
+import { CaptureFailure, LocalCaptureSession, watchCapturePageExit } from "@/lib/local-capture-session";
 
 export type RecorderState = "idle" | "requesting" | "recording" | "stopping";
 interface UseVoiceRecorderOptions { onError?: (error: Error) => void }
@@ -53,6 +53,8 @@ export function useVoiceRecorder(opts: UseVoiceRecorderOptions = {}): UseVoiceRe
     sessionRef.current = session;
     setState("requesting");
     try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
+        throw new CaptureFailure("unavailable","Microphone recording unavailable");
       const stream = await session.acquire(() => navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       }),["audio"]);

@@ -3,6 +3,41 @@
 export const MAX_CAPTURE_BYTES = 1024 * 1024 * 1024; // existing attachment limit
 export const CAPTURE_STOP_TIMEOUT_MS = 15_000;
 export const CAPTURE_PERMISSION_TIMEOUT_MS = 60_000;
+export type CaptureFailureReason = "denied" | "unavailable" | "busy" | "timeout" | "disconnected" | "limit" | "recording";
+export class CaptureFailure extends Error {
+  constructor(readonly reason: CaptureFailureReason, message: string) {
+    super(message); this.name = "CaptureFailure";
+  }
+}
+export function captureFailureReason(error: unknown): CaptureFailureReason {
+  if (error instanceof CaptureFailure) return error.reason;
+  const name = error && typeof error === "object" ? (error as {name?:unknown}).name : undefined;
+  if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") return "denied";
+  if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError" || name === "NotSupportedError") return "unavailable";
+  if (name === "NotReadableError" || name === "TrackStartError") return "busy";
+  return "recording";
+}
+export function captureFailureText(error: unknown, language: string): string {
+  const copy: Record<CaptureFailureReason,string> = language === "kk" ? {
+    denied:"Рұқсат берілмеді. Құрылғының қолданба баптауларынан рұқсатты тексеріңіз.",
+    unavailable:"Қажетті камера немесе микрофон қолжетімсіз.", busy:"Камера немесе микрофон бос емес не жүйе оны аша алмады.",
+    timeout:"Жазу немесе рұқсат күту уақыты аяқталды. Қайталап көріңіз.",
+    disconnected:"Камера немесе микрофон ажыратылды. Жазба жіберілмеді.",
+    limit:"Жазба файл өлшемінің шегінен асты. Жіберілмеді.", recording:"Жазу аяқталмады. Қайталап көріңіз.",
+  } : language === "en" ? {
+    denied:"Permission denied. Check the app's permissions in device settings.",
+    unavailable:"The required camera or microphone is unavailable.", busy:"The camera or microphone is busy or could not be opened.",
+    timeout:"Recording or permission request timed out. Try again.", disconnected:"Camera or microphone disconnected. Recording not sent.",
+    limit:"Recording exceeded the file size limit. Not sent.", recording:"Recording could not be completed. Try again.",
+  } : {
+    denied:"Нет разрешения. Проверьте разрешения приложения в настройках устройства.",
+    unavailable:"Необходимая камера или микрофон недоступны.", busy:"Камера или микрофон заняты либо система не смогла их открыть.",
+    timeout:"Истекло время записи или ожидания разрешения. Повторите попытку.",
+    disconnected:"Камера или микрофон отключились. Запись не отправлена.",
+    limit:"Запись превысила допустимый размер файла. Не отправлена.", recording:"Не удалось завершить запись. Повторите попытку.",
+  };
+  return copy[captureFailureReason(error)];
+}
 export function stopCaptureTracks(stream: MediaStream): void {
   for (const track of stream.getTracks()) {
     try { track.stop(); } catch { /* still release other tracks */ }
@@ -33,13 +68,17 @@ export class LocalCaptureSession {
   private pending: ((result: CapturedMedia | null) => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private cancelPermission: (() => void) | null = null;
+  private requiredTracks: readonly ("audio"|"video")[] = [];
   constructor(private readonly onFailure: (error: Error) => void,
     private readonly maxBytes = MAX_CAPTURE_BYTES) {}
   get active(): boolean { return this.live; }
   get recording(): boolean { return this.recorder?.state === "recording" && !this.pending; }
   get stopping(): boolean { return this.pending !== null; }
   get elapsedMs(): number { return this.recorder ? Math.max(0, performance.now() - this.startedAt) : 0; }
-  private readonly ended = () => this.fail(new Error("Capture device disconnected"));
+  private readonly ended = () => this.fail(new CaptureFailure("disconnected","Capture device disconnected"));
+  private hasRequiredTracks(stream: MediaStream): boolean {
+    return this.requiredTracks.every(kind => stream.getTracks().some(track => track.kind === kind && track.readyState === "live"));
+  }
   /** Bound the UI wait, not the OS permission dialog itself. A late grant
    * is stopped even after the session is cancelled or a new one starts. */
   acquire(request: () => Promise<MediaStream>, required: readonly ("audio"|"video")[],
@@ -60,15 +99,15 @@ export class LocalCaptureSession {
       };
       const cancel = () => finish(null);
       this.cancelPermission = cancel;
-      timer = setTimeout(()=>finish(null,new Error("Capture permission request timed out")),timeoutMs);
+      timer = setTimeout(()=>finish(null,new CaptureFailure("timeout","Capture permission request timed out")),timeoutMs);
       void Promise.resolve().then(() => settled ? null : request()).then(stream => {
         if (!stream) return;
         if (settled || !this.live) { stopCaptureTracks(stream); return; }
         try {
-          const tracks = stream.getTracks();
-          if (!required.every(kind => tracks.some(track => track.kind === kind && track.readyState === "live"))) {
+          this.requiredTracks = [...required];
+          if (!this.hasRequiredTracks(stream)) {
             stopCaptureTracks(stream);
-            finish(null,new Error("Required capture device is unavailable"));
+            finish(null,new CaptureFailure("unavailable","Required capture device is unavailable"));
             return;
           }
           finish(this.attach(stream) ? stream : null);
@@ -87,13 +126,16 @@ export class LocalCaptureSession {
   }
   begin(options: MediaRecorderOptions = {}): boolean {
     if (!this.live || !this.stream || this.recorder) return false;
+    if (!this.hasRequiredTracks(this.stream)) {
+      this.fail(new CaptureFailure("disconnected","Capture device disconnected")); return false;
+    }
     try {
       const recorder = new MediaRecorder(this.stream, options);
       this.recorder = recorder;
       recorder.ondataavailable = event => {
         if (!this.live || this.recorder !== recorder || !event.data?.size) return;
         if (event.data.size > this.maxBytes - this.bytes) {
-          this.fail(new Error("Recording exceeds the attachment size limit"));
+          this.fail(new CaptureFailure("limit","Recording exceeds the attachment size limit"));
           return;
         }
         this.bytes += event.data.size;
@@ -122,11 +164,14 @@ export class LocalCaptureSession {
   stop(): Promise<CapturedMedia | null> {
     if (!this.live || !this.recorder || this.pending || this.recorder.state !== "recording")
       return Promise.resolve(null);
+    if (!this.stream || !this.hasRequiredTracks(this.stream)) {
+      this.fail(new CaptureFailure("disconnected","Capture device disconnected")); return Promise.resolve(null);
+    }
     const recorder = this.recorder;
     this.stoppedAt = performance.now();
     return new Promise(resolve => {
       this.pending = resolve;
-      this.timer = setTimeout(() => this.fail(new Error("Recording finalization timed out")), CAPTURE_STOP_TIMEOUT_MS);
+      this.timer = setTimeout(() => this.fail(new CaptureFailure("timeout","Recording finalization timed out")), CAPTURE_STOP_TIMEOUT_MS);
       try { recorder.stop(); }
       catch { this.fail(new Error("Unable to stop recording")); }
     });

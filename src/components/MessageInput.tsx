@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { toast } from "@/hooks/use-toast";
+import { captureFailureText } from "@/lib/local-capture-session";
 
 interface MessageInputProps {
   value: string;
@@ -54,7 +55,7 @@ const MessageInput = ({
   onToggleOneTimeView,
 }: MessageInputProps) => {
   const hasText = value.trim().length > 0;
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const scheduleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduledGesture = useRef(false);
   const clearScheduleTimer = () => {
@@ -77,9 +78,9 @@ const MessageInput = ({
     stop,
     cancel,
   } = useVoiceRecorder({
-    onError: () => {
+    onError: (error) => {
       toast({
-        title: t("micPermissionDenied") || "Microphone permission denied",
+        title: captureFailureText(error, language),
         variant: "destructive",
       });
     },
@@ -169,7 +170,7 @@ const MessageInput = ({
                 {formatDuration(durationMs)}
               </span>
               <span className="flex-1 text-[11px] truncate text-muted-foreground">
-                {t("recordingRelease") || "Tap send to finish, trash to cancel"}
+                {recState === "requesting" ? (language === "kk" ? "Микрофон рұқсаты күтілуде" : language === "en" ? "Waiting for microphone permission" : "Ожидание разрешения микрофона") : recState === "stopping" ? (language === "kk" ? "Жазба аяқталуда" : language === "en" ? "Finalizing recording" : "Завершение записи") : t("recordingRelease") || "Tap send to finish, trash to cancel"}
               </span>
             </div>
           </motion.div>

@@ -114,3 +114,28 @@ it("cancels capture on pagehide even when visible and removes lifecycle hooks",(
   page.dispatchEvent(new Event("pagehide"));doc.hidden=true;doc.dispatchEvent(new Event("visibilitychange"));
   expect(cancel).toHaveBeenCalledTimes(2);stop();page.dispatchEvent(new Event("pagehide"));expect(cancel).toHaveBeenCalledTimes(2);
 });
+
+import { CaptureFailure, captureFailureReason, captureFailureText } from "../local-capture-session";
+it("distinguishes permission denial, busy devices, absence, timeout and recording failure",()=>{
+  expect(captureFailureReason(new DOMException("private path","NotAllowedError"))).toBe("denied");
+  expect(captureFailureReason(new DOMException("device","NotReadableError"))).toBe("busy");
+  expect(captureFailureReason(new DOMException("device","NotFoundError"))).toBe("unavailable");
+  expect(captureFailureReason(new CaptureFailure("timeout","internal"))).toBe("timeout");
+  expect(captureFailureText(new DOMException("private path","NotAllowedError"),"en")).not.toContain("private path");
+  expect(captureFailureReason(Error("unexpected"))).toBe("recording");
+});
+it("rejects revoked required tracks before recording or finalizing even if ended event was missed",async()=>{
+  vi.stubGlobal("MediaRecorder",FakeRecorder);
+  const track={kind:"audio",readyState:"live",stop:vi.fn(),addEventListener:vi.fn(),removeEventListener:vi.fn()};
+  const stream={getTracks:()=>[track]} as unknown as MediaStream;
+  const error=vi.fn();
+  const first=new LocalCaptureSession(error);
+  await first.acquire(async()=>stream,["audio"]);track.readyState="ended";
+  expect(first.begin()).toBe(false);expect(error.mock.calls[0][0]).toMatchObject({reason:"disconnected"});
+  track.readyState="live";
+  const second=new LocalCaptureSession(error);
+  await second.acquire(async()=>stream,["audio"]);expect(second.begin()).toBe(true);
+  FakeRecorder.last.chunk(8);track.readyState="ended";
+  expect(await second.stop()).toBeNull();expect(error).toHaveBeenCalledTimes(2);
+  expect(track.stop).toHaveBeenCalledTimes(2);
+});
