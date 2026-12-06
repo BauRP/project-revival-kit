@@ -75,7 +75,8 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
 import { canReactToVisibleMessage, queuedReactionEventIds, hasReactionDeletionMarker } from "./reaction-deletion-policy";
@@ -125,6 +126,7 @@ let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let foregroundWake: (() => void) | null = null;
+let stopPrivacyWake: (() => void) | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
 const recoveryTasks = new TransportRecoveryTasks();
@@ -2265,6 +2267,31 @@ function wakeQueuedDispatch(): void {
       !isTorServiceReady(torStatus)) return;
   pollLanes.wake("outbound", maintainOutbound);
 }
+/** User-triggered recovery uses the existing tracked lanes. This does not
+ * mark a message delivered or bypass the stored retry deadline. */
+export function requestTorQueueRecovery(): boolean {
+  if (!pollLanes.running || stopping || accountDeletionPending || !isTorNativeAvailable()) return false;
+  wakeTransportRecovery();
+  return true;
+}
+
+export async function onionQueueDiagnostics(): Promise<TransportQueueDiagnostics | null> {
+  if (stopping || accountDeletionPending || !isTorNativeAvailable()) return null;
+  const captured = { ...torStatus };
+  const epoch = observationEpoch.capture();
+  const active = () => !stopping && !accountDeletionPending && epoch() &&
+    sameQueueDiagnosticSession(captured,torStatus);
+  return readTransportQueueDiagnostics(
+    () => readTorQueueSnapshot(() => TorTransport.inboundCount(), () => TorTransport.committedAckCount()),
+    () => dxdb.transaction("r",[dxdb.outbox,dxdb.inbox_raw],async()=>{
+      const [outgoing,rawIncoming]=await Promise.all([dxdb.outbox.count(),dxdb.inbox_raw.count()]);
+      return {outgoing,rawIncoming};
+    }),
+    async () => (await import("./outbox")).countScheduledOutbox(),
+    active,
+  );
+}
+
 function wakeTransportRecovery(): void {
   if (stopping || accountDeletionPending || !isTorNativeAvailable()) return;
   pollLanes.wake("inbound", async active => {
@@ -2386,6 +2413,7 @@ export function startPolling(): void {
   nativeReplay.start();
   pollLanes.start();
   pollTimer = setInterval(pollTick, POLL_INTERVAL_MS);
+  stopPrivacyWake = subscribePrivacyChanges(wakeQueuedDispatch);
   // Android can throttle WebView timers. A foreground transition requests
   // an immediate verified status read and recovery, not another outbox.
   if (typeof document !== "undefined") {
@@ -2420,6 +2448,7 @@ export function stopPolling(): void {
   peerRetryWindow.clear();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  stopPrivacyWake?.(); stopPrivacyWake = null;
   if (foregroundWake && typeof document !== "undefined") {
     document.removeEventListener("visibilitychange", foregroundWake);
     if (typeof window !== "undefined") window.removeEventListener("pageshow", foregroundWake);

@@ -126,3 +126,46 @@ export function isConfirmedMissingTorService(value: TorStatus): boolean {
     value.servicePort===0 && value.inboundListening===false &&
     value.networkSession===undefined && value.lastError==="service not started";
 }
+
+/** Metadata-only diagnostics: no message bodies, IDs, peers or keys.
+ * Each read can fail independently, and a stuck bridge must not freeze UI. */
+export interface TransportQueueDiagnostics extends TorQueueSnapshot {
+  outgoing: number | null;
+  rawIncoming: number | null;
+  scheduled: number | null;
+}
+export async function readTransportQueueDiagnostics(
+  readNative: () => Promise<TorQueueSnapshot>,
+  readLocal: () => Promise<{outgoing:number;rawIncoming:number}>,
+  readScheduled: () => Promise<number>,
+  active: () => boolean,
+  timeoutMs = 5_000,
+): Promise<TransportQueueDiagnostics | null> {
+  if (!active()) return null;
+  const count = (value: unknown): number | null =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const bounded = async <T>(read: () => Promise<T>): Promise<T | null> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        Promise.resolve().then(read),
+        new Promise<null>(resolve => {timer = setTimeout(() => resolve(null),timeoutMs);}),
+      ]);
+    } catch { return null; }
+    finally { if (timer !== undefined) clearTimeout(timer); }
+  };
+  const [native,local,scheduled] = await Promise.all([
+    bounded(readNative),bounded(readLocal),bounded(readScheduled),
+  ]);
+  if (!active()) return null;
+  return {inbound:count(native?.inbound),committedAcks:count(native?.committedAcks),
+    outgoing:count(local?.outgoing),rawIncoming:count(local?.rawIncoming),scheduled:count(scheduled)};
+}
+
+/** A count snapshot is invalidated on a transport state/session replacement,
+ * not on a repeated identical status poll. */
+export function sameQueueDiagnosticSession(a: TorStatus,b: TorStatus): boolean {
+  return a.running === b.running && a.bootstrapped === b.bootstrapped &&
+    a.inboundListening === b.inboundListening && a.lastError === b.lastError &&
+    !torReadyEndpointsChanged(a,b);
+}

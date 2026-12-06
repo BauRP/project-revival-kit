@@ -151,3 +151,34 @@ it("never restarts Tor from bridge failures, bootstrap or a live service epoch",
     {...absent,bootstrapPercent:1},{...absent,running:true},{...absent,onion:ready.onion}])
     expect(isConfirmedMissingTorService(status)).toBe(false);
 });
+
+import { readTransportQueueDiagnostics, sameQueueDiagnosticSession } from "../tor-status-policy";
+import { vi } from "vitest";
+import type { TorQueueSnapshot } from "../tor-status-policy";
+it("reports separate durable queue counts, preserving unknown values",async()=>{
+  expect(await readTransportQueueDiagnostics(async()=>({inbound:2,committedAcks:null}),
+    async()=>({outgoing:5,rawIncoming:1}),async()=>3,()=>true))
+    .toEqual({inbound:2,committedAcks:null,outgoing:5,rawIncoming:1,scheduled:3});
+  expect(await readTransportQueueDiagnostics(async()=>{throw Error("bridge");},
+    async()=>({outgoing:NaN,rawIncoming:0}),async()=>-1,()=>true))
+    .toEqual({inbound:null,committedAcks:null,outgoing:null,rawIncoming:0,scheduled:null});
+});
+it("does not freeze diagnostics on a stalled bridge or publish a revoked snapshot",async()=>{
+  vi.useFakeTimers();
+  try {
+    const stalled=()=>new Promise<TorQueueSnapshot>(()=>{});
+    const work=readTransportQueueDiagnostics(stalled,async()=>({outgoing:2,rawIncoming:0}),
+      async()=>0,()=>true,100);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await work).toEqual({inbound:null,committedAcks:null,outgoing:2,rawIncoming:0,scheduled:0});
+    let active=true;
+    expect(await readTransportQueueDiagnostics(async()=>{active=false;return {inbound:0,committedAcks:0};},
+      async()=>({outgoing:0,rawIncoming:0}),async()=>0,()=>active)).toBeNull();
+  } finally {vi.useRealTimers();}
+});
+it("invalidates diagnostic snapshots on changed endpoints or loss of readiness",()=>{
+  expect(sameQueueDiagnosticSession(ready,{...ready})).toBe(true);
+  expect(sameQueueDiagnosticSession(ready,{...ready,socksPort:9051})).toBe(false);
+  expect(sameQueueDiagnosticSession(ready,{...ready,inboundListening:false})).toBe(false);
+  expect(sameQueueDiagnosticSession(ready,{...ready,lastError:"disconnected"})).toBe(false);
+});

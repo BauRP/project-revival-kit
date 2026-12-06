@@ -5,6 +5,7 @@ import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
 import { reserveScheduledCancellation } from "./scheduled-cancellation";
+import { subscribePrivacyChanges } from "./privacy-change-signal";
 // Local outbox for Scheduled Send (Turn 2).
 //
 // Persists pending messages in IndexedDB so a page reload doesn't lose them.
@@ -46,6 +47,7 @@ let closed = false;
 let migrationRunning = false;
 let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let foregroundHandler: (() => void) | null = null;
+let stopPrivacyWake: (() => void) | null = null;
 // All fire/cancel operations in the same WebView serialize through this mutex.
 let mutationTail: Promise<void> = Promise.resolve();
 const scheduleListeners = new Set<() => void>();
@@ -677,6 +679,7 @@ function scheduleNextWake() {
 export async function closeScheduledOutbox(): Promise<void> {
   closed = true;
   attemptLease.stop();
+  stopPrivacyWake?.(); stopPrivacyWake = null;
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
   if (timer) { clearTimeout(timer); timer = null; }
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
@@ -765,6 +768,9 @@ if (typeof window !== "undefined") {
   };
   document.addEventListener("visibilitychange", foregroundHandler);
   window.addEventListener("pageshow",foregroundHandler);
+  // A committed block/unblock preference wakes due work, but cannot reset
+  // the stored retry deadline or bypass the authenticated send admission.
+  stopPrivacyWake = subscribePrivacyChanges(wakeScheduledOutbox);
 }
 
 /** Read a bounded metadata page in scheduled-time order. No decryption and

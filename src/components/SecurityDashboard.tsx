@@ -12,10 +12,10 @@ import {
   ChevronDown,
   ChevronUp,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import { onionCurrentStatus, onionOnStatus, onionInit } from "@/lib/onion-engine";
-import { isTorServiceReady, readTorQueueSnapshot, type TorQueueSnapshot } from "@/lib/tor-status-policy";
-import { isTorNativeAvailable, TorTransport } from "@/lib/tor-native";
+import { useEffect, useRef, useState } from "react";
+import { onionCurrentStatus, onionOnStatus, onionInit, onionQueueDiagnostics, requestTorQueueRecovery } from "@/lib/onion-engine";
+import { isTorServiceReady, sameQueueDiagnosticSession, type TransportQueueDiagnostics } from "@/lib/tor-status-policy";
+import { isTorNativeAvailable } from "@/lib/tor-native";
 import { motion } from "framer-motion";
 import { useIdentity } from "@/contexts/IdentityContext";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -30,9 +30,26 @@ const SecurityDashboard = () => {
   const [torState, setTorState] = useState(() => onionCurrentStatus());
   const [reconnecting, setReconnecting] = useState(false);
   const [torRetryError, setTorRetryError] = useState<string | null>(null);
-  const [queueSnapshot,setQueueSnapshot] = useState<TorQueueSnapshot | null>(null);
+  const [queueSnapshot,setQueueSnapshot] = useState<TransportQueueDiagnostics | null>(null);
   const [readingQueues,setReadingQueues] = useState(false);
-  useEffect(() => onionOnStatus(setTorState), []);
+  const [recoveryRequested,setRecoveryRequested] = useState(false);
+  const queueRead = useRef(0);
+  const queueBusy = useRef(false);
+  const queueScope = useRef(onionCurrentStatus());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    const unsubscribe = onionOnStatus(status => {
+      if (!sameQueueDiagnosticSession(queueScope.current,status)) {
+        queueRead.current++;
+        setQueueSnapshot(null);
+        setRecoveryRequested(false);
+      }
+      queueScope.current = status;
+      setTorState(status);
+    });
+    return () => {mounted.current=false;queueRead.current++;unsubscribe();};
+  }, []);
   const torConnected = isTorServiceReady(torState);
   const torCopy = language === "kk"
     ? {ready:"Tor қосылды, жергілікті қабылдағыш белсенді", unverified:"Tor күйі расталмаған", waiting:"Tor желісі іске қосылды, хабар қабылдау күтілуде", connecting:"Tor қосылуда", off:"Tor өшірулі", retry:"Tor желісіне қайта қосылу", busy:"Қосылуда…"}
@@ -49,14 +66,29 @@ const SecurityDashboard = () => {
     : language === "en"
       ? {refresh:"Check local queues", inbound:"Stored inbound frames", acks:"Pending acknowledgements", unknown:"Unknown", note:"Last check. These are not message counts or proof of delivery."}
       : {refresh:"Проверить локальные очереди", inbound:"Сохранённые входящие кадры", acks:"Ожидающие подтверждения", unknown:"Неизвестно", note:"Последняя проверка. Это не число сообщений и не подтверждение доставки."};
+  const extraQueueCopy = language === "kk"
+    ? {outgoing:"Жіберілетін кадрлар", raw:"Өңделмеген жергілікті кадрлар", scheduled:"Жоспарланған хабарламалар", recover:"Кезектерді қалпына келтіру", requested:"Қалпына келтіру сұралды. Жеткізу расталған жоқ."}
+    : language === "en"
+      ? {outgoing:"Stored outgoing frames", raw:"Unprocessed local frames", scheduled:"Scheduled messages", recover:"Resume queue recovery", requested:"Recovery requested. Delivery is not confirmed."}
+      : {outgoing:"Сохранённые исходящие кадры", raw:"Необработанные локальные кадры", scheduled:"Отложенные сообщения", recover:"Возобновить обработку очередей", requested:"Обработка запрошена. Доставка не подтверждена."};
   const refreshQueues = async () => {
-    if (readingQueues || !isTorNativeAvailable()) return;
+    if (queueBusy.current || !isTorNativeAvailable()) return;
+    queueBusy.current = true;
+    const revision = ++queueRead.current;
     setReadingQueues(true);
     setQueueSnapshot(null);
     try {
-      setQueueSnapshot(await readTorQueueSnapshot(
-        () => TorTransport.inboundCount(), () => TorTransport.committedAckCount()));
-    } finally { setReadingQueues(false); }
+      const result = await onionQueueDiagnostics();
+      if (mounted.current && revision === queueRead.current) setQueueSnapshot(result);
+    } finally {
+      queueBusy.current = false;
+      if (mounted.current) setReadingQueues(false);
+    }
+  };
+  const resumeQueues = () => {
+    setRecoveryRequested(requestTorQueueRecovery());
+    setQueueSnapshot(null);
+    queueRead.current++;
   };
 
   const statusItems = [
@@ -153,10 +185,17 @@ const SecurityDashboard = () => {
                       <RefreshCw size={12} className={readingQueues ? "animate-spin" : ""} />
                       {queueCopy.refresh}
                     </button>
+                    <button type="button" disabled={!torConnected || readingQueues}
+                      className="block text-xs text-primary disabled:opacity-50"
+                      onClick={resumeQueues}>{extraQueueCopy.recover}</button>
+                    {recoveryRequested && <p role="status" className="text-xs text-muted-foreground">{extraQueueCopy.requested}</p>}
                     {queueSnapshot && (
                       <div className="text-xs text-muted-foreground space-y-1" role="status">
                         <p>{queueCopy.inbound}: {queueSnapshot.inbound ?? queueCopy.unknown}</p>
                         <p>{queueCopy.acks}: {queueSnapshot.committedAcks ?? queueCopy.unknown}</p>
+                        <p>{extraQueueCopy.outgoing}: {queueSnapshot.outgoing ?? queueCopy.unknown}</p>
+                        <p>{extraQueueCopy.raw}: {queueSnapshot.rawIncoming ?? queueCopy.unknown}</p>
+                        <p>{extraQueueCopy.scheduled}: {queueSnapshot.scheduled ?? queueCopy.unknown}</p>
                         <p>{queueCopy.note}</p>
                       </div>
                     )}
