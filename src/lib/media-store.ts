@@ -13,6 +13,7 @@ import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
 import { consumedMediaKey, hasStoredConsumedMediaMarker, completeOneTimeConsumption, awaitOneTimePreparation } from "./one-time-policy";
 import { mayConsumeOneTimeMedia, deletedMessageKey } from "./message-deletion-policy";
 import { openMessageBody, sameMessageBody } from "./protected-message-body";
+import { publishPrivacyChange } from "./privacy-change-signal";
 
 export const TRIVO_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB ceiling
 
@@ -307,6 +308,7 @@ export async function consumeOneTimeMediaForViewing(
       await dxdb.blobs.delete(fileId);
       await dxdb.partial_chunks.where("fileId").equals(fileId).delete();
   });
+  publishPrivacyChange();
   revokeStoredMediaUrls([fileId]);
   // Only after durable consume may the viewer acquire an isolated URL.
   // If the session was cancelled after commit, keep the tombstone and do not reveal.

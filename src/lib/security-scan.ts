@@ -2,7 +2,7 @@
 // Layer 1: EXIF/metadata stripping (pre-upload)
 // Layer 2: Post-download threat simulation
 
-import { matchesDeclaredAttachmentFormat } from "./attachment-format-policy";
+import { matchesDeclaredAttachmentFormat, attachmentChecksumRange, matchesAttachmentChecksum } from "./attachment-format-policy";
 
 function attachmentAbortError(): DOMException {
   return new DOMException("Attachment preparation cancelled", "AbortError");
@@ -285,8 +285,14 @@ export function inspectAttachmentHeader(
 /** A broken provider or stalled Blob read must not keep upload or
  * protected media opening pending forever. Never approve unread bytes. */
 export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000, signal?: AbortSignal): Promise<Uint8Array> {
+  return readAttachmentRange(blob,0,Math.min(2048,blob.size),timeoutMs,signal);
+}
+async function readAttachmentRange(blob:Blob,offset:number,length:number,timeoutMs:number,signal?:AbortSignal):Promise<Uint8Array>{
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120_000)
     throw new Error("Invalid attachment inspection timeout");
+  if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0||
+      length>65536||!Number.isSafeInteger(offset+length)||offset+length>blob.size)
+    throw new Error("Invalid attachment inspection range");
   checkAttachmentAbort(signal);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abort: (() => void) | undefined;
@@ -294,7 +300,7 @@ export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000, signa
   try {
     const read = Promise.resolve().then(() => {
       checkAttachmentAbort(signal);
-      return blob.slice(0, 2048).arrayBuffer();
+      return blob.slice(offset,offset+length).arrayBuffer();
     }).then(bytes => {
       if (abandoned || signal?.aborted) {
         new Uint8Array(bytes).fill(0);
@@ -314,7 +320,7 @@ export async function readAttachmentHeader(blob: Blob, timeoutMs = 20_000, signa
       if (signal?.aborted) abort();
     });
     const bytes = await Promise.race([read, timeout, cancellation]);
-    if (signal?.aborted || bytes.byteLength !== Math.min(2048, blob.size)) {
+    if (signal?.aborted || bytes.byteLength !== length) {
       new Uint8Array(bytes).fill(0);
       checkAttachmentAbort(signal);
       throw new Error("Incomplete attachment signature");
@@ -332,7 +338,19 @@ export async function inspectAttachmentBlob(
   const header = await readAttachmentHeader(blob, 20_000, signal);
   try {
     checkAttachmentAbort(signal);
-    return inspectAttachmentHeader(name, mimeType, header, blob.size);
+    const result=inspectAttachmentHeader(name,mimeType,header,blob.size);
+    if(!result.safe)return result;
+    const range=attachmentChecksumRange(name.normalize("NFKC").toLowerCase(),
+      mimeType.toLowerCase().split(";")[0].trim(),header,blob.size);
+    if(!range)return result;
+    const within=range.offset+range.length<=header.length;
+    const bytes=within?header.subarray(range.offset,range.offset+range.length):
+      await readAttachmentRange(blob,range.offset,range.length,20_000,signal);
+    try{
+      checkAttachmentAbort(signal);
+      return matchesAttachmentChecksum(range,bytes)?result:
+        {safe:false,threatType:"malware",fileName:name};
+    }finally{if(!within)bytes.fill(0);}
   } finally { header.fill(0); }
 }
 

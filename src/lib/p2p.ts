@@ -12,6 +12,7 @@ import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-m
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat, isIndependentLifecycleRecord } from "./message-deletion-policy";
 import { hasExpiredMessage, isMessageWithinRetention } from "./message-retention";
+import { publishPrivacyChange } from "./privacy-change-signal";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
 import { assertTextHandoffAllowed, planLocalScheduledTextCommit } from "./dispatch-commit";
@@ -241,6 +242,9 @@ async function eraseLocalMessages(
     }
     return { count: removedIds.length, fileIds: orphanedFiles };
   });
+  // Only committed deletion/expiry markers revoke posted notifications.
+  // A forced tombstone may exist even when its message row was absent.
+  if(orphaned.count>0 || forceTombstoneIds.length>0)publishPrivacyChange();
   if (orphaned.fileIds.length) {
     // Import lazily outside the Dexie transaction; revoke previews already
     // resolved into this WebView's memory.
@@ -302,6 +306,7 @@ export async function redactMessageForMe(
     }
     return unused;
   });
+  publishPrivacyChange();
   if (removedFiles.length) {
     const { revokeStoredMediaUrls } = await import("./media-store");
     revokeStoredMediaUrls(removedFiles);

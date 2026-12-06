@@ -231,3 +231,45 @@ export function matchesDeclaredAttachmentFormat(
   const expected = byMime ?? byName;
   return !expected || matchesFamily(expected, header, sizeBytes);
 }
+
+/** Additional bounded checksum verification for explicitly declared Ogg
+ * and 7z containers. No decompression, parsing of archive entries or claims
+ * about the safety of the complete file. Large 7z next headers retain the
+ * earlier structural checks rather than blocking legitimate large archives. */
+export type AttachmentChecksumRange={offset:number;length:number;crc:number;kind:"ogg"|"7z"};
+export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
+  size:number):AttachmentChecksumRange|null {
+  const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
+  if(!Number.isSafeInteger(size)||size<header.length)return null;
+  const view=new DataView(header.buffer,header.byteOffset,header.byteLength);
+  if(family==="ogg" && matchesFamily("ogg",header,size)){
+    let length=27+header[26];
+    for(let i=27;i<27+header[26];i++)length+=header[i];
+    return {offset:0,length,crc:view.getUint32(22,true),kind:"ogg"};
+  }
+  if(family==="7z" && matchesFamily("7z",header,size)){
+    const offset=32+view.getUint32(16,true)*0x100000000+view.getUint32(12,true);
+    const length=view.getUint32(24,true)*0x100000000+view.getUint32(20,true);
+    if(length>0 && length<=65536)return {offset,length,crc:view.getUint32(28,true),kind:"7z"};
+  }
+  return null;
+}
+export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
+  if(bytes.length!==range.length || bytes.length>65536)return false;
+  if(range.kind==="7z"){
+    let crc=0xffffffff;
+    for(const byte of bytes){
+      crc^=byte;
+      for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    return ((crc^0xffffffff)>>>0)===range.crc;
+  }
+  if(range.kind!=="ogg"||bytes.length<27)return false;
+  // Ogg uses the non-reflected polynomial and zeros the checksum field.
+  let crc=0;
+  for(let i=0;i<bytes.length;i++){
+    crc^=(i>=22&&i<26?0:bytes[i])<<24;
+    for(let bit=0;bit<8;bit++)crc=(crc<<1)^((crc&0x80000000)?0x04c11db7:0);
+  }
+  return (crc>>>0)===range.crc;
+}

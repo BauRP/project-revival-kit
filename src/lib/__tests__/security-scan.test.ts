@@ -479,3 +479,36 @@ it("checks the 7z start-header CRC and declared next-header range",()=>{
   view.setUint32(16,0xffffffff,true);seal();
   expect(inspectAttachmentHeader("data.7z","application/x-7z-compressed",header).safe).toBe(false);
 });
+
+it("validates the full first Ogg page beyond the ordinary inspection prefix",async()=>{
+  const page=new Uint8Array(27+10+2550);
+  page.set(new TextEncoder().encode("OggS"));page[5]=2;page[26]=10;
+  page.fill(255,27,37);
+  for(let i=37;i<page.length;i++)page[i]=i&255;
+  let crc=0;
+  for(const byte of page){
+    crc^=byte<<24;
+    for(let bit=0;bit<8;bit++)crc=(crc<<1)^((crc&0x80000000)?0x04c11db7:0);
+  }
+  new DataView(page.buffer).setUint32(22,crc>>>0,true);
+  expect((await inspectAttachmentBlob("voice.ogg","audio/ogg",new Blob([page]))).safe).toBe(true);
+  page[2500]^=1;
+  expect((await inspectAttachmentBlob("voice.ogg","audio/ogg",new Blob([page]))).safe).toBe(false);
+});
+it("checks a bounded 7z next header at its declared offset without extracting the archive",async()=>{
+  const crc32=(bytes:Uint8Array)=>{
+    let crc=0xffffffff;
+    for(const byte of bytes){crc^=byte;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+    return (crc^0xffffffff)>>>0;
+  };
+  const data=new Uint8Array(3036);
+  data.set([0x37,0x7a,0xbc,0xaf,0x27,0x1c,0,4]);
+  data.set([1,2,3,4],3032);
+  const view=new DataView(data.buffer);
+  view.setUint32(12,3000,true);view.setUint32(20,4,true);
+  view.setUint32(28,crc32(data.subarray(3032)),true);
+  view.setUint32(8,crc32(data.subarray(12,32)),true);
+  expect((await inspectAttachmentBlob("archive.7z","application/x-7z-compressed",new Blob([data]))).safe).toBe(true);
+  data[3035]^=1;
+  expect((await inspectAttachmentBlob("archive.7z","application/x-7z-compressed",new Blob([data]))).safe).toBe(false);
+});

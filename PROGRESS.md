@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574/575/576 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-577](https://github.com/BauRP/project-revival-kit/actions/runs/47691774846) / `7e5bd47edde94e73a5d244f62478084906f7e45e` pending на момент входа. Текущий A/E пакет: browser online wake for existing live transport lanes and verified status/queue recovery; local speech confirmed segments during recognition plus distinct preparation/finalization stages. ID5 +0,5, ID4 +0,3, ID7 +1,2 п.п. предварительно. Историческая общая оценка 99,8% без увеличения, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573–577 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-578](https://github.com/BauRP/project-revival-kit/actions/runs/47692486057) / `e9a7353d8380c7f015b9f737f53e1ea44b768829` pending на момент входа. Текущий F/A/B пакет: bounded Ogg first-page CRC and 7z next-header CRC on actual attachment blobs; immediate local privacy invalidation after committed deletion/expiry and view-once consumption. ID9 +1,0, ID8 +0,4 п.п. предварительно; ID14 additional integration, no separate points. Историческая общая оценка 99,8% без увеличения, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -41,19 +41,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 🟩 +0,5% (предв.) → 93,3% (включая прежние +0,2%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 0 (предыдущий pending +0,7% → 93,3%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 🟩 +0,3% (предв.) → 80,1% (включая прежние +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 0 (предыдущий pending +1,3% → 80,1%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +0,3% → 67,7%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 🟩 +0,4% (предв.) → 68,1% (включая прежние +0,3%)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0 (предыдущий pending +0,5% → 64,8%)
@@ -62,7 +62,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0 (предыдущий pending +0,8% → 64,7%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 🟩 +1,2% (предв.) → 62,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0 (предыдущий pending +1,2% → 62,8%)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 0 (предыдущий pending +0,5% → 55,8%)
@@ -74,7 +74,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0 (предыдущий pending +1,2% → 49,7%)
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0 (предыдущий pending +0,5% → 47,8%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 🟩 +1,0% (предв.) → 48,8% (включая прежние +0,5%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,5; ID4 +0,3; ID7 +1,2 п.п. (предв.); общий показатель не увеличен, предыдущие пакеты не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID9 +1,0; ID8 +0,4 п.п. (предв.); ID14 integration without separate points; общий показатель не увеличен, предыдущие пакеты не подтверждены.
+
+## 2026-12-07 — проверка содержимого контейнеров и отзыв уведомлений
+
+- Build-572 queued / Build-577 cancelled / Build-578 pending at entry; Build-569 remains last confirmed success. Prior code retained. Repeated cancelled runs prevent confirmation of newer packages; no release claim.
+- F ID9: actual attachment blob inspection extends the existing signature gate with a bounded full first Ogg page checksum (non-reflected CRC) and 7z advertised next-header CRC32 when its size is at most 64 KiB. Uses the same cancellable timeout/length validation, reads only the required range, clears owned bytes, no decompression. Existing header-only public API and large 7z structural checks remain; no claim of full archive integrity or malware detection. Applies through existing upload/download/open blob inspection call sites. ID9 +1,0 provisional.
+- A/B ID8/14: local erase/expiry/forced tombstone, local redaction and view-once consumption publish existing privacy invalidation immediately after durable commit, before media URL cleanup. Notification/dispatch observers re-read current authority; no preview or peer data in signal and no new persistent queue. No signal for an empty ordinary cleanup or aborted transaction. Existing sweeps remain a fallback, not guaranteed instant OS tray removal. ID8 +0,4 provisional; no double-count for ID14.
+- Two targeted blob tests for corrupted bytes beyond the normal 2048-byte prefix, with valid controls. Seven changed files including docs. Local full runner unavailable, exact CI mandatory. Overall historical estimate unchanged. No physical-device tasks or paused-direction changes.
 
 ## 2026-12-07 — восстановление очередей при возвращении сети и потоковая офлайн-расшифровка
 
