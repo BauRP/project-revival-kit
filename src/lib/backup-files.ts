@@ -1,3 +1,5 @@
+import { assertBackupFileSize } from "./backup-input-policy";
+
 /** Timestamped manual and automatic archives have separate namespaces. */
 const LEGACY = "TrivoBackup.tvc";
 const PREFIX_MANUAL = "TrivoBackup-";
@@ -156,6 +158,34 @@ export async function verifyEncryptedBackupContents(
         value!==expected.slice(offset,offset+length))
       throw new Error("Encrypted backup content verification failed");
   }
+}
+/** Bound the size of each native bridge response during large restores.
+ * Decode bytes incrementally so a UTF-8 character split across ranges is
+ * preserved. The final encrypted JSON still has the existing size limit. */
+export async function readEncryptedBackupRanges(
+  size:number,read:(offset:number,length:number)=>Promise<unknown>,
+  chunkBytes=BACKUP_VERIFY_CHUNK_BYTES,
+):Promise<string>{
+  assertBackupFileSize(size);
+  if(size<=0||!Number.isSafeInteger(chunkBytes)||chunkBytes<1||chunkBytes>BACKUP_VERIFY_CHUNK_BYTES)
+    throw new Error("Invalid encrypted backup read range");
+  const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+  const parts:string[]=[];
+  for(let offset=0;offset<size;offset+=chunkBytes){
+    const length=Math.min(chunkBytes,size-offset);
+    const value=await read(offset,length);
+    if(typeof value!=="string"||value.length!==4*Math.ceil(length/3))
+      throw new Error("Incomplete encrypted backup range");
+    const raw=atob(value);
+    if(raw.length!==length)throw new Error("Incomplete encrypted backup range");
+    const bytes=new Uint8Array(length);
+    try{
+      for(let i=0;i<length;i++)bytes[i]=raw.charCodeAt(i);
+      parts.push(decoder.decode(bytes,{stream:true}));
+    }finally{bytes.fill(0);}
+  }
+  parts.push(decoder.decode());
+  return parts.join("");
 }
 export async function publishVerifiedBackup(
   filename: string, expectedBytes: number,

@@ -37,6 +37,23 @@ export function isCurrentTorStatusRead(startRevision: number, currentRevision: n
   return startRevision === currentRevision;
 }
 
+/** Coalesce callers in the existing status lane. An intervening native event
+ * or shutdown revokes the result, even when the bridge returns successfully. */
+export async function readCurrentTorStatus(
+  read:()=>Promise<TorStatus>, revision:()=>number, active:()=>boolean,
+):Promise<TorStatus|null> {
+  if(!active())return null;
+  const start=revision();
+  let status:TorStatus;
+  try {status=await read();}
+  catch {status=unavailableTorStatus("Native Tor status unavailable");}
+  if(!active()||!isCurrentTorStatusRead(start,revision()))return null;
+  // Null is our stale-read sentinel, never a valid native status. A malformed
+  // bridge response must invalidate previously trusted readiness.
+  return status && typeof status==="object" && !Array.isArray(status)
+    ?status:unavailableTorStatus("Invalid native Tor status");
+}
+
 /** Older bridges may omit the token; malformed advertised tokens are not trusted. */
 export function validTorNetworkSession(value: unknown): boolean {
   return value === undefined || (typeof value === "string" &&

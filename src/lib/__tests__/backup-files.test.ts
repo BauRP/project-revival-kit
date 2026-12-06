@@ -239,3 +239,17 @@ it("rejects same-size corruption, truncated ranges and a provider ignoring range
     async()=>null,
   ]) await expect(verifyEncryptedBackupContents(expected,read,4)).rejects.toThrow("verification failed");
 });
+
+import { readEncryptedBackupRanges } from "../backup-files";
+it("reads exact binary ranges and preserves UTF-8 split across bridge responses",async()=>{
+  const expected='{"data":"a😀қz"}';
+  const bytes=new TextEncoder().encode(expected);
+  const read=vi.fn(async(offset:number,length:number)=>btoa(String.fromCharCode(...bytes.subarray(offset,offset+length))));
+  expect(await readEncryptedBackupRanges(bytes.length,read,3)).toBe(expected);
+  expect(read.mock.calls[0]).toEqual([0,3]);
+  expect(read.mock.calls.at(-1)).toEqual([Math.floor((bytes.length-1)/3)*3,(bytes.length-1)%3+1]);
+});
+it("rejects truncated, oversized, malformed or invalid UTF-8 native ranges",async()=>{
+  for(const read of [async()=>"YQ==",async()=>"YWJjZA==",async()=>null,async()=>"!!!!",async()=>"/wAA"])
+    await expect(readEncryptedBackupRanges(3,read,3)).rejects.toThrow();
+});

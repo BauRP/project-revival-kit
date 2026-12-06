@@ -196,3 +196,17 @@ it("chooses the newest eligible completed archive rather than a newer directory 
   await expect(importBackup("password")).resolves.toEqual({identityChanged:false});
   expect(calls.readFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({path:older}));
 });
+
+it("reads a large native archive in bounded binary ranges before decrypting",async()=>{
+  const chunk=4*1024*1024;
+  const archive=JSON.stringify({magic:"TRIVO-BACKUP-V2",padding:"a".repeat(chunk)});
+  calls.stat.mockResolvedValue({type:"file",size:archive.length,mtime:1000});
+  calls.readFile.mockImplementation(async({offset,length}:{offset:number;length:number})=>
+    ({data:btoa(archive.slice(offset,offset+length))}));
+  calls.assertMatching.mockImplementation(()=>undefined);
+  await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:false});
+  expect(calls.readFile).toHaveBeenCalledTimes(2);
+  expect(calls.readFile.mock.calls[0][0]).toMatchObject({offset:0,length:chunk});
+  expect(calls.readFile.mock.calls[1][0]).toMatchObject({offset:chunk,length:archive.length-chunk});
+  expect(calls.decrypt).toHaveBeenCalledOnce();
+});

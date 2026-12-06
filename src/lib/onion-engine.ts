@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, type TransportQueueDiagnostics } from "./tor-status-policy";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -2275,7 +2275,10 @@ function wakeQueuedDispatch(): void {
  * mark a message delivered or bypass the stored retry deadline. */
 export function requestTorQueueRecovery(): boolean {
   if (!pollLanes.running || stopping || accountDeletionPending || !isTorNativeAvailable()) return false;
+  // Local journals can be recovered without a network connection. Refresh
+  // native readiness separately before admitting any network work.
   wakeTransportRecovery();
+  pollLanes.wake("status", active=>refreshTransportStatus(active,true));
   return true;
 }
 
@@ -2304,8 +2307,10 @@ function wakeTransportRecovery(): void {
   pollLanes.wake("recovery", maintainRawInbox);
   wakeQueuedDispatch();
   if (isTorServiceReady(torStatus)) {
+    pollLanes.wake("media", maintainMedia);
+    const epoch=observationEpoch.capture();
     void import("./outbox").then(({ wakeScheduledOutbox }) => {
-      if (!stopping && !accountDeletionPending && isTorServiceReady(torStatus)) wakeScheduledOutbox();
+      if (epoch() && !stopping && !accountDeletionPending && isTorServiceReady(torStatus)) wakeScheduledOutbox();
     }).catch(() => console.warn("[onion] scheduled recovery deferred"));
   }
 }
@@ -2320,18 +2325,78 @@ function recoverMissingService(status: TorStatus): void {
   void onionInit().catch(()=>console.warn("[onion] foreground Tor recovery deferred"));
 }
 
+async function refreshTransportStatus(active:()=>boolean,recover=false):Promise<void>{
+  const permitted=()=>active()&&!stopping&&!accountDeletionPending&&isTorNativeAvailable();
+  const status=await readCurrentTorStatus(()=>TorTransport.getStatus(),()=>torStatusRevision,permitted);
+  if(!status||!permitted())return;
+  notifyStatus(status);
+  if(!permitted())return;
+  recoverMissingService(status);
+  if(recover)wakeTransportRecovery();
+}
+
+async function maintainMedia(active:()=>boolean):Promise<void>{
+  const epoch=observationEpoch.capture();
+  const ready = () => active() && epoch() && !stopping && !accountDeletionPending && isTorServiceReady(torStatus);
+  if (!ready()) return;
+  const batch = selectMediaRetryBatch(
+    partialReceives.values(), Date.now(), POLL_INTERVAL_MS * 2,
+    entry => blobRequests.get(entry.fileId)?.peer === entry.from,
+  );
+  for (const entry of batch) {
+    if (!ready()) break;
+    const request = blobRequests.get(entry.fileId);
+    const current = () => ready() && !!request &&
+      request.peer === entry.from && blobRequests.get(entry.fileId) === request &&
+      partialReceives.get(entry.fileId) === entry;
+    if (!current()) continue;
+    // Pause blocked/revoked/consumed downloads before allocating a new
+    // request. Retain verified chunks for a later authorized retry.
+    try {
+      if (!chatAllowsOutbound(await getChatPreferences(entry.from))) {
+        if (current()) entry.updatedAt = Date.now();
+        continue;
+      }
+      const eligible = await authorizeIncomingTransfer(entry.fileId, entry.from, entry);
+      if (!current()) continue;
+      if (!eligible) {
+        blobRequests.delete(entry.fileId);
+        partialReceives.delete(entry.fileId);
+        request!.resolve(false);
+        continue;
+      }
+      const page = nextMissingChunkPage(
+        entry.totalChunks, entry.received, entry.retryCursor ?? 0,
+      );
+      if (!page.missing.length) {
+        // A temporary assembly/storage failure may leave all indices
+        // present. Retry assembly rather than waiting for idle timeout.
+        entry.updatedAt=Date.now();
+        const assembled=await inboundChunkQueue.run(entry.fileId,async():Promise<AssemblyOutcome>=>
+          current() ? assemblePersistedBlob(entry.fileId,entry.from,request!,entry) : "incomplete");
+        if (current() && assembled!=="incomplete") {
+          blobRequests.delete(entry.fileId);
+          partialReceives.delete(entry.fileId);
+          request!.resolve(assembled==="saved");
+        }
+        continue;
+      }
+      entry.retryCursor = page.nextCursor;
+      entry.updatedAt = Date.now();
+      await sendEphemeral(entry.from, "blob_sync_request", {
+        fileId: entry.fileId, missing: page.missing,
+      }, current, () => authorizeIncomingTransfer(entry.fileId, entry.from, entry));
+    } catch {
+      console.warn("[onion] media retry deferred");
+      if (current()) entry.updatedAt = Date.now();
+    }
+  }
+}
+
 function pollTick(): void {
   if (!pollLanes.running) return;
   if (isTorNativeAvailable()) {
-    pollLanes.run("status", async (active) => {
-      const revision = torStatusRevision;
-      const status = await TorTransport.getStatus().catch(() =>
-        unavailableTorStatus("Native Tor status unavailable"));
-      if (active() && isCurrentTorStatusRead(revision, torStatusRevision)) {
-        notifyStatus(status);
-        recoverMissingService(status);
-      }
-    });
+    pollLanes.run("status", refreshTransportStatus);
     // Native replay already has its own single-flight for event-driven calls.
     // Replay durably received frames even if Tor is currently disconnected.
     pollLanes.run("inbound", async (active) => {
@@ -2346,62 +2411,7 @@ function pollTick(): void {
     pollLanes.run("outbound", maintainOutbound);
     // A congested message queue must not starve a resumed download, nor
     // may a slow download hold the outgoing message maintenance lane.
-    pollLanes.run("media", async (active) => {
-      const ready = () => active() && isTorServiceReady(torStatus);
-      if (!ready()) return;
-      const batch = selectMediaRetryBatch(
-        partialReceives.values(), Date.now(), POLL_INTERVAL_MS * 2,
-        entry => blobRequests.get(entry.fileId)?.peer === entry.from,
-      );
-      for (const entry of batch) {
-        if (!ready()) break;
-        const request = blobRequests.get(entry.fileId);
-        const current = () => ready() && !!request &&
-          request.peer === entry.from && blobRequests.get(entry.fileId) === request &&
-          partialReceives.get(entry.fileId) === entry;
-        if (!current()) continue;
-        // Pause blocked/revoked/consumed downloads before allocating a new
-        // request. Retain verified chunks for a later authorized retry.
-        try {
-          if (!chatAllowsOutbound(await getChatPreferences(entry.from))) {
-            if (current()) entry.updatedAt = Date.now();
-            continue;
-          }
-          const eligible = await authorizeIncomingTransfer(entry.fileId, entry.from, entry);
-          if (!current()) continue;
-          if (!eligible) {
-            blobRequests.delete(entry.fileId);
-            partialReceives.delete(entry.fileId);
-            request!.resolve(false);
-            continue;
-          }
-          const page = nextMissingChunkPage(
-            entry.totalChunks, entry.received, entry.retryCursor ?? 0,
-          );
-          if (!page.missing.length) {
-            // A temporary assembly/storage failure may leave all indices
-            // present. Retry assembly rather than waiting for idle timeout.
-            entry.updatedAt=Date.now();
-            const assembled=await inboundChunkQueue.run(entry.fileId,async():Promise<AssemblyOutcome>=>
-              current() ? assemblePersistedBlob(entry.fileId,entry.from,request!,entry) : "incomplete");
-            if (current() && assembled!=="incomplete") {
-              blobRequests.delete(entry.fileId);
-              partialReceives.delete(entry.fileId);
-              request!.resolve(assembled==="saved");
-            }
-            continue;
-          }
-          entry.retryCursor = page.nextCursor;
-          entry.updatedAt = Date.now();
-          await sendEphemeral(entry.from, "blob_sync_request", {
-            fileId: entry.fileId, missing: page.missing,
-          }, current, () => authorizeIncomingTransfer(entry.fileId, entry.from, entry));
-        } catch {
-          console.warn("[onion] media retry deferred");
-          if (current()) entry.updatedAt = Date.now();
-        }
-      }
-    });
+    pollLanes.run("media", maintainMedia);
   }
   // Expire peer reachability even when native bridge operations are slow.
   for (const [peer, ts] of reachability) {
@@ -2431,15 +2441,7 @@ export function startPolling(): void {
         void replayNativeInbound(true).catch(() => console.warn("[onion] foreground inbox replay deferred"));
       else pollLanes.wake("inbound",async active=>{if(active())await replayNativeInbound();});
       pollLanes.wake("recovery", maintainRawInbox);
-      pollLanes.wake("status", async active => {
-        const revision = torStatusRevision;
-        const status = await TorTransport.getStatus().catch(() =>
-          unavailableTorStatus("Native Tor status unavailable"));
-        if (!active() || !isCurrentTorStatusRead(revision, torStatusRevision)) return;
-        notifyStatus(status);
-        recoverMissingService(status); // existing foreground-only guard
-        wakeTransportRecovery();
-      });
+      pollLanes.wake("status", active=>refreshTransportStatus(active,true));
     });
   }
   pollTick();

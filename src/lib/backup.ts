@@ -17,7 +17,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, readEncryptedBackupRanges, BACKUP_VERIFY_CHUNK_BYTES, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -216,12 +216,21 @@ async function readEncryptedBackup(
     assertBackupFileSize(stats.size);
     if (stats.type !== "file" || stats.size === 0) throw new Error("Backup file is unavailable or empty");
     if (selected) assertSelectedBackupUnchanged(selected, fileToRead, stats);
-    const res = await Filesystem.readFile({
-      path: fileToRead,
-      directory: Directory.Documents,
-      encoding: Encoding.UTF8,
-    });
-    json = typeof res.data === "string" ? res.data : await (res.data as Blob).text();
+    if(stats.size>BACKUP_VERIFY_CHUNK_BYTES){
+      // Use binary ranges (base64 on Android), not UTF-8 slices that may
+      // split code points. Never fall back to an unbounded bridge read.
+      json=await readEncryptedBackupRanges(stats.size,async(offset,length)=>{
+        const res=await Filesystem.readFile({path:fileToRead,directory:Directory.Documents,offset,length});
+        return res.data;
+      });
+    }else{
+      const res = await Filesystem.readFile({
+        path: fileToRead,
+        directory: Directory.Documents,
+        encoding: Encoding.UTF8,
+      });
+      json = typeof res.data === "string" ? res.data : await (res.data as Blob).text();
+    }
     const after = await Filesystem.stat({path:fileToRead,directory:Directory.Documents});
     assertBackupReadUnchanged(stats,after,json.length);
   } else {

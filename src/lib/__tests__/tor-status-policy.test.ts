@@ -182,3 +182,19 @@ it("invalidates diagnostic snapshots on changed endpoints or loss of readiness",
   expect(sameQueueDiagnosticSession(ready,{...ready,inboundListening:false})).toBe(false);
   expect(sameQueueDiagnosticSession(ready,{...ready,lastError:"disconnected"})).toBe(false);
 });
+
+import { readCurrentTorStatus } from "../tor-status-policy";
+it("accepts only current status reads for explicit recovery",async()=>{
+  let revision=1,active=true;
+  expect(await readCurrentTorStatus(async()=>ready,()=>revision,()=>active)).toEqual(ready);
+  expect(await readCurrentTorStatus(async()=>{revision++;return ready;},()=>revision,()=>active)).toBeNull();
+  expect(await readCurrentTorStatus(async()=>{active=false;return ready;},()=>revision,()=>active)).toBeNull();
+  const read=vi.fn(async()=>ready);
+  expect(await readCurrentTorStatus(read,()=>revision,()=>active)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  active=true;
+  expect(await readCurrentTorStatus(async()=>null as unknown as TorStatus,()=>revision,()=>active))
+    .toEqual(unavailableTorStatus("Invalid native Tor status"));
+  expect(await readCurrentTorStatus(async()=>{throw Error("bridge");},()=>revision,()=>active))
+    .toEqual(unavailableTorStatus("Native Tor status unavailable"));
+});

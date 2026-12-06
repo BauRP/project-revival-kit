@@ -77,10 +77,10 @@ const SecurityDashboard = () => {
       ? {refresh:"Check local queues", inbound:"Stored inbound frames", acks:"Pending acknowledgements", unknown:"Unknown", note:"Last check. These are not message counts or proof of delivery."}
       : {refresh:"Проверить локальные очереди", inbound:"Сохранённые входящие кадры", acks:"Ожидающие подтверждения", unknown:"Неизвестно", note:"Последняя проверка. Это не число сообщений и не подтверждение доставки."};
   const extraQueueCopy = language === "kk"
-    ? {outgoing:"Жіберілетін кадрлар", raw:"Өңделмеген жергілікті кадрлар", scheduled:"Жоспарланған хабарламалар", recover:"Кезектерді қалпына келтіру", requested:"Қалпына келтіру сұралды. Жеткізу расталған жоқ."}
+    ? {outgoing:"Жіберілетін кадрлар", raw:"Өңделмеген жергілікті кадрлар", scheduled:"Жоспарланған хабарламалар", recover:"Кезектерді қалпына келтіру және Tor күйін жаңарту", requested:"Қалпына келтіру сұралды. Жергілікті кезектер желісіз қалпына келтіріледі; жеткізу расталған жоқ."}
     : language === "en"
-      ? {outgoing:"Stored outgoing frames", raw:"Unprocessed local frames", scheduled:"Scheduled messages", recover:"Resume queue recovery", requested:"Recovery requested. Delivery is not confirmed."}
-      : {outgoing:"Сохранённые исходящие кадры", raw:"Необработанные локальные кадры", scheduled:"Отложенные сообщения", recover:"Возобновить обработку очередей", requested:"Обработка запрошена. Доставка не подтверждена."};
+      ? {outgoing:"Stored outgoing frames", raw:"Unprocessed local frames", scheduled:"Scheduled messages", recover:"Recover queues and refresh Tor", requested:"Recovery requested. Local queues can recover offline; delivery is not confirmed."}
+      : {outgoing:"Сохранённые исходящие кадры", raw:"Необработанные локальные кадры", scheduled:"Отложенные сообщения", recover:"Восстановить очереди и обновить Tor", requested:"Обработка запрошена. Локальные очереди доступны без сети; доставка не подтверждена."};
   const refreshQueues = async () => {
     if (queueBusy.current || !isTorNativeAvailable()) return;
     queueBusy.current = true;
@@ -195,7 +195,7 @@ const SecurityDashboard = () => {
                       <RefreshCw size={12} className={readingQueues ? "animate-spin" : ""} />
                       {queueCopy.refresh}
                     </button>
-                    <button type="button" disabled={!torConnected || readingQueues}
+                    <button type="button" disabled={readingQueues}
                       className="block text-xs text-primary disabled:opacity-50"
                       onClick={resumeQueues}>{extraQueueCopy.recover}</button>
                     {recoveryRequested && <p role="status" className="text-xs text-muted-foreground">{extraQueueCopy.requested}</p>}
