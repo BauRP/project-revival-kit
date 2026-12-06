@@ -32,6 +32,7 @@ public final class NativeAckQueue {
     public static final int MAX_JOURNAL_BYTES = 3 * 1024 * 1024;
     public interface Store {
         byte[] read() throws IOException;
+        default byte[] readForCount() throws IOException { return read(); }
         void write(byte[] bytes) throws IOException;
     }
     public NativeAckQueue() { this(null); }
@@ -105,7 +106,16 @@ public final class NativeAckQueue {
         return result;
     }
 
-    public static int storedCount(Store store) throws IOException { return decode(store.read()).size(); }
+    public static int storedCount(Store store) throws IOException { return decode(store.readForCount()).size(); }
+
+    /** The final reserved retry is intentionally absent from the restart
+     * journal, but remains live socket work. Cover admission and transfer
+     * must not confuse a durable restart count with current outstanding work. */
+    public synchronized int outstandingCount() throws IOException {
+        if (closed || !load() || dirty) throw new IOException("ACK queue count unavailable");
+        int live = pending.size() + inFlight.size();
+        return store == null ? live : Math.max(live, storedCount(store));
+    }
 
     public static final class Entry {
         public final String owner, peer, frame;

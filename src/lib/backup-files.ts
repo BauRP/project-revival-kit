@@ -7,7 +7,7 @@ const NAME = /^(TrivoBackup|TrivoAutoBackup)-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2
 export function createDatedBackupFilename(
   date: Date = new Date(), kind: "manual" | "auto" = "manual",
 ): string {
-  if (Number.isNaN(date.getTime())) throw new Error("Invalid backup timestamp");
+  if (Number.isNaN(date.getTime()) || date.getUTCFullYear()<0 || date.getUTCFullYear()>9999) throw new Error("Invalid backup timestamp");
   const stamp = date.toISOString().replace(/[:.]/g, "-");
   const nonce = crypto.getRandomValues(new Uint8Array(4));
   const suffix = Array.from(nonce, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -18,11 +18,18 @@ export function pendingBackupFilename(name: string): string {
   if (!isSafeBackupFilename(name)) throw new Error("Invalid backup filename");
   return name + ".pending";
 }
+function filenameDate(name:string):number|null {
+  const stamp=NAME.exec(name)?.[2];
+  if (!stamp) return null;
+  const iso=stamp.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+  const time=Date.parse(iso);
+  return Number.isFinite(time) && new Date(time).toISOString()===iso ? time : null;
+}
 export function isSafeBackupFilename(name: string): boolean {
-  return name === LEGACY || NAME.test(name);
+  return name === LEGACY || filenameDate(name)!==null;
 }
 export function isAutomaticBackupFilename(name: string): boolean {
-  return NAME.exec(name)?.[1] === "TrivoAutoBackup";
+  return NAME.exec(name)?.[1] === "TrivoAutoBackup" && filenameDate(name)!==null;
 }
 function timestamp(name: string): string {
   return NAME.exec(name)?.[2] ?? "";
@@ -35,7 +42,7 @@ export function newestBackupFilename(names: readonly string[]): string | null {
 /** Only automatic archives are pruned; manual exports are user-controlled. */
 export function automaticBackupsToPrune(names: readonly string[], keep = 7): string[] {
   if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("Invalid backup retention");
-  const copies = names.filter(isAutomaticBackupFilename).sort((a, b) =>
+  const copies = [...new Set(names.filter(isAutomaticBackupFilename))].sort((a, b) =>
     timestamp(b).localeCompare(timestamp(a)) || b.localeCompare(a));
   return copies.slice(keep);
 }

@@ -190,3 +190,13 @@ it("rechecks automatic rotation authority after the final saved-file stat",async
   expect(await mayPruneAutomaticBackup(()=>active,async()=>{},async()=>true)).toBe(true);
   await expect(mayPruneAutomaticBackup(()=>true,async()=>{throw Error("archive missing");},async()=>true)).rejects.toThrow("archive missing");
 });
+
+it("excludes impossible dated names from selection, publication and rotation",()=>{
+  const invalid="TrivoAutoBackup-2026-02-30T00-00-00-000Z-00000000.tvc";
+  const valid="TrivoAutoBackup-2026-02-28T00-00-00-000Z-00000000.tvc";
+  expect(isSafeBackupFilename(invalid)).toBe(false);
+  expect(isAutomaticBackupFilename(invalid)).toBe(false);
+  expect(newestBackupFilename([invalid,valid])).toBe(valid);
+  expect(automaticBackupsToPrune([invalid,valid,valid],1)).toEqual([]);
+  expect(()=>pendingBackupFilename(invalid)).toThrow("Invalid backup filename");
+});

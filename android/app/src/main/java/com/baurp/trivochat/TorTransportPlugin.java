@@ -127,7 +127,13 @@ public class TorTransportPlugin extends Plugin {
         io.execute(() -> {
             try {
                 JSObject result = new JSObject();
-                result.put("count", NativeAckQueue.storedCount(new NativeAckDisk(getContext())));
+                TorOnionService service = TorOnionService.get();
+                int count = service == null
+                        ? NativeAckQueue.storedCount(new NativeAckDisk(getContext()))
+                        : service.committedAckCount();
+                if (service != TorOnionService.get())
+                    throw new IllegalStateException("ACK service changed during count");
+                result.put("count", count);
                 call.resolve(result);
             } catch (Exception error) { call.reject("Cannot count native ACK journal", error); }
         });

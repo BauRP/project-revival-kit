@@ -36,6 +36,17 @@ public final class NativeAckDisk implements NativeAckQueue.Store {
             }
         }
     }
+    @Override public byte[] readForCount() throws IOException {
+        synchronized (LOCK) {
+            // Count admission is stricter than replay. A lone .new was
+            // never committed; allow a verified service to replace it on
+            // the next offer, but do not use it as proof of an empty queue.
+            if (!file.exists() && !new File(file.getPath()+".bak").exists()
+                    && new File(file.getPath()+".new").exists())
+                throw new IOException("Unresolved ACK journal write");
+            return read();
+        }
+    }
     @Override public void write(byte[] bytes) throws IOException {
         synchronized (LOCK) {
             AtomicFile atomic = new AtomicFile(file);

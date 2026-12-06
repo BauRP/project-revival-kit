@@ -71,6 +71,11 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Live ACK evidence and portable file boundaries (2026-12-06)
+
+- Native ACK outstanding count is synchronized with service-owned pending/in-flight reservations and the restart journal; final-attempt socket work remains nonempty even when no further retry is persisted. Dirty or unreadable journal, changed service incarnation and unresolved orphan AtomicFile .new fail closed for counts; an ordinary subsequent verified service offer can replace an unfinished write. No new user-message queue or ACK authority.
+- All backup filename admission paths validate real UTC dates, and simple retention deduplicates file names. RF64/BW64 header checks validate ds64 declared container/data extents against actual bytes, without decompression or full format validation.
+
 ### Coordinated recovery and account shutdown (2026-12-06)
 
 - Independently started raw inbox scans now participate in the same transport shutdown barrier via generation-scoped recovery tasks. Existing frame single-flight exposes its tracked promises; shutdown revokes admission and settles all tracked work before account deletion. Native sealed inbox and committed ACK ownership unchanged.

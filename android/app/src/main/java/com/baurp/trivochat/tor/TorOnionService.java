@@ -912,6 +912,12 @@ public class TorOnionService extends Service {
      * Immediate delivery attempt. `onion` is "<host>.onion" or
      * "<host>.onion:<port>".
      */
+    public int committedAckCount() throws IOException {
+        NativeAckQueue queue = ackQueue;
+        if (shuttingDown || queue == null) throw new IOException("ACK service count unavailable");
+        return queue.outstandingCount();
+    }
+
     public boolean queueCommittedAck(String peer, String frame) {
         String owner = onionAddress;
         if (shuttingDown || !NativeAckQueue.validRoute(owner, peer) || frame == null

@@ -50,6 +50,24 @@ function fitsRiff(header: Uint8Array, sizeBytes: number | undefined, bigEndian =
   const declared = new DataView(header.buffer,header.byteOffset,header.byteLength).getUint32(4,!bigEndian);
   return declared >= 4 && declared <= sizeBytes - 8;
 }
+/** RF64/BW64 require a leading ds64 chunk, whose 64-bit declared
+ * container and data lengths must fit the real file. No BigInt conversion
+ * or unbounded chunk walks are required. */
+function fitsExtendedWave(header:Uint8Array,sizeBytes:number):boolean {
+  if(header.length<48 || String.fromCharCode(...header.subarray(12,16))!=="ds64")return false;
+  const view=new DataView(header.buffer,header.byteOffset,header.byteLength);
+  if(view.getUint32(4,true)!==0xffffffff)return false;
+  const chunk=view.getUint32(16,true), table=view.getUint32(44,true);
+  if(chunk<28 || table>Math.floor((chunk-28)/12) || 20+chunk+(chunk%2)>sizeBytes)return false;
+  const within=(offset:number,max:number)=>max>=0 &&
+    (view.getUint32(offset+4,true)<Math.floor(max/0x100000000) ||
+      (view.getUint32(offset+4,true)===Math.floor(max/0x100000000) &&
+        view.getUint32(offset,true)<=max%0x100000000));
+  if(!within(20,sizeBytes-8) || !within(28,sizeBytes-20-chunk-(chunk%2)))return false;
+  const riff=view.getUint32(24,true)*0x100000000+view.getUint32(20,true);
+  const data=view.getUint32(32,true)*0x100000000+view.getUint32(28,true);
+  return riff>=12+chunk && data<=riff-12-chunk;
+}
 function validId3Prefix(header: Uint8Array, sizeBytes?: number): boolean {
   if (header.length < 10 || ![2,3,4].includes(header[3]) || header[4] === 255 ||
       header.subarray(6,10).some(byte=>(byte & 128)!==0)) return false;
@@ -132,8 +150,9 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       return /%PDF-[12]\.\d/.test(ascii(0, 1024));
     case "wave":
       return header.length >= 12 && ["RIFF", "RF64", "BW64", "RIFX"].includes(ascii(0, 4)) &&
-        ascii(8, 4) === "WAVE" && (["RF64","BW64"].includes(ascii(0,4)) ||
-          fitsRiff(header,sizeBytes,ascii(0,4)==="RIFX"));
+        ascii(8, 4) === "WAVE" && (["RF64","BW64"].includes(ascii(0,4))
+          ? sizeBytes===undefined || fitsExtendedWave(header,sizeBytes)
+          : fitsRiff(header,sizeBytes,ascii(0,4)==="RIFX"));
     case "flac":
       // Native FLAC may carry an ID3v2 tag. Do not reject it solely for
       // that reason, since the actual stream can start beyond our prefix.

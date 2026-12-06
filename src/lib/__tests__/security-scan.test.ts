@@ -445,3 +445,16 @@ it("rejects RIFF and ID3 declarations that exceed real attachment bytes",()=>{
   expect(inspectAttachmentHeader("music.flac","audio/flac",id3,30).safe).toBe(true);
   id3[6]=128;expect(inspectAttachmentHeader("music.mp3","audio/mpeg",id3,1000).safe).toBe(false);
 });
+
+it("checks extended WAV ds64 sizes and rejects truncated RF64/BW64 containers",()=>{
+  for(const kind of ["RF64","BW64"]){
+    const bytes=new Uint8Array(48);const view=new DataView(bytes.buffer);
+    bytes.set(new TextEncoder().encode(kind));view.setUint32(4,0xffffffff,true);
+    bytes.set(new TextEncoder().encode("WAVEds64"),8);view.setUint32(16,28,true);
+    view.setUint32(20,992,true);view.setUint32(28,900,true);
+    expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes,1000).safe).toBe(true);
+    expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes,999).safe).toBe(false);
+    expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes.slice(0,40),1000).safe).toBe(false);
+    view.setUint32(44,1,true);expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes,1000).safe).toBe(false);
+  }
+});

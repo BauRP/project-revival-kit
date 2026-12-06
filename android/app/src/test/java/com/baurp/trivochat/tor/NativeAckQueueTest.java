@@ -11,6 +11,59 @@ public final class NativeAckQueueTest {
     }
     private final String owner = onion('a'), peer = onion('b');
 
+    @Test public void lastReservedAttemptRemainsOutstandingUntilSocketSettles() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store, 3);
+        assertTrue(q.offer(owner, peer, "last", 100));
+        long now = 100;
+        for (int i = 0; i < 4; i++) {
+            NativeAckQueue.Entry e = q.take(owner, now);
+            assertNotNull(e);
+            q.finish(e, false, now);
+            now += 2000L << i;
+        }
+        NativeAckQueue.Entry last = q.take(owner, now);
+        assertNotNull(last);
+        assertEquals(0, NativeAckQueue.storedCount(store));
+        assertEquals(1, q.outstandingCount());
+        q.finish(last, true, now);
+        assertEquals(0, q.outstandingCount());
+        q.close();
+        assertThrows(java.io.IOException.class, q::outstandingCount);
+    }
+
+    @Test public void refusesIdleEvidenceWhenJournalWriteFailed() throws Exception {
+        MemoryStore store = new MemoryStore();
+        NativeAckQueue q = new NativeAckQueue(store);
+        assertTrue(q.offer(owner, peer, "ack", 100));
+        NativeAckQueue.Entry e = q.take(owner, 100);
+        store.fail = true;
+        q.finish(e, true, 101);
+        assertThrows(java.io.IOException.class, q::outstandingCount);
+        store.fail = false;
+        assertNull(q.take(owner, 102));
+        assertEquals(0, q.outstandingCount());
+    }
+
+    @Test public void unresolvedUncommittedWriteBlocksCountButNotVerifiedServiceRecovery() throws Exception {
+        final boolean[] orphan = {true};
+        MemoryStore backing = new MemoryStore();
+        NativeAckQueue.Store store = new NativeAckQueue.Store() {
+            public byte[] read() { return backing.read(); }
+            public byte[] readForCount() throws java.io.IOException {
+                if (orphan[0]) throw new java.io.IOException("unresolved");
+                return read();
+            }
+            public void write(byte[] bytes) throws java.io.IOException {
+                backing.write(bytes); orphan[0] = false;
+            }
+        };
+        NativeAckQueue q = new NativeAckQueue(store);
+        assertThrows(java.io.IOException.class, q::outstandingCount);
+        assertTrue(q.offer(owner, peer, "new", 100));
+        assertEquals(1, q.outstandingCount());
+    }
+
     @Test public void retriesWithoutBlockingOtherPeers() {
         NativeAckQueue q = new NativeAckQueue();
         assertTrue(q.offer(owner, peer, "one", 0));
