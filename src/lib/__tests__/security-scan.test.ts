@@ -265,7 +265,7 @@ describe("offline archive and office container headers", () => {
   });
   it("checks RAR, 7z and gzip without decompressing untrusted input", () => {
     expect(check("file.rar","application/vnd.rar",[0x52,0x61,0x72,0x21,0x1a,7,1,0]).safe).toBe(true);
-    expect(check("file.7z","application/x-7z-compressed",[0x37,0x7a,0xbc,0xaf,0x27,0x1c,...new Array(26).fill(0)]).safe).toBe(true);
+    expect(check("file.7z","application/x-7z-compressed",[0x37,0x7a,0xbc,0xaf,0x27,0x1c,0,4,0x8d,0x9b,0xd5,0x0f,...new Array(20).fill(0)]).safe).toBe(true);
     expect(check("file.tar.gz","application/gzip",[0x1f,0x8b,8,0,...new Array(6).fill(0)]).safe).toBe(true);
     expect(check("file.gz","application/gzip",[0x1f,0x8b,8,0xe0,...new Array(6).fill(0)]).safe).toBe(false);
     expect(check("file.rar","application/zip",zip).safe).toBe(false);
@@ -457,4 +457,25 @@ it("checks extended WAV ds64 sizes and rejects truncated RF64/BW64 containers",(
     expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes.slice(0,40),1000).safe).toBe(false);
     view.setUint32(44,1,true);expect(inspectAttachmentHeader("sound.wav","audio/wav",bytes,1000).safe).toBe(false);
   }
+});
+
+it("checks the 7z start-header CRC and declared next-header range",()=>{
+  const header=new Uint8Array(32);
+  header.set([0x37,0x7a,0xbc,0xaf,0x27,0x1c,0,4]);
+  const view=new DataView(header.buffer);
+  const seal=()=>{
+    let crc=0xffffffff;
+    for(const byte of header.subarray(12,32)){
+      crc^=byte;
+      for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    view.setUint32(8,(crc^0xffffffff)>>>0,true);
+  };
+  view.setUint32(12,100,true);view.setUint32(20,24,true);seal();
+  expect(inspectAttachmentHeader("data.7z","application/x-7z-compressed",header,156).safe).toBe(true);
+  expect(inspectAttachmentHeader("data.7z","application/x-7z-compressed",header,155).safe).toBe(false);
+  header[12]^=1;
+  expect(inspectAttachmentHeader("data.7z","application/x-7z-compressed",header,200).safe).toBe(false);
+  view.setUint32(16,0xffffffff,true);seal();
+  expect(inspectAttachmentHeader("data.7z","application/x-7z-compressed",header).safe).toBe(false);
 });

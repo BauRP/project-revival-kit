@@ -194,8 +194,10 @@ export function assertSelectedBackupUnchanged(selection: LocalBackupEntry, filen
  * The caller retains the single backup operation gate. */
 export async function mayPruneAutomaticBackup(
   active: () => boolean, savedFileValid: () => Promise<void>, currentPreferenceMatches: () => Promise<boolean>,
+  candidateUnchanged: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
   if (!active()) return false;
   await savedFileValid();
-  return active() && await currentPreferenceMatches() && active();
+  return active() && await currentPreferenceMatches() && active() &&
+    await candidateUnchanged() && active();
 }

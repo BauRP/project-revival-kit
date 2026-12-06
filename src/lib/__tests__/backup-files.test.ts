@@ -200,3 +200,10 @@ it("excludes impossible dated names from selection, publication and rotation",()
   expect(automaticBackupsToPrune([invalid,valid,valid],1)).toEqual([]);
   expect(()=>pendingBackupFilename(invalid)).toThrow("Invalid backup filename");
 });
+
+it("does not delete a rotation candidate replaced during the final authority checks",async()=>{
+  let unchanged=true;
+  expect(await mayPruneAutomaticBackup(()=>true,async()=>{},async()=>{unchanged=false;return true;},
+    async()=>unchanged)).toBe(false);
+  expect(await mayPruneAutomaticBackup(()=>true,async()=>{},async()=>true,async()=>true)).toBe(true);
+});

@@ -38,7 +38,8 @@ import { exportBackup, importBackup, listAvailableBackups } from "@/lib/backup";
 import type { LocalBackupEntry } from "@/lib/backup-files";
 import { isStorageAvailable } from "@/lib/safe-storage";
 import { readNotificationPreference, notificationPreferenceUnavailable } from "@/lib/notification-policy";
-import { disableAutomaticBackups, enableAutomaticBackups, isAutomaticBackupEnabled } from "@/lib/auto-backup";
+import { disableAutomaticBackups, enableAutomaticBackups, readAutomaticBackupStatus,
+  subscribeAutomaticBackupStatus, type AutomaticBackupStatus } from "@/lib/auto-backup";
 
 interface SettingsPageProps {
   onBack: () => void;
@@ -157,7 +158,22 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
   const [backupPassword, setBackupPassword] = useState("");
   const [backupBusy, setBackupBusy] = useState(false);
   const [allowIdentityTransfer, setAllowIdentityTransfer] = useState(false);
-  const [autoBackupEnabled, setAutoBackupEnabled] = useState(false);
+  const [autoBackupStatus, setAutoBackupStatus] = useState<AutomaticBackupStatus | null>(null);
+  const [autoBackupRequested, setAutoBackupRequested] = useState(false);
+  const [autoBackupReadError, setAutoBackupReadError] = useState(false);
+  const autoBackupCopy = language === "kk" ? {
+    loading:"Автокөшірме күйі оқылуда…", unavailable:"Автокөшірме күйін оқу мүмкін болмады.", enabled:"Автокөшірме қосулы",
+    disabled:"Автокөшірме өшірулі", pending:"Қосу үшін алғашқы көшірмені жасаңыз.", last:"Соңғы расталған көшірме", unknown:"Әлі тіркелмеген",
+    enableFailed:"Көшірме сақталды, бірақ автокөшірме баптауы сақталмады.", disableFailed:"Автокөшірмені өшіру мүмкін болмады.",
+  } : language === "en" ? {
+    loading:"Reading automatic backup status…", unavailable:"Unable to read automatic backup status.", enabled:"Automatic backups enabled",
+    disabled:"Automatic backups disabled", pending:"Create the first backup to enable.", last:"Last confirmed backup", unknown:"Not recorded yet",
+    enableFailed:"Backup saved, but automatic backup settings could not be saved.", disableFailed:"Unable to disable automatic backups.",
+  } : {
+    loading:"Чтение статуса автокопий…", unavailable:"Не удалось прочитать статус автокопий.", enabled:"Автокопии включены",
+    disabled:"Автокопии выключены", pending:"Для включения создайте первую копию.", last:"Последняя подтверждённая копия", unknown:"Пока не зарегистрирована",
+    enableFailed:"Копия сохранена, но настройку автокопий сохранить не удалось.", disableFailed:"Не удалось отключить автокопии.",
+  };
   const [backupFeedback, setBackupFeedback] = useState("");
   const [backupEntries, setBackupEntries] = useState<LocalBackupEntry[]>([]);
   const [selectedBackup, setSelectedBackup] = useState("");
@@ -290,14 +306,42 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
     toggleStealth();
   }, [toggleStealth]);
 
-  // Existing opt-in is read from the protected local settings, not a guessed default.
+  // Show only the committed opt-in, not an optimistic checkbox or a
+  // guessed value after a failed settings read. Refresh on durable changes.
   useEffect(() => {
-    let cancelled = false;
-    void isAutomaticBackupEnabled().then((enabled) => {
-      if (!cancelled) setAutoBackupEnabled(enabled);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, []);
+    let live = true, revision = 0;
+    const read = () => {
+      const current = ++revision;
+      void readAutomaticBackupStatus().then(status => {
+        if (!live || current !== revision) return;
+        setAutoBackupStatus(status); setAutoBackupReadError(false);
+      }).catch(() => {
+        if (!live || current !== revision) return;
+        setAutoBackupStatus(null); setAutoBackupReadError(true);
+      });
+    };
+    const changed = () => { read(); refreshBackupList(v => v + 1); };
+    const unsubscribe = subscribeAutomaticBackupStatus(changed);
+    document.addEventListener("visibilitychange", read);
+    read();
+    return () => { live = false; unsubscribe(); document.removeEventListener("visibilitychange", read); };
+  }, [backupListRevision]);
+
+  const changeAutomaticBackup = async (enabled: boolean) => {
+    if (backupOperation.current || !autoBackupStatus) return;
+    if (enabled) { setAutoBackupRequested(true); return; }
+    setAutoBackupRequested(false);
+    if (!autoBackupStatus.enabled) return;
+    backupOperation.current = true; setBackupBusy(true); setBackupFeedback("");
+    try {
+      await disableAutomaticBackups();
+    } catch {
+      setBackupFeedback(autoBackupCopy.disableFailed);
+    } finally {
+      refreshBackupList(v => v + 1);
+      backupOperation.current = false; setBackupBusy(false);
+    }
+  };
 
   const handleBackup = async (restore: boolean, source: "documents" | "picker" = "documents") => {
     if (backupOperation.current) return;
@@ -333,9 +377,18 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
           setSelectedBackup(result.filename);
           refreshBackupList(v => v + 1);
         }
-        if (autoBackupEnabled) await enableAutomaticBackups(backupPassword);
+        if (autoBackupRequested || autoBackupStatus?.enabled) {
+          try {
+            await enableAutomaticBackups(backupPassword);
+            setAutoBackupRequested(false);
+          } catch {
+            setBackupFeedback(autoBackupCopy.enableFailed + " " + result.filename);
+            refreshBackupList(v => v + 1);
+            return;
+          }
+        }
         setBackupFeedback("Зашифрованная копия создана: " + result.filename +
-          (autoBackupEnabled ? ". Ежедневные автокопии включены." : ""));
+          (autoBackupRequested || autoBackupStatus?.enabled ? ". Ежедневные автокопии включены." : ""));
       }
     } catch (error) {
       setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
@@ -480,20 +533,22 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
               className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2 text-sm text-gray-900 dark:border-neutral-700 dark:text-neutral-100"
             />
             <label className="flex items-start gap-2 text-xs text-gray-600 dark:text-neutral-300">
-              <input type="checkbox" checked={autoBackupEnabled}
-                disabled={backupBusy || !isNative()}
-                onChange={(event) => {
-                  const enabled = event.target.checked;
-                  setAutoBackupEnabled(enabled);
-                  if (!enabled) void disableAutomaticBackups().catch((error) =>
-                    setBackupFeedback(error instanceof Error ? error.message : "Ошибка отключения автокопий"));
-                }}
+              <input type="checkbox" checked={autoBackupRequested || autoBackupStatus?.enabled === true}
+                disabled={backupBusy || !isNative() || autoBackupStatus === null}
+                onChange={(event) => { void changeAutomaticBackup(event.target.checked); }}
                 className="mt-0.5 shrink-0"
               />
               <span>Ежедневные зашифрованные автокопии при открытом приложении.
                 Чтобы включить, отметьте и создайте первую копию. Пароль
                 сохранится только в Android Keystore в зашифрованном виде.</span>
             </label>
+            {isNative() && <div role="status" className="text-xs text-gray-600 dark:text-neutral-300">
+              {autoBackupReadError ? autoBackupCopy.unavailable : !autoBackupStatus ? autoBackupCopy.loading :
+                autoBackupStatus.enabled ? autoBackupCopy.enabled :
+                  autoBackupRequested ? autoBackupCopy.pending : autoBackupCopy.disabled}
+              {autoBackupStatus?.enabled && <p>{autoBackupCopy.last}: {autoBackupStatus.lastSavedAt === null
+                ? autoBackupCopy.unknown : new Date(autoBackupStatus.lastSavedAt).toLocaleString(language)}</p>}
+            </div>}
             <label className="flex items-start gap-2 text-xs text-gray-600 dark:text-neutral-300">
               <input type="checkbox" checked={allowIdentityTransfer}
                 disabled={backupBusy}

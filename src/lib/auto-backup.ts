@@ -60,9 +60,36 @@ export function shouldDelayAutomaticBackupRetry(
 ): boolean {
   return automaticBackupRetryDelay(lastFailedAt, now) !== null;
 }
+export interface AutomaticBackupStatus {
+  enabled: boolean;
+  /** Time of the last confirmed publication, not a guarantee the file still exists. */
+  lastSavedAt: number | null;
+}
+export function automaticBackupStatusFromRecord(value: unknown): AutomaticBackupStatus {
+  if (value === null || value === undefined) return { enabled: false, lastSavedAt: null };
+  if (!isAutoBackupState(value) || value.lastSavedAt > 8_640_000_000_000_000)
+    throw new Error("Automatic backup settings are unavailable");
+  return { enabled: true, lastSavedAt: value.lastSavedAt > 0 ? value.lastSavedAt : null };
+}
+export async function readAutomaticBackupStatus(): Promise<AutomaticBackupStatus> {
+  if (!isNative()) return { enabled: false, lastSavedAt: null };
+  return automaticBackupStatusFromRecord(await dbGetStrict<unknown>("settings", KEY));
+}
 export async function isAutomaticBackupEnabled(): Promise<boolean> {
-  if (!isNative()) return false;
-  return isAutoBackupState(await dbGetStrict<unknown>("settings", KEY));
+  return (await readAutomaticBackupStatus()).enabled;
+}
+
+/** In-memory invalidation, published only after a committed setting or
+ * successful automatic snapshot. Never publish the wrapped passphrase. */
+const statusListeners = new Set<() => void>();
+export function subscribeAutomaticBackupStatus(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => { statusListeners.delete(listener); };
+}
+function publishAutomaticBackupStatus(): void {
+  for (const listener of [...statusListeners]) {
+    try { listener(); } catch { /* observer cannot invalidate a durable backup */ }
+  }
 }
 
 /** Verify the actual device-bound credential before enabling unattended
@@ -102,6 +129,7 @@ export async function enableAutomaticBackups(password: string): Promise<void> {
     const committed = await dbGetStrict<unknown>("settings",KEY);
     if (!isAutoBackupState(committed) || committed.sealed!==next.sealed || committed.lastSavedAt!==next.lastSavedAt)
       throw new Error("Automatic backup preference was not committed");
+    publishAutomaticBackupStatus();
   });
 }
 
@@ -110,6 +138,7 @@ export async function disableAutomaticBackups(): Promise<void> {
     await dbPutStrict("settings", KEY, null);
     if (await dbGetStrict<unknown>("settings",KEY)!==null)
       throw new Error("Automatic backup disable was not committed");
+    publishAutomaticBackupStatus();
   });
 }
 
@@ -168,6 +197,7 @@ export function runAutomaticBackupIfDue(): Promise<void> {
       });
       if (!committedState) return;
       lastFailedAt = 0;
+      publishAutomaticBackupStatus();
       try {
         // Serialize rotation with preference changes and manual restore.
         // A busy manual operation wins; pruning can wait until next export.
@@ -194,9 +224,14 @@ export function runAutomaticBackupIfDue(): Promise<void> {
                   const latest = await dbGetStrict<unknown>("settings", KEY);
                   return isAutoBackupState(latest) && latest.sealed === savedState.sealed &&
                     latest.lastSavedAt === savedState.lastSavedAt;
-                })) return;
+                },
+                // The candidate can change during preceding async checks.
+                async () => matchesBackupPruneCandidate(candidate, await Filesystem.stat({
+                  path:filename,directory:Directory.Documents,
+                })))) return;
               await Filesystem.deleteFile({ path: filename, directory: Directory.Documents });
             }
+            publishAutomaticBackupStatus();
           });
         });
       } catch (error) {

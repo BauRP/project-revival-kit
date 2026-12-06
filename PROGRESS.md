@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-568](https://github.com/BauRP/project-revival-kit/actions/runs/47600723085) / `d18f151453766b24c175884ee312a65668e4456f`, completed/success, 99,3%. Текущий A пакет: authenticated earlier scheduled retry through the same CAS/timer, three-language UI, workspace browser alert recovery and immediate durable preference invalidation for Android/browser notifications. Предварительно 99,4% (+0,1 п.п. текущий пакет); exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при закрытом WebView не реализован.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-568](https://github.com/BauRP/project-revival-kit/actions/runs/47600723085) / `d18f151453766b24c175884ee312a65668e4456f`, success, 99,3%. Предыдущий A пакет [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb` на момент начала цикла queued, +0,1 п.п. ещё предварительно. Текущий независимый B/F пакет: truthful automatic-backup status and opt-in commit feedback, refresh after successful snapshots/rotation, final candidate stat and bounded 7z start-header CRC/range admission. Предварительно 99,5% (накопленно +0,2 п.п. от Build-568, текущий пакет +0,1); exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Следующий основной A пакет: автономный outbound при закрытом WebView остаётся открытым, не создавать вторую очередь.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая инженерная оценка **99,3%**, Build-568 success. Предварительно **99,4%** (+0,1 п.п. текущего пакета); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
+> Подтверждённая инженерная оценка **99,3%**, Build-568 success. Предварительно **99,5%** (+0,1 п.п. текущего пакета, +0,1 п.п. предыдущего ожидающего CI); exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,7 +35,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 🟩 +0,1% (предв.) → 99,9%
 
 **4. Защита сообщений**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
@@ -47,13 +47,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,6%** · 🟩 +0,2% (предв.) → 78,8%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,6%** · 0 (предыдущий pending +0,2% → 78,8%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,0%** · 🟩 +0,4% (предв.) → 67,4%
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,0%** · 0 (предыдущий pending +0,4% → 67,4%)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0
@@ -74,7 +74,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 🟩 +0,5% (предв.) → 47,8%
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 99,3% · **Предварительная:** 99,4% · **Прирост текущего пакета:** +0,1 п.п. (предв.).
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая готовность:** 99,3% · **Предварительная:** 99,5% · **Прирост текущего пакета:** +0,1 п.п. (предв.); предыдущий +0,1 п.п. pending.
+
+## 2026-12-06 — подтверждённый статус автокопий и проверка 7z
+
+- Build-569 queued on cycle entry, exact SHA `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`; no confirmation or cancellation claimed. Independent B/F work while CI is pending.
+- B ID3: Settings reads only committed opt-in and last recorded successful backup timestamp, distinguishes unavailable settings from disabled and pending initial export, updates on successful preference/snapshot/rotation invalidation and foreground. Failed opt-in after successful manual export explicitly reports the archive saved separately from preference failure. Disable holds the existing UI operation gate until durable result; no optimistic success. New status strings ru/kk/en. Last recorded timestamp is not proof that the file still exists. Candidate stat is repeated after saved-file/current-preference checks before automatic rotation deletion; no atomicity claim against external filesystem writes.
+- F ID9: 7z header validates major version, 20-byte start-header CRC32, safe numeric 64-bit next-header offset/length and range against actual file size when available. Empty header accepted when consistent. No decompression or malware scan.
+- Three focused regression scenarios (backup status, late rotation candidate replacement, 7z); existing 7z fixture made structurally valid. 9 files. Local full runner unavailable; one exact descendant CI required, prior A increment stays provisional until verified. Current ID3 +0,1, ID9 +0,5, overall +0,1 p.p. preliminary. No database, key, protocol, dependency or CI changes. Backup still needs remaining release criteria, including full portable restore across separate stores; no 100% claim.
 
 ## 2026-12-06 — восстановление отложенной отправки и приватности уведомлений
 

@@ -54,3 +54,13 @@ it("does not enable unattended copies with an unreadable or substituted recovery
   await expect(verifiedBackupCredential(password,async()=>({sealed:"wrapped"}),async()=>{throw Error("locked");})).rejects.toThrow("locked");
   await expect(verifiedBackupCredential(password,async()=>({sealed:""}),async()=>({plaintext:password}))).rejects.toThrow("did not seal");
 });
+
+import { automaticBackupStatusFromRecord } from "../auto-backup";
+it("reports only committed automatic backup metadata without exposing the credential",()=>{
+  expect(automaticBackupStatusFromRecord(null)).toEqual({enabled:false,lastSavedAt:null});
+  expect(automaticBackupStatusFromRecord({sealed:"wrapped",lastSavedAt:0})).toEqual({enabled:true,lastSavedAt:null});
+  expect(automaticBackupStatusFromRecord({sealed:"wrapped",lastSavedAt:123})).toEqual({enabled:true,lastSavedAt:123});
+  for(const damaged of [{sealed:"",lastSavedAt:123},{sealed:"wrapped",lastSavedAt:-1},
+    {sealed:"wrapped",lastSavedAt:Number.MAX_SAFE_INTEGER},true])
+    expect(()=>automaticBackupStatusFromRecord(damaged)).toThrow("unavailable");
+});

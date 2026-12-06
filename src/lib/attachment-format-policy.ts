@@ -68,6 +68,24 @@ function fitsExtendedWave(header:Uint8Array,sizeBytes:number):boolean {
   const data=view.getUint32(32,true)*0x100000000+view.getUint32(28,true);
   return riff>=12+chunk && data<=riff-12-chunk;
 }
+/** 7z signature header includes a CRC32 over its 20-byte start header.
+ * Validate the advertised next-header range without decoding an archive. */
+function fits7zStartHeader(header: Uint8Array, sizeBytes?: number): boolean {
+  if (header.length < 32 || header[6] !== 0) return false;
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  let crc = 0xffffffff;
+  for (const byte of header.subarray(12, 32)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  if (((crc ^ 0xffffffff) >>> 0) !== view.getUint32(8, true)) return false;
+  const offset = view.getUint32(16,true)*0x100000000 + view.getUint32(12,true);
+  const length = view.getUint32(24,true)*0x100000000 + view.getUint32(20,true);
+  return Number.isSafeInteger(offset) && Number.isSafeInteger(length) &&
+    Number.isSafeInteger(32 + offset + length) &&
+    (length !== 0 || view.getUint32(28,true) === 0) &&
+    (sizeBytes === undefined || 32 + offset + length <= sizeBytes);
+}
 function validId3Prefix(header: Uint8Array, sizeBytes?: number): boolean {
   if (header.length < 10 || ![2,3,4].includes(header[3]) || header[4] === 255 ||
       header.subarray(6,10).some(byte=>(byte & 128)!==0)) return false;
@@ -142,7 +160,7 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       return starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x00) ||
         starts(0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00);
     case "7z":
-      return starts(0x37,0x7a,0xbc,0xaf,0x27,0x1c) && header.length >= 32;
+      return starts(0x37,0x7a,0xbc,0xaf,0x27,0x1c) && fits7zStartHeader(header,sizeBytes);
     case "gzip":
       return starts(0x1f,0x8b,0x08) && header.length >= 10 && (header[3] & 0xe0) === 0;
     case "pdf":
