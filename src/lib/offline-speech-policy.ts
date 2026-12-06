@@ -83,3 +83,23 @@ export function watchSpeechPageExit(doc: EventTarget & {readonly hidden:boolean}
     page.removeEventListener("pagehide", exit);
   };
 }
+
+export type SpeechStage="reading"|"decoding"|"model"|"recognizing"|"finishing";
+/** Older native bridges may return no payload. New bridges return one
+ * confirmed segment per completed utterance; malformed responses fail closed. */
+export function speechConfirmedSegment(response:unknown):string {
+  if(response===undefined || response===null)return "";
+  if(typeof response!=="object" || Array.isArray(response))
+    throw new Error("Invalid speech segment response");
+  const segment=(response as {segment?:unknown}).segment;
+  if(segment===undefined)return "";
+  if(typeof segment!=="string" || segment.length>100000)
+    throw new Error("Invalid speech segment");
+  return segment.trim();
+}
+export function appendSpeechPreview(previous:string,segment:string):string {
+  if(!segment)return previous;
+  const next=previous?previous+" "+segment:segment;
+  if(next.length>100000)throw new Error("Speech preview too large");
+  return next;
+}

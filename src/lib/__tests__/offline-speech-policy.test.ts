@@ -39,3 +39,17 @@ it("allows only bundled speech languages and reports typed local failures withou
     expect(speechFailureReason(new OfflineSpeechFailure(reason))).toBe(reason);
   expect(speechFailureReason(new Error("private audio path"))).toBe("processing");
 });
+
+import { speechConfirmedSegment, appendSpeechPreview } from "../offline-speech-policy";
+it("supports old append responses and bounded new confirmed segments",()=>{
+  for(const value of [undefined,null,{}])expect(speechConfirmedSegment(value)).toBe("");
+  expect(speechConfirmedSegment({segment:"  қазақ тілі  "})).toBe("қазақ тілі");
+  for(const value of ["raw",[],{segment:42},{segment:"x".repeat(100001)}])
+    expect(()=>speechConfirmedSegment(value)).toThrow();
+});
+it("accumulates confirmed segments without duplicate empty chunks or overflowing the preview",()=>{
+  expect(appendSpeechPreview("","бір")).toBe("бір");
+  expect(appendSpeechPreview("бір","")).toBe("бір");
+  expect(appendSpeechPreview("бір","екі")).toBe("бір екі");
+  expect(()=>appendSpeechPreview("x".repeat(100000),"y")).toThrow();
+});

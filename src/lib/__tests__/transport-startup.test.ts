@@ -143,3 +143,19 @@ it("invalidates queued recovery even if transport starts again before it execute
   const next=tasks.run(work,()=>true,0);
   expect(await old).toBe(0);expect(await next).toBe(1);expect(work).toHaveBeenCalledOnce();
 });
+
+import { watchTransportResume } from "../transport-startup";
+it("wakes a live hidden WebView on network return and removes wake listeners on stop",()=>{
+  const doc=Object.assign(new EventTarget(),{hidden:true}),page=new EventTarget();
+  const wake=vi.fn(),stop=watchTransportResume(doc,page,wake);
+  doc.dispatchEvent(new Event("visibilitychange"));
+  page.dispatchEvent(new Event("pageshow"));
+  expect(wake).not.toHaveBeenCalled();
+  page.dispatchEvent(new Event("online"));
+  expect(wake).toHaveBeenCalledExactlyOnceWith("network");
+  doc.hidden=false;doc.dispatchEvent(new Event("visibilitychange"));
+  page.dispatchEvent(new Event("pageshow"));
+  expect(wake.mock.calls).toEqual([["network"],["foreground"],["foreground"]]);
+  stop();page.dispatchEvent(new Event("online"));doc.dispatchEvent(new Event("visibilitychange"));
+  expect(wake).toHaveBeenCalledTimes(3);
+});

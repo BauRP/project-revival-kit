@@ -286,12 +286,13 @@ public final class OfflineSpeechPlugin extends Plugin {
             });
         } catch (RejectedExecutionException failure) { active.compareAndSet(session,null); call.reject("Speech engine busy"); }
     }
-    private void appendResult(String result) throws Exception {
+    private String appendResult(String result) throws Exception {
         String part=new JSONObject(result).optString("text","").trim();
-        if (part.isEmpty()) return;
+        if (part.isEmpty()) return "";
         if (text.length()+part.length()+1>100000) throw new IOException("Transcript too large");
         if (text.length()>0) text.append(' ');
         text.append(part);
+        return part;
     }
     @PluginMethod public void append(PluginCall call) {
         final Session session;
@@ -306,8 +307,15 @@ public final class OfflineSpeechPlugin extends Plugin {
                     !Base64.encodeToString(bytes,Base64.NO_WRAP).equals(encoded))
                     throw new IllegalArgumentException("Invalid PCM");
                 received+=bytes.length;
-                if (recognizer.acceptWaveForm(bytes,bytes.length)) appendResult(recognizer.getResult());
-                requireActive(session); call.resolve();
+                // Return only a newly confirmed segment, never the entire
+                // growing transcript on each PCM chunk. Existing clients can
+                // ignore this optional response field.
+                String segment=recognizer.acceptWaveForm(bytes,bytes.length)?
+                    appendResult(recognizer.getResult()):"";
+                requireActive(session);
+                JSObject progress=new JSObject();
+                if(!segment.isEmpty())progress.put("segment",segment);
+                call.resolve(progress);
             } catch (Exception error) { throw new IllegalStateException("Recognition failed"); }
             finally {Arrays.fill(bytes,(byte)0);}
         });

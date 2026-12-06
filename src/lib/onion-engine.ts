@@ -52,7 +52,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
-import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, TransportRecoveryTasks, waitForTransportTasks } from "./transport-startup";
+import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, TransportRecoveryTasks, waitForTransportTasks, watchTransportResume } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { RawInboxRecovery } from "./raw-inbox-recovery";
 import { validateIncomingTextMessage } from "./inbound-message";
@@ -125,7 +125,7 @@ let signingSecret: string | null = null;
 let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
-let foregroundWake: (() => void) | null = null;
+let stopTransportResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
 let listenersBound = false;
 const startup = new TransportStartup();
@@ -2420,13 +2420,16 @@ export function startPolling(): void {
   stopPrivacyWake = subscribePrivacyChanges(wakeQueuedDispatch);
   // Android can throttle WebView timers. A foreground transition requests
   // an immediate verified status read and recovery, not another outbox.
-  if (typeof document !== "undefined") {
-    foregroundWake = () => {
-      if (document.hidden || stopping || accountDeletionPending ||
+  if (typeof document !== "undefined" && typeof window !== "undefined") {
+    stopTransportResume = watchTransportResume(document,window,reason => {
+      if (stopping || accountDeletionPending ||
           !pollLanes.running || !isTorNativeAvailable()) return;
-      // Receiving already durable native frames does not depend on Tor
-      // status I/O. Resume the tracked replay immediately on foreground.
-      void replayNativeInbound(true).catch(() => console.warn("[onion] foreground inbox replay deferred"));
+      // Native journal replay does not depend on network status. An online
+      // hint respects normal replay backoff; foreground retains its existing
+      // explicit recovery behavior.
+      if(reason==="foreground")
+        void replayNativeInbound(true).catch(() => console.warn("[onion] foreground inbox replay deferred"));
+      else pollLanes.wake("inbound",async active=>{if(active())await replayNativeInbound();});
       pollLanes.wake("recovery", maintainRawInbox);
       pollLanes.wake("status", async active => {
         const revision = torStatusRevision;
@@ -2434,12 +2437,10 @@ export function startPolling(): void {
           unavailableTorStatus("Native Tor status unavailable"));
         if (!active() || !isCurrentTorStatusRead(revision, torStatusRevision)) return;
         notifyStatus(status);
-        recoverMissingService(status);
+        recoverMissingService(status); // existing foreground-only guard
         wakeTransportRecovery();
       });
-    };
-    document.addEventListener("visibilitychange", foregroundWake);
-    if (typeof window !== "undefined") window.addEventListener("pageshow", foregroundWake);
+    });
   }
   pollTick();
 }
@@ -2453,11 +2454,7 @@ export function stopPolling(): void {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   stopPrivacyWake?.(); stopPrivacyWake = null;
-  if (foregroundWake && typeof document !== "undefined") {
-    document.removeEventListener("visibilitychange", foregroundWake);
-    if (typeof window !== "undefined") window.removeEventListener("pageshow", foregroundWake);
-  }
-  foregroundWake = null;
+  stopTransportResume?.();stopTransportResume=null;
 }
 
 /** Account deletion must detect a failed stop, not silently continue

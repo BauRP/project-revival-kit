@@ -101,3 +101,22 @@ export class TransportRecoveryTasks {
   get activeFlights():Promise<unknown>[] {return [...this.flights];}
   waitForIdle(timeoutMs=30000):Promise<void>{return waitForTransportTasks(this.activeFlights,timeoutMs);}
 }
+
+/** Online is a wake hint, never proof that Tor is ready or a peer delivered
+ * anything. An alive hidden WebView may resume work, without starting a
+ * missing service from the background. Remove all listeners at shutdown. */
+export function watchTransportResume(
+  doc: EventTarget & {readonly hidden:boolean}, page: EventTarget,
+  wake:(reason:"foreground"|"network")=>void,
+):()=>void {
+  const foreground=()=>{if(!doc.hidden)wake("foreground");};
+  const online=()=>wake("network");
+  doc.addEventListener("visibilitychange",foreground);
+  page.addEventListener("pageshow",foreground);
+  page.addEventListener("online",online);
+  return ()=>{
+    doc.removeEventListener("visibilitychange",foreground);
+    page.removeEventListener("pageshow",foreground);
+    page.removeEventListener("online",online);
+  };
+}

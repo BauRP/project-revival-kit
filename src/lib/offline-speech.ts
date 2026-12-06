@@ -3,12 +3,12 @@ import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
 import { encodeSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
-  awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
+  awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, speechConfirmedSegment, appendSpeechPreview, type SpeechStage, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
 
 const bridge=registerPlugin<{
   begin(args:{jobId:string;language:OfflineSpeechLanguage}):Promise<void>;
-  append(args:{jobId:string;pcm:string}):Promise<void>;
+  append(args:{jobId:string;pcm:string}):Promise<{segment?:string}|void>;
   finish(args:{jobId:string}):Promise<{text:string}>;
   cancel(args:{jobId:string}):Promise<void>;
 }>("OfflineSpeech");
@@ -36,7 +36,8 @@ function base64(bytes:Uint8Array):string {
   return btoa(text);
 }
 export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLanguage,
-  signal:AbortSignal, onProgress:(ratio:number)=>void=()=>{}):Promise<string> {
+  signal:AbortSignal, onProgress:(ratio:number)=>void=()=>{},
+  onStage:(stage:SpeechStage)=>void=()=>{}, onPreview:(text:string)=>void=()=>{}):Promise<string> {
   if (!offlineSpeechAvailable() || typeof window==="undefined" || !isOfflineSpeechLanguage(language))
     throw new OfflineSpeechFailure("unavailable");
   if (!isLocalSpeechAudio(src,window.location.origin)) throw new OfflineSpeechFailure("audio");
@@ -57,8 +58,10 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   let encoded:ArrayBuffer|null=null;
   let decoded:AudioBuffer|undefined;
   let mono:AudioBuffer|undefined;
+  let preview="";
   try {
     check(job.signal);
+    onStage("reading");
     const response=await awaitSpeechStep(fetch(src,{signal:job.signal,redirect:"error"}),job.signal,
       late=>{void late.body?.cancel().catch(()=>{});});
     encoded=await awaitSpeechStep(readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES,job.signal),
@@ -66,6 +69,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);
     // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
+    onStage("decoding");
     const decoder=new OfflineAudioContext(1,1,STT_RATE);
     decoded=await awaitAudio(decoder.decodeAudioData(encoded),job.signal);
     validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
@@ -90,17 +94,27 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
         Math.abs(mono.duration-decoded.duration)>1/STT_RATE+1/decoded.sampleRate)
       throw new Error("Invalid resampled voice recording");
     failureStage="model";
+    onStage("model");
     await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal,nativeCancel);
+    check(job.signal);
     failureStage="processing";
+    onStage("recognizing");
     const samples=mono.getChannelData(0);
     const step=STT_CHUNK_BYTES/2;
     for(let i=0;i<samples.length;i+=step){
       check(job.signal);
       const bytes=encodeSpeechPcmChunk(samples.subarray(i,Math.min(i+step,samples.length)));
-      try {await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);} finally {bytes.fill(0);}
+      let segment="";
+      try {
+        const response=await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);
+        check(job.signal);
+        segment=speechConfirmedSegment(response);
+      } finally {bytes.fill(0);}
       check(job.signal);
+      if(segment){preview=appendSpeechPreview(preview,segment);onPreview(preview);}
       onProgress(Math.min(0.99,(i+step)/samples.length));
     }
+    onStage("finishing");
     const result=await awaitSpeechStep(bridge.finish({jobId:id}),job.signal);
     check(job.signal);
     if(typeof result?.text!=="string"||result.text.length>100000)throw new Error("Invalid offline transcript");
@@ -113,6 +127,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     if (error instanceof OfflineSpeechFailure) throw error;
     throw new OfflineSpeechFailure(failureStage);
   } finally {
+    preview="";
     clearTimeout(timeout);
     signal.removeEventListener("abort",abort);
     job.signal.removeEventListener("abort",nativeCancel);

@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574/575 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-576](https://github.com/BauRP/project-revival-kit/actions/runs/47688918993) / `4b677c1aa6dd2f9ab27676c235196b2ea426c9eb` pending на момент входа. Текущий A/F пакет: массовая отмена подтверждённой страницы отложенных сообщений с результатами и прекращением новых отмен при выходе; локальная диагностика реального opt-in, data saver, readiness, таймера и лимита попыток маскировки Tor. ID4 +0,9 п.п., ID16 +1,1 п.п., ID15 +0,4 п.п. предварительно. Историческая общая оценка 99,8% не увеличена, 16 активных направлений. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView и полное crash recovery переноса остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573/574/575/576 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-577](https://github.com/BauRP/project-revival-kit/actions/runs/47691774846) / `7e5bd47edde94e73a5d244f62478084906f7e45e` pending на момент входа. Текущий A/E пакет: browser online wake for existing live transport lanes and verified status/queue recovery; local speech confirmed segments during recognition plus distinct preparation/finalization stages. ID5 +0,5, ID4 +0,3, ID7 +1,2 п.п. предварительно. Историческая общая оценка 99,8% без увеличения, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -41,13 +41,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 0 (предыдущий pending +0,2% → 92,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 🟩 +0,5% (предв.) → 93,3% (включая прежние +0,2%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 🟩 +0,9% (предв.) → 79,8% (включая прежние +0,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 🟩 +0,3% (предв.) → 80,1% (включая прежние +1,0%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
@@ -62,7 +62,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0 (предыдущий pending +0,8% → 64,7%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 🟩 +1,2% (предв.) → 62,8%
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 0 (предыдущий pending +0,5% → 55,8%)
@@ -71,7 +71,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,1%** · 0 (предыдущий pending +0,5% → 50,6%)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 🟩 +0,4% (предв.) → 49,7% (включая прежние +0,8%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0 (предыдущий pending +1,2% → 49,7%)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 0 (предыдущий pending +0,5% → 47,8%)
@@ -80,7 +80,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 🟩 +1,1% (предв.) → 23,5%
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 0 (предыдущий pending +1,1% → 23,5%)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,9; ID16 +1,1; ID15 +0,4 п.п. (предв.); общий показатель не увеличен, предыдущие пакеты не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,5; ID4 +0,3; ID7 +1,2 п.п. (предв.); общий показатель не увеличен, предыдущие пакеты не подтверждены.
+
+## 2026-12-07 — восстановление очередей при возвращении сети и потоковая офлайн-расшифровка
+
+- Build-572 queued / Build-576 cancelled / Build-577 pending at entry; Build-569 remains last confirmed success. Prior code retained; 80/20 feature-first contract unchanged.
+- A ID5/4: live WebView receives browser online hints even while hidden. Existing inbound/recovery/status lanes wake; network hint respects normal native replay backoff, foreground retains existing forced replay. Verified current native status then wakes existing outbound and scheduled work. Foreground-only missing-service restart guard remains; online never proves Tor readiness or peer delivery. Stop removes all listeners. No second queue, native permission or autonomous sender when WebView is destroyed. ID5 +0,5 and ID4 +0,3 provisional.
+- E ID7: native OfflineSpeech append returns only a newly confirmed Vosk segment (optional field, no growing full transcript on every bridge call); JS accumulates a bounded preview, validates responses, and guards publication by current non-aborted job. Localized reading/decoding/model/recognition/finalization stages and in-progress transcript in the existing plate; preview cleared on failure, cancellation, invalidation, page exit or completion. Only complete final result cached. Older no-payload bridge responses remain supported. Existing local-only audio, timeout and native cancellation remain. ID7 +1,2 provisional. No real Kazakh speech fixture added; actual KK accuracy still unconfirmed.
+- Three focused regression cases: online/foreground listener lifecycle, bridge segment validation, preview accumulation bounds. Ten files including docs. Local full runner unavailable; exact CI required, no physical-device tasks. No new protocol or database schema, no change to paused/closed directions. Overall historical estimate unchanged.
 
 ## 2026-12-07 — массовая отмена расписания и диагностика маскировки Tor
 
