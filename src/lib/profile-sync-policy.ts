@@ -45,6 +45,7 @@ export class ProfileReconnectGate {
   }
   /** A verified new Tor session must not inherit a previous session cooldown. */
   reset(): void { this.entries.clear(); }
+  forget(peer:string):void {this.entries.delete(peer);}
   failed(peer: string, revision: number): void {
     if (this.entries.get(peer)?.revision === revision) this.entries.delete(peer);
   }
@@ -205,4 +206,32 @@ export function createProfileRecovery(
     requestRetry,
     requestCurrent() { if (owner !== null) requestRetry(owner); },
   });
+}
+
+/** Re-add must not revive a queued async operation captured before removal.
+ * Track only live flights, not an ever-growing map of historical contacts. */
+export class ProfileMembershipFlights {
+  private readonly flights=new Map<string,Set<()=>void>>();
+  capture(peer:string){
+    let active=true;
+    const revoke=()=>{active=false;};
+    let set=this.flights.get(peer);
+    if(!set){set=new Set();this.flights.set(peer,set);}
+    const owned=set;
+    owned.add(revoke);
+    return {
+      active:()=>active,
+      release:()=>{
+        active=false;owned.delete(revoke);
+        if(!owned.size && this.flights.get(peer)===owned)this.flights.delete(peer);
+      },
+    };
+  }
+  invalidate(peer:string):void{
+    const set=this.flights.get(peer);
+    if(!set)return;
+    this.flights.delete(peer);
+    for(const revoke of set)revoke();
+    set.clear();
+  }
 }

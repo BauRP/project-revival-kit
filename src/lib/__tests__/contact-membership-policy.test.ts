@@ -27,3 +27,16 @@ describe("durable permission to share private profiles", () => {
       expect(hasProfileSharingMembership("peer", { onion: "peer" }, marker)).toBe(false);
   });
 });
+
+import { publishContactMembershipChange, subscribeContactMembershipChanges } from "../contact-membership-policy";
+it("isolates committed contact invalidation and removes listeners",()=>{
+  const seen:unknown[]=[];
+  const bad=subscribeContactMembershipChanges(()=>{throw Error("observer");});
+  const stop=subscribeContactMembershipChanges(change=>seen.push(change));
+  try{
+    publishContactMembershipChange("peer",false);
+    publishContactMembershipChange("peer",true);
+    stop();publishContactMembershipChange("other",true);
+    expect(seen).toEqual([{peer:"peer",added:false},{peer:"peer",added:true}]);
+  }finally{bad();stop();}
+});

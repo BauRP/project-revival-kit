@@ -244,3 +244,22 @@ it("resumes the current profile after an unblock without inventing readiness",as
     expect(recover).toHaveBeenCalledTimes(2);
   } finally {vi.useRealTimers();}
 });
+
+import { ProfileMembershipFlights } from "../profile-sync-policy";
+it("revokes both queued and running profile work across remove/re-add only for that peer",()=>{
+  const flights=new ProfileMembershipFlights();
+  const old=flights.capture("a"),queued=flights.capture("a"),other=flights.capture("b");
+  flights.invalidate("a");
+  const fresh=flights.capture("a");
+  expect(old.active()).toBe(false);expect(queued.active()).toBe(false);
+  expect(other.active()).toBe(true);expect(fresh.active()).toBe(true);
+  old.release();queued.release();flights.invalidate("a");
+  expect(fresh.active()).toBe(false);expect(other.active()).toBe(true);
+  fresh.release();other.release();
+});
+it("allows a re-added contact to receive the current revision without resetting other peers",()=>{
+  const gate=new ProfileReconnectGate();
+  expect(gate.begin("a",5,1000)).toBe(true);expect(gate.begin("b",5,1000)).toBe(true);
+  gate.forget("a");
+  expect(gate.begin("a",5,1001)).toBe(true);expect(gate.begin("b",5,1001)).toBe(false);
+});

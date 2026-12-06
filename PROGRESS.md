@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Подтверждённая база [Build-569](https://github.com/BauRP/project-revival-kit/actions/runs/47666295802) / `eb7ddf5adb6c8adfa837ee6a162de326e696fcbb`, completed/success, 99,4%. Build-570/571/573–577 cancelled, код сохранён в потомке. [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) queued, [Build-578](https://github.com/BauRP/project-revival-kit/actions/runs/47692486057) / `e9a7353d8380c7f015b9f737f53e1ea44b768829` pending на момент входа. Текущий F/A/B пакет: bounded Ogg first-page CRC and 7z next-header CRC on actual attachment blobs; immediate local privacy invalidation after committed deletion/expiry and view-once consumption. ID9 +1,0, ID8 +0,4 п.п. предварительно; ID14 additional integration, no separate points. Историческая общая оценка 99,8% без увеличения, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Текущий C/A пакет: committed explicit contact addition/revocation wakes current profile and reaction recovery, invalidates affected peer's pending profile flights and cache; reaction network/foreground wake. ID10 +1,0, ID11 +0,5 п.п. предварительно; ID8 contact revocation privacy integration без отдельного начисления. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -26,7 +26,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,4%**, Build-569 success. Предварительно **99,8%**, без нового общего начисления; exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,7%**, Build-572 success (подтверждены предшествующие изменения 569–572). Предварительно **99,8%**, без нового общего начисления; exact CI ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -35,25 +35,25 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 (предыдущий pending +0,1% → 99,9%; content verification and live transfer retry added, no 100% before CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-572 confirmed; later content verification and live transfer retry pending, no 100% before exact CI)
 
 **4. Защита сообщений**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,6%** · 0 (предыдущий pending +0,7% → 93,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,8%** · 0 (предыдущий pending +0,5% → 93,3%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,8%** · 0 (предыдущий pending +1,3% → 80,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,9%** · 0 (предыдущий pending +1,2% → 80,1%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +0,8% → 72,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 🟩 +0,4% (предв.) → 68,1% (включая прежние +0,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +0,7% → 68,1%; current contact-revocation integration without extra points)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0 (предыдущий pending +0,5% → 64,8%)
@@ -65,16 +65,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0 (предыдущий pending +1,2% → 62,8%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,3%** · 0 (предыдущий pending +0,5% → 55,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,8%** · 🟩 +0,5% (предв.) → 56,3%
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,1%** · 0 (предыдущий pending +0,5% → 50,6%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,6%** · 🟩 +1,0% (предв.) → 51,6%
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **48,5%** · 0 (предыдущий pending +1,2% → 49,7%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0 (предыдущий pending +0,4% → 49,7%)
 
 **16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,3%** · 🟩 +1,0% (предв.) → 48,8% (включая прежние +0,5%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,8%** · 0 (предыдущий pending +1,0% → 48,8%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,4% · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID9 +1,0; ID8 +0,4 п.п. (предв.); ID14 integration without separate points; общий показатель не увеличен, предыдущие пакеты не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID10 +1,0; ID11 +0,5 п.п. (предв.); ID8 integration without separate points; общий показатель не увеличен, пакеты 573+ не подтверждены.
+
+## 2026-12-07 — синхронизация после повторного добавления контакта и возврата сети
+
+- Build-572 completed/success, exact SHA 0795d26a6b71093b942ecb91ae3de5ac5858d7f3. Historical engineering estimate 99,7 now confirmed; prior pending deltas for 570–572 promoted without new growth. Build-578 cancelled / Build-579 queued at entry; later code not confirmed. Prior packages retained.
+- C ID10: explicit newly committed contact membership emits a scoped process-local invalidation and existing permission wake; ordinary chat summaries and migration do not grant permission. Committed removal invalidates peer-scoped in-flight/queued profile work, reconnect cooldown and local profile cache, plus existing privacy recheck. Re-add may hydrate only through authenticated current membership and publish current profile using existing single-flight recovery. Existing durable signed remote revision remains to preserve monotonicity. In-flight tokens retain only live operations; unrelated peers unaffected. ID10 +1,0 provisional.
+- C/A ID11: explicit new membership also wakes existing pending reaction recovery; live network return and foreground resume use the existing bounded readiness/backoff loop, listeners removed at stop. No new durable sender or manufactured delivery. ID11 +0,5 provisional. ID8 removal privacy wake is integration without extra points; asynchronous OS tray cleanup remains.
+- Three focused regression cases for membership event isolation, revoke/re-add flight isolation, peer-scoped cooldown. Nine changed files including docs. No local full runner; exact CI required. No physical device tasks, no protocol/schema change, no change to paused/closed directions. Historical overall 99,8 unchanged. New code not yet validated by build.
 
 ## 2026-12-07 — проверка содержимого контейнеров и отзыв уведомлений
 

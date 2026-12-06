@@ -31,7 +31,8 @@ import { selectRestoreMedia, prepareRestoredMedia, sameClaimedLegacyBlob, type M
 import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameStoredContact, type StoredContactRecord } from "./dexie-contact-protection";
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
 import { isValidOnion } from "./onion-id";
-import { mayCreateContact, hasProfileSharingMembership, type ContactMembershipOrigin } from "./contact-membership-policy";
+import { mayCreateContact, hasProfileSharingMembership, publishContactMembershipChange, type ContactMembershipOrigin } from "./contact-membership-policy";
+import { publishPrivacyChange, publishOutboundPermissionChange } from "./privacy-change-signal";
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
 import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
 import { prepareEditPatch, openStoredEdit, hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
@@ -221,7 +222,15 @@ async function updateContact(
       await dxdb.contacts.put(stored);
     });
     if (revoked) return undefined;
-    if (!conflict) return next;
+    if (!conflict) {
+      // Only a newly committed explicit membership wakes profile/reaction
+      // recovery. Chat summaries, last-seen and migrations cannot grant it.
+      if(!original && origin==="explicit" && isValidOnion(onion)){
+        publishContactMembershipChange(onion,true);
+        publishOutboundPermissionChange();
+      }
+      return next;
+    }
   }
   throw new Error("Dexie contact changed during protected migration");
 }
@@ -249,6 +258,8 @@ export async function removePeerContact(onion: string): Promise<void> {
     await dxdb.outbox.where("peer").equals(onion)
       .filter((row) => row.kind === "profile_update").delete();
   });
+  publishContactMembershipChange(onion,false);
+  publishPrivacyChange();
 }
 
 /** Re-sharing a profile requires an explicit new add/accept action. */

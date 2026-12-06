@@ -16,3 +16,18 @@ export function hasProfileSharingMembership(peer: string, contact: unknown, revo
   return !!contact && typeof contact === "object" && !Array.isArray(contact) &&
     (contact as { onion?: unknown }).onion === peer && revocation === undefined;
 }
+
+/** Process-local notification of an actual committed membership change.
+ * Carries only the affected local contact key, never a profile or message.
+ * This is invalidation, not permission to send. */
+type ContactMembershipChange={peer:string;added:boolean};
+const membershipListeners=new Set<(change:ContactMembershipChange)=>void>();
+export function subscribeContactMembershipChanges(listener:(change:ContactMembershipChange)=>void):()=>void{
+  membershipListeners.add(listener);
+  return ()=>{membershipListeners.delete(listener);};
+}
+export function publishContactMembershipChange(peer:string,added:boolean):void{
+  for(const listener of [...membershipListeners]){
+    try{listener({peer,added});}catch{/* the committed change remains authoritative */}
+  }
+}

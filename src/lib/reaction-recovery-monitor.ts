@@ -4,6 +4,7 @@ import { createTorReadinessObserver } from "./tor-status-policy";
 import { recoverPendingReactionSync } from "./reactions";
 import { createReactionRecoveryLoop } from "./reaction-recovery-loop";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
+import { watchTransportResume } from "./transport-startup";
 
 /** Recover pending durable reaction events without reopening a conversation. */
 export function startReactionRecoveryMonitor(self: string): () => void {
@@ -17,6 +18,10 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     if (connected) loop.wake();
   });
   const offPermission = subscribeOutboundPermissionChanges(loop.wake);
+  // A verified ready session can survive a short network interruption.
+  // Wake pending local intents on return/foreground, with existing backoff.
+  const stopResume=typeof document!=="undefined"&&typeof window!=="undefined"?
+    watchTransportResume(document,window,loop.wake):()=>{};
   const timer = setInterval(loop.wake, 60_000);
   return () => {
     loop.stop();
@@ -24,5 +29,6 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     offStatus();
     offPeer();
     offPermission();
+    stopResume();
   };
 }

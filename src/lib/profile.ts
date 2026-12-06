@@ -18,9 +18,10 @@ import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
+import { subscribeContactMembershipChanges } from "./contact-membership-policy";
 import { isValidOnion } from "./onion-id";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { makeSharedProfile, validateSharedProfile } from "./profile-wire";
@@ -41,6 +42,7 @@ export interface UserProfile {
 const CHANNEL = "trivo-profiles";
 
 const remoteCache = new Map<string, UserProfile>();
+const membershipFlights=new ProfileMembershipFlights();
 const remoteListeners = new Set<(profile: UserProfile) => void>();
 const localListeners = new Set<(profile: UserProfile) => void>();
 const subscriptions = new Map<string, { count: number; stop: () => void }>();
@@ -215,12 +217,19 @@ export function getProfile(userId: string): UserProfile | null {
 }
 
 export async function hydrateRemoteProfile(userId: string): Promise<void> {
+  const flight=membershipFlights.capture(userId);
+  try{await hydrateCurrentRemoteProfile(userId,flight.active);}
+  finally{flight.release();}
+}
+async function hydrateCurrentRemoteProfile(userId:string,active:()=>boolean):Promise<void>{
   const id = `profile::${userId}`;
   for (let attempt = 0; attempt < 6; attempt++) {
+    if(!active())return;
     if (!await hasActiveProfileContact(userId)) {
-      remoteCache.delete(userId);
+      if(active())remoteCache.delete(userId);
       return;
     }
+    if(!active())return;
     const row = await dxdb.lifecycle.get(id);
     if (!row) return;
     if (row.chatKey !== "remote-profile" || row.messageId !== userId)
@@ -236,7 +245,7 @@ export async function hydrateRemoteProfile(userId: string): Promise<void> {
       await openRemoteProfile(key, userId, next);
       const protectedRow = { ...row, data: { ...next } };
       const committed = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.contacts], async () => {
-        if (!await hasActiveProfileContact(userId)) return false;
+        if (!active() || !await hasActiveProfileContact(userId) || !active()) return false;
         const latest = await dxdb.lifecycle.get(id);
         if (!sameRemoteProfileRow(latest, row)) return false;
         await dxdb.lifecycle.put(protectedRow);
@@ -249,16 +258,17 @@ export async function hydrateRemoteProfile(userId: string): Promise<void> {
       if (!await hasActiveProfileContact(userId)) return "revoked";
       return sameRemoteProfileRow(await dxdb.lifecycle.get(id), expected) ? "current" : "changed";
     });
+    if(!active())return;
     if (state === "revoked") {
       remoteCache.delete(userId);
       return;
     }
     if (state === "changed") continue;
     await handleIncoming(userId, decoded, async () => dxdb.transaction("r", [dxdb.contacts,dxdb.lifecycle], async () =>
-      await hasActiveProfileContact(userId) && sameRemoteProfileRow(await dxdb.lifecycle.get(id), expected)));
+      active() && await hasActiveProfileContact(userId) && sameRemoteProfileRow(await dxdb.lifecycle.get(id), expected) && active()),active);
     return;
   }
-  throw new Error("Remote profile changed during encrypted migration");
+  if(active())throw new Error("Remote profile changed during encrypted migration");
 }
 
 export function onProfileChange(cb: (profile: UserProfile) => void): () => void {
@@ -268,9 +278,9 @@ export function onProfileChange(cb: (profile: UserProfile) => void): () => void 
   };
 }
 
-async function handleIncoming(userId: string, raw: unknown, current: () => Promise<boolean>): Promise<void> {
+async function handleIncoming(userId: string, raw: unknown, current: () => Promise<boolean>,active:()=>boolean): Promise<void> {
   const profile = validateSharedProfile(raw, userId);
-  if (!profile || !await current()) return;
+  if (!profile || !active() || !await current() || !active()) return;
   const prev = remoteCache.get(userId);
   if (prev && prev.updatedAt >= profile.updatedAt) return;
   remoteCache.set(userId, profile);
@@ -279,7 +289,7 @@ async function handleIncoming(userId: string, raw: unknown, current: () => Promi
   // (chat list, chat header, friends list) renders the newest version.
   try {
     await mutateChatMeta(userId, (meta) => {
-      if (!meta || remoteCache.get(userId)?.updatedAt !== profile.updatedAt ||
+      if (!active() || !meta || remoteCache.get(userId)!==profile ||
           (meta.friendAvatar === profile.avatar &&
            (!profile.name || meta.friendName === profile.name)))
         return undefined;
@@ -295,7 +305,7 @@ async function handleIncoming(userId: string, raw: unknown, current: () => Promi
 
   // Contact removal or a newer signed row can occur during the separate
   // summary-store write. Never publish that obsolete version to subscribers.
-  if (!await current()) {
+  if (!active() || !await current() || !active()) {
     if (remoteCache.get(userId) === profile) remoteCache.delete(userId);
     return;
   }
@@ -356,8 +366,10 @@ function releaseProfile(userId: string): void {
 const profilePublishQueue = new KeyedSerialQueue();
 const profileReconnectGate = new ProfileReconnectGate();
 
-async function publishProfileToPeer(peer: string, profile: UserProfile, active: () => boolean = () => true): Promise<void> {
-  await profilePublishQueue.run(peer, async () => {
+async function publishProfileToPeer(peer: string, profile: UserProfile, permitted: () => boolean = () => true): Promise<void> {
+  const flight=membershipFlights.capture(peer);
+  const active=()=>flight.active()&&permitted();
+  try{await profilePublishQueue.run(peer, async () => {
     if (!active() || !await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
     // A slow earlier broadcast cannot publish a superseded local snapshot.
@@ -373,9 +385,9 @@ async function publishProfileToPeer(peer: string, profile: UserProfile, active: 
       }, true, active);
     } catch (error) {
       profileReconnectGate.failed(peer, current.updatedAt);
-      throw error;
+      if(active())throw error;
     }
-  });
+  });}finally{flight.release();}
 }
 
 /** Reconnect only re-announces to the specific authorized peer. No broadcast
@@ -428,6 +440,15 @@ onionOnStatus(createTorReadinessObserver(owner => {
 // A profile edit made while a contact was blocked may have no outbox row.
 // Re-read the current protected revision after explicit unblock; the
 // existing recovery lane coalesces requests and checks membership again.
+subscribeContactMembershipChanges(({peer,added})=>{
+  membershipFlights.invalidate(peer);
+  profileReconnectGate.forget(peer);
+  remoteCache.delete(peer);
+  // Durable row remains for monotonic revision authority. Re-added contacts
+  // hydrate only through current membership and existing authentication.
+  if(added && subscriptions.has(peer))
+    void hydrateRemoteProfile(peer).catch(()=>console.warn("[profile] re-added contact hydration deferred"));
+});
 subscribeOutboundPermissionChanges(recoverProfileOnReady.requestCurrent);
 
 onionRegisterIncomingListener((payload) => {
