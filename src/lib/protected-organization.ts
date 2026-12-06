@@ -1,5 +1,5 @@
 /** Atomic in-place encryption of existing organization records. */
-import { dbGetStrict, dbPutIfUnchangedStrict, ConcurrentProtectedWriteError } from "./storage";
+import { dbGetStrict, dbPutIfUnchangedStrict, dbReadSettingsGroup, dbCommitSettingsGroup, ConcurrentProtectedWriteError } from "./storage";
 import { platform } from "./platform";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
@@ -91,4 +91,68 @@ export function updateFolderCatalog(update: (current: ReturnType<typeof parseFol
 export async function migrateOrganizationSettings(): Promise<void> {
   if (platform() !== "android" || closed) return;
   await Promise.all([readFolderAssignments(), readFavoriteChoices(), readFolderCatalog()]);
+}
+
+export interface OrganizationSnapshot {
+  folders:ReturnType<typeof parseFolderCatalog>;
+  assignments:ReturnType<typeof parseFolderAssignments>;
+  favorites:ReturnType<typeof parseFavoriteChoices>;
+}
+const GROUP=[FOLDER_CATALOG_KEY,FOLDER_ASSIGNMENTS_KEY,FAVORITES_KEY] as const;
+/** Finish existing legacy migrations before taking one coherent committed
+ * snapshot. New group writes preserve the existing per-key AES-GCM binding. */
+async function accessOrganizationGroup(update?:(current:OrganizationSnapshot)=>OrganizationSnapshot):Promise<OrganizationSnapshot> {
+  return track(async()=>{
+    // Existing migrations retain their verified plaintext cleanup semantics.
+    await Promise.all([readFolderCatalog(),readFolderAssignments(),readFavoriteChoices()]);
+    const native=platform()==="android";
+    for(let attempt=0;attempt<6;attempt++){
+      if(typeof localStorage!=="undefined" && localStorage.getItem(FOLDER_CATALOG_KEY)!==null)
+        throw new Error("Legacy folder catalog changed during organization access");
+      const raw=await dbReadSettingsGroup(GROUP);
+      const key=native && (update || raw.some(isProtectedOrganizationRecord))?await acquireLocalDataKey():null;
+      const decoded=await Promise.all(raw.map(async(value,index)=>{
+        if(!isProtectedOrganizationRecord(value)){
+          if(native && value!==undefined)throw new Error("Unmigrated organization record");
+          return value;
+        }
+        const row=value as {kind?:unknown;sealed:SealedLocalRecord};
+        if(!key || row.kind!==KIND || Object.keys(row).some(field=>field!=="kind"&&field!=="sealed"))
+          throw new Error("Invalid protected organization record");
+        return JSON.parse(await openLocalRecord(key,"settings",GROUP[index],row.sealed)) as unknown;
+      }));
+      const current={folders:parseFolderCatalog(decoded[0]),assignments:parseFolderAssignments(decoded[1]),
+        favorites:parseFavoriteChoices(decoded[2])};
+      if(!update){
+        if(typeof localStorage!=="undefined" && localStorage.getItem(FOLDER_CATALOG_KEY)!==null)
+          throw new Error("Legacy folder catalog changed during organization access");
+        return current;
+      }
+      const changed=update(current);
+      const next={folders:parseFolderCatalog(changed.folders),assignments:parseFolderAssignments(changed.assignments),
+        favorites:parseFavoriteChoices(changed.favorites)};
+      const values=[next.folders,next.assignments,next.favorites];
+      const prepared=await Promise.all(values.map(async(value,index)=>{
+        if(!key)return value;
+        const json=JSON.stringify(value);
+        const sealed=await sealLocalRecord(key,"settings",GROUP[index],json);
+        if(await openLocalRecord(key,"settings",GROUP[index],sealed)!==json)
+          throw new Error("Organization encryption verification failed");
+        return {kind:KIND,sealed};
+      }));
+      if(typeof localStorage!=="undefined" && localStorage.getItem(FOLDER_CATALOG_KEY)!==null)
+        throw new Error("Legacy folder catalog changed during organization update");
+      try {
+        await dbCommitSettingsGroup(GROUP,raw,prepared);
+        return next;
+      }catch(error){
+        if(!(error instanceof ConcurrentProtectedWriteError)||attempt===5)throw error;
+      }
+    }
+    throw new Error("Chat organization update conflict");
+  });
+}
+export function readOrganizationSnapshot():Promise<OrganizationSnapshot>{return accessOrganizationGroup();}
+export function updateOrganizationSnapshot(update:(current:OrganizationSnapshot)=>OrganizationSnapshot):Promise<OrganizationSnapshot>{
+  return accessOrganizationGroup(update);
 }

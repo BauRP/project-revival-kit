@@ -1,6 +1,6 @@
 // Isolated synthetic data only. Real Chromium IndexedDB and production
 // storage/Dexie code, not mocked transactions or an Android runtime.
-import { dbGetStrict, dbPutStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict } from "../src/lib/storage";
+import { dbGetStrict, dbPutStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict, dbReadSettingsGroup, dbCommitSettingsGroup } from "../src/lib/storage";
 import { dxdb, importDexieDump, exportDexieDump, type DexieDump, type StoredMessage, type LifecycleRecord } from "../src/lib/dexie-db";
 import { migrateLegacyReactions } from "../src/lib/legacy-reaction-migration";
 import { deletedMessageKey } from "../src/lib/message-deletion-policy";
@@ -45,6 +45,20 @@ async function run() {
   check(results.filter(x=>x.status==="fulfilled").length===1,"CAS admitted two competing writers");
   await rejects(()=>dbDeleteIfUnchangedStrict("settings","cas",{n:0}),"stale CAS deleted current record");
   check(!!await dbGetStrict("settings","cas"),"CAS record missing");
+  const organizationKeys=["integration-folders","integration-members","integration-favorites"];
+  const before=await dbReadSettingsGroup(organizationKeys);
+  const competing=await Promise.allSettled([
+    dbCommitSettingsGroup(organizationKeys,before,[1,1,1]),
+    dbCommitSettingsGroup(organizationKeys,before,[2,2,2]),
+  ]);
+  check(competing.filter(x=>x.status==="fulfilled").length===1,"group CAS admitted two competing writers");
+  const group=await dbReadSettingsGroup(organizationKeys);
+  check(group.every(value=>value===group[0]),"mixed committed settings group");
+  await rejects(()=>dbCommitSettingsGroup(organizationKeys,[group[0],group[1],"stale"],[3,3,3]),"stale settings group committed");
+  check(JSON.stringify(await dbReadSettingsGroup(organizationKeys))===JSON.stringify(group),"stale group partially wrote");
+  // A synchronous DataCloneError on the second put must abort the first.
+  await rejects(()=>dbCommitSettingsGroup(organizationKeys,group,[3,()=>3,3]),"uncloneable group committed");
+  check(JSON.stringify(await dbReadSettingsGroup(organizationKeys))===JSON.stringify(group),"failed group left a partial write");
   await dxdb.messages.bulkAdd([message("live"),message("removed"),message("existing")]);
   await dxdb.lifecycle.add({...reaction("existing",null),data:{reactorId:"alice",emoji:null,outboundPending:false}});
   await dbPutStrict("settings","reactions-bob",{live:{alice:"👍",other:"🔥"},missing:{bob:"❤️"},removed:{alice:"👍"}});

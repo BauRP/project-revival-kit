@@ -1,4 +1,5 @@
-import { readFolderCatalog, updateFolderCatalog } from "./protected-organization";
+import { readFolderCatalog, updateFolderCatalog, updateOrganizationSnapshot } from "./protected-organization";
+import { publishFolderAssignmentsChange } from "./folder-assignments";
 import { parseFolderCatalog, type ChatFolder } from "./organization-record-policy";
 export { readFolderCatalog };
 export type { ChatFolder };
@@ -31,5 +32,11 @@ export async function renameLocalFolder(id: string, name: string): Promise<void>
   await change(current => current.map(folder => folder.id === id && !folder.is_system ? { ...folder, name: normalized } : folder));
 }
 export async function removeLocalFolder(id: string): Promise<void> {
-  await change(current => current.filter(folder => folder.is_system || folder.id !== id));
+  await updateOrganizationSnapshot(current=>{
+    if(!current.folders.some(folder=>folder.id===id && !folder.is_system))return current;
+    const assignments={...current.assignments};delete assignments[id];
+    return {...current,folders:current.folders.filter(folder=>folder.id!==id),assignments};
+  });
+  publishFolderAssignmentsChange();
+  publishFolderCatalogChange();
 }

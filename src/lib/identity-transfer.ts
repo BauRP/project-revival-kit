@@ -10,7 +10,7 @@ import { closeNotificationsForAccountWipe } from "./notifications";
 import { validateBackupStructure } from "./backup-validation";
 import { isBuiltInWelcomeMessage, isBuiltInSupportContact } from "./transfer-pristine-policy";
 import { hasCustomOrganization } from "./backup-organization-policy";
-import { readFolderCatalog, readFolderAssignments, readFavoriteChoices } from "./protected-organization";
+import { readOrganizationSnapshot } from "./protected-organization";
 
 export interface TransferTargetCounts {
   contacts: number; messages: number; outbox: number; inbox: number;
@@ -74,10 +74,7 @@ async function assertPristineDevice(): Promise<void> {
     throw new Error("Identity transfer requires a fresh installation without a saved profile");
   // A custom organization on the temporary identity is user data too.
   // Inspect the unfiltered assignment map so orphan memberships also block transfer.
-  const folders = await readFolderCatalog();
-  const assignments = await readFolderAssignments();
-  const favorites = await readFavoriteChoices();
-  if (hasCustomOrganization({ folders, assignments, favorites }))
+  if (hasCustomOrganization(await readOrganizationSnapshot()))
     throw new Error("Identity transfer requires a fresh installation without saved chat organization");
   if (await dbHasKeyPrefixStrict("settings", "reactions-"))
     throw new Error("Identity transfer requires a fresh installation without legacy reactions");

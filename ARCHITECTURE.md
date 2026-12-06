@@ -71,6 +71,10 @@
 - NativeInboundReplay: arrival/foreground wake, полученный во время flight, запрашивает до одного дополнительного bounded scan внутри того же flight; stop отменяет новые passes, waitForIdle сохраняет barrier. Foreground не зависит от status-read для обработки уже durable frames. Native removal только после commit. Полностью автономный user outbound не реализован, владелец Dexie не меняется.
 - NativeInboundQueueFiles проверяет точные raw bytes SHA-256 и strict UTF-8, чтение проверяет EOF после ожидаемой длины. Повреждённые записи не удаляются и не блокируют здоровые. UI диагностики вручную читает два существующих native count API; каждый failed/invalid count = unknown, snapshot не delivery ACK и не число сообщений. Без дополнительного периодического polling, schema/wire/key/permission изменений нет. CI обязательный.
 
+### Atomic organization snapshot and restore (2026-12-06)
+
+- Existing organization keys remain unchanged. Complete legacy migration/readback first, then read catalog/assignments/favorites together. Decode and AES-GCM seal outside the transaction using each existing key binding. A bounded three-record compare-and-commit transaction verifies every source row before issuing writes, so conflicting concurrent edits cannot leave a mixed organization. Restore, folder removal and membership updates publish only after successful commit; selection of a missing/system folder cannot recreate orphan memberships. Fresh-device transfer checks the same coherent snapshot. Legacy localStorage is checked separately; full backup history and settings still span separate stores.
+
 ### Live ACK evidence and portable file boundaries (2026-12-06)
 
 - Native ACK outstanding count is synchronized with service-owned pending/in-flight reservations and the restart journal; final-attempt socket work remains nonempty even when no further retry is persisted. Dirty or unreadable journal, changed service incarnation and unresolved orphan AtomicFile .new fail closed for counts; an ordinary subsequent verified service offer can replace an unfinished write. No new user-message queue or ACK authority.

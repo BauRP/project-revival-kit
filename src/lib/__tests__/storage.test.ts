@@ -304,3 +304,14 @@ describe("atomic legacy and encrypted chat settings", () => {
     expect(db.committed.has("secure")).toBe(false);
   });
 });
+
+import { dbReadSettingsGroup,dbCommitSettingsGroup } from "../storage";
+it("compares the entire group before any settings writes",async()=>{
+  const db=pairDatabase(new Map<string,unknown>([["a",1],["b",2],["c",3]]));
+  const keys=["a","b","c"];
+  expect(await dbReadSettingsGroup(keys)).toEqual([1,2,3]);
+  await expect(dbCommitSettingsGroup(keys,[1,2,0],[4,5,6])).rejects.toBeInstanceOf(ConcurrentProtectedWriteError);
+  expect(db.write).not.toHaveBeenCalled();
+  await dbCommitSettingsGroup(keys,[1,2,3],[4,5,6]);
+  expect([...db.committed.values()]).toEqual([4,5,6]);
+});

@@ -1,4 +1,4 @@
-import { readFolderAssignments, updateFolderAssignments } from "./protected-organization";
+import { readFolderAssignments, updateOrganizationSnapshot } from "./protected-organization";
 import { changeFolderMemberships, requireOrganizationId, type FolderAssignments } from "./organization-record-policy";
 export type { FolderAssignments };
 const listeners = new Set<() => void>();
@@ -14,7 +14,12 @@ export async function getChatsInFolder(folderId: string): Promise<string[]> {
   return [...(data[folderId] ?? [])];
 }
 export async function setChatFolders(chatId: string, folderIds: string[]): Promise<void> {
-  await updateFolderAssignments(current => changeFolderMemberships(current, chatId, folderIds));
+  await updateOrganizationSnapshot(current=>{
+    const allowed=new Set(current.folders.filter(folder=>!folder.is_system).map(folder=>folder.id));
+    if(folderIds.some(id=>!allowed.has(id)))
+      throw new Error("Chat folder changed; reopen folder selection");
+    return {...current,assignments:changeFolderMemberships(current.assignments,chatId,folderIds)};
+  });
   publishFolderAssignmentsChange();
 }
 export function publishFolderAssignmentsChange(): void {

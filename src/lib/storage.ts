@@ -491,6 +491,48 @@ export async function dbPutIfUnchangedStrict(
   });
 }
 
+/** Small coherent settings group. Authenticate/prepare outside IDB, then
+ * compare every source row before issuing ANY writes in a single transaction. */
+async function settingsGroupTransaction(keys: readonly string[],
+  change?: {expected:readonly unknown[];next:readonly unknown[]}):Promise<unknown[]> {
+  if(!keys.length || keys.length>8 || new Set(keys).size!==keys.length ||
+      keys.some(key=>typeof key!=="string" || !key || key.length>256))
+    throw new Error("Invalid settings group keys");
+  const ids=[...keys];
+  if(change && (change.expected.length!==ids.length || change.next.length!==ids.length ||
+      change.next.some(value=>value===undefined)))throw new Error("Invalid settings group update");
+  const expected=change?.expected.map(value=>JSON.stringify(value));
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const result:unknown[]=new Array(ids.length);
+    let reads=0,conflict=false,cause:unknown;
+    try {
+      const tx=db.transaction("settings",change?"readwrite":"readonly");
+      const store=tx.objectStore("settings");
+      tx.oncomplete=()=>{db.close();if(conflict)reject(new ConcurrentProtectedWriteError());else resolve(result);};
+      tx.onerror=()=>{db.close();reject(cause??tx.error??new Error("Settings group transaction failed"));};
+      tx.onabort=()=>{db.close();reject(cause??tx.error??new Error("Settings group transaction aborted"));};
+      ids.forEach((id,index)=>{
+        const request=store.get(id);
+        request.onsuccess=()=>{
+          result[index]=request.result;
+          if(++reads!==ids.length || !change)return;
+          try {
+            if(result.some((value,n)=>JSON.stringify(value)!==expected![n])){conflict=true;return;}
+            ids.forEach((key,n)=>store.put(change.next[n],key));
+          }catch(error){cause=error;tx.abort();}
+        };
+      });
+    }catch(error){db.close();reject(error);}
+  });
+}
+export function dbReadSettingsGroup(keys:readonly string[]):Promise<unknown[]> {
+  return settingsGroupTransaction(keys);
+}
+export async function dbCommitSettingsGroup(keys:readonly string[],expected:readonly unknown[],next:readonly unknown[]):Promise<void> {
+  await settingsGroupTransaction(keys,{expected,next});
+}
+
 /** Two records sharing one settings-store transaction. Never read a
  * legacy value from one commit and its encrypted companion from another. */
 export interface ProtectedSettingsPair {
