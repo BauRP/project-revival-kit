@@ -253,3 +253,23 @@ it("rejects truncated, oversized, malformed or invalid UTF-8 native ranges",asyn
   for(const read of [async()=>"YQ==",async()=>"YWJjZA==",async()=>null,async()=>"!!!!",async()=>"/wAA"])
     await expect(readEncryptedBackupRanges(3,read,3)).rejects.toThrow();
 });
+
+import { writeEncryptedBackupRanges } from "../backup-files";
+it("writes bounded encrypted chunks in exact order without changing the archive",async()=>{
+  const parts:string[]=[];
+  const first=vi.fn(async(data:string)=>{parts.push(data);});
+  const append=vi.fn(async(data:string)=>{parts.push(data);});
+  await writeEncryptedBackupRanges("abcdefghij",first,append,4);
+  expect(first.mock.calls).toEqual([["abcd"]]);
+  expect(append.mock.calls).toEqual([["efgh"],["ij"]]);
+  expect(parts.join("")).toBe("abcdefghij");
+});
+it("stops writing on a failed range and rejects non-ASCII before writing",async()=>{
+  const first=vi.fn(async(_data:string)=>{});
+  const append=vi.fn(async(_data:string)=>{throw Error("disk");});
+  await expect(writeEncryptedBackupRanges("abcdefghij",first,append,3)).rejects.toThrow("disk");
+  expect(append).toHaveBeenCalledOnce();
+  first.mockClear();
+  await expect(writeEncryptedBackupRanges("abcқ",first,append,3)).rejects.toThrow();
+  expect(first).not.toHaveBeenCalled();
+});

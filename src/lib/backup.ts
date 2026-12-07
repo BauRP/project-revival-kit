@@ -17,7 +17,7 @@ import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
-import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, readEncryptedBackupRanges, BACKUP_VERIFY_CHUNK_BYTES, type LocalBackupEntry } from "./backup-files";
+import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, readEncryptedBackupRanges, writeEncryptedBackupRanges, BACKUP_VERIFY_CHUNK_BYTES, type LocalBackupEntry } from "./backup-files";
 import { validateLegacyBackupEnvelope } from "./legacy-backup-policy";
 import { assertBackupFileSize, MAX_BACKUP_FILE_BYTES } from "./backup-input-policy";
 import { pickBackupFileAsText } from "./backup-file-picker";
@@ -138,8 +138,12 @@ async function writeEncryptedBackup(password: string, filename: string): Promise
     // payload was fully written. A failed write leaves prior copies intact.
     await publishVerifiedBackup(filename,json.length,{
       write: async path => {
-        await Filesystem.writeFile({path,data:json,directory:Directory.Documents,
-          encoding:Encoding.UTF8,recursive:true});
+        await writeEncryptedBackupRanges(json,async data=>{
+          await Filesystem.writeFile({path,data,directory:Directory.Documents,
+            encoding:Encoding.UTF8,recursive:true});
+        },async data=>{
+          await Filesystem.appendFile({path,data,directory:Directory.Documents,encoding:Encoding.UTF8});
+        });
       },
       stat: path => Filesystem.stat({path,directory:Directory.Documents}),
       verifyPending: path => verifyEncryptedBackupContents(json,async(offset,length) => {

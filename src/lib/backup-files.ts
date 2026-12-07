@@ -142,6 +142,23 @@ export function assertPublishedBackupSize(stat: {type?:unknown;size?:unknown}, e
  * in bounded sequential ranges; never materialize a second entire archive
  * in the mobile WebView. No password or plaintext is needed for verification. */
 export const BACKUP_VERIFY_CHUNK_BYTES = 4 * 1024 * 1024;
+/** V2 encrypted JSON is ASCII. Keep each bridge write bounded and ordered;
+ * publication still authenticates exact saved bytes before rename. */
+export async function writeEncryptedBackupRanges(
+  encrypted:string,writeFirst:(chunk:string)=>Promise<void>,append:(chunk:string)=>Promise<void>,
+  chunkBytes=BACKUP_VERIFY_CHUNK_BYTES,
+):Promise<void>{
+  if(typeof encrypted!=="string"||!encrypted.length||/[^\x00-\x7f]/.test(encrypted)||
+      !Number.isSafeInteger(chunkBytes)||chunkBytes<1||chunkBytes>BACKUP_VERIFY_CHUNK_BYTES)
+    throw new Error("Invalid encrypted backup write");
+  assertBackupFileSize(encrypted.length);
+  for(let offset=0;offset<encrypted.length;offset+=chunkBytes){
+    const chunk=encrypted.slice(offset,offset+chunkBytes);
+    if(offset===0)await writeFirst(chunk);
+    else await append(chunk);
+  }
+}
+
 export async function verifyEncryptedBackupContents(
   expected: string, read: (offset:number,length:number)=>Promise<unknown>,
   chunkBytes = BACKUP_VERIFY_CHUNK_BYTES,

@@ -3,7 +3,7 @@
  * always supplies mutable flags, delivery state and attachment metadata.
  */
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
-import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sameMessageMediaTransition, needsProtectedBodyUpgrade } from "./protected-message-body";
+import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sameMessageMediaTransition, needsProtectedBodyUpgrade, openMessageBody } from "./protected-message-body";
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
@@ -61,4 +61,26 @@ export function migratedEdit(
       current.messageId !== snapshot.messageId ||
       current.data.editedText !== snapshot.data.editedText) return undefined;
   return { ...current, data: mergeStoredEdit(current.data, prepared) };
+}
+
+/** Authenticate before preparing a child migration; never await crypto
+ * inside the write transaction. Missing/expired parents are not authority. */
+export async function authenticateHistoryMigrationParent(
+  row:StoredMessage|undefined, messageId:string,
+  open:(row:StoredMessage)=>Promise<StoredMessage>=openMessageBody,
+):Promise<StoredMessage|undefined>{
+  if(!row||row.id!==messageId||!isMessageWithinRetention(row))return undefined;
+  await open(row);
+  return isMessageWithinRetention(row)?row:undefined;
+}
+export function sameHistoryMigrationParent(
+  snapshot:StoredMessage|undefined,current:StoredMessage|undefined,messageId:string,
+):boolean{
+  return !!snapshot && !!current && snapshot.id===messageId &&
+    current.id===messageId && isMessageWithinRetention(current) &&
+    sameMessageBody(snapshot,current);
+}
+export function editMigrationParentMatches(row:LifecycleRecord,parent:StoredMessage|undefined):boolean{
+  return !!parent && parent.id===row.messageId && !!parent.from && !!parent.to &&
+    parent.from!==parent.to && [parent.from,parent.to].sort().join("__")===row.chatKey;
 }

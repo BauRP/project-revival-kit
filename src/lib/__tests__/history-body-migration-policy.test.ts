@@ -96,3 +96,19 @@ it("does not commit migration over concurrent attachment substitution or consump
   const next=migratedProtectedBody(snapshot,upgraded,live,false)!;
   expect((await openMessageBody(next,async()=>k)).oneTimeConsumed).toBe(true);
 });
+
+import { authenticateHistoryMigrationParent, sameHistoryMigrationParent, editMigrationParentMatches } from "../history-body-migration-policy";
+it("authenticates the exact parent outside the migration transaction and preserves delivery advances",async()=>{
+  const k=await key();
+  const stored=await prepareMessageBody(message,async()=>k);
+  const snapshot=await authenticateHistoryMigrationParent(stored,"m",row=>openMessageBody(row,async()=>k));
+  expect(sameHistoryMigrationParent(snapshot,{...stored,status:"read"},"m")).toBe(true);
+  expect(sameHistoryMigrationParent(snapshot,{...stored,media:{fileId:"other"}},"m")).toBe(false);
+  expect(sameHistoryMigrationParent(snapshot,{...stored,deleteAt:1},"m")).toBe(false);
+  expect(sameHistoryMigrationParent(snapshot,undefined,"m")).toBe(false);
+  const damaged={...stored,text:"mixed plaintext"};
+  await expect(authenticateHistoryMigrationParent(damaged,"m",row=>openMessageBody(row,async()=>k))).rejects.toThrow();
+  expect(await authenticateHistoryMigrationParent(stored,"another")).toBeUndefined();
+  expect(editMigrationParentMatches({...edit,chatKey:"a__b",key:"a__b::m"},stored)).toBe(true);
+  expect(editMigrationParentMatches(edit,stored)).toBe(false);
+});

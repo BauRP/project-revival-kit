@@ -21,7 +21,7 @@ import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, withConsumedBa
 import { decodePortableHistory } from "./backup-protected-history";
 import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
-import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit } from "./history-body-migration-policy";
+import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit, authenticateHistoryMigrationParent, sameHistoryMigrationParent, editMigrationParentMatches } from "./history-body-migration-policy";
 import { encodeStoredPortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting } from "./media-cache-policy";
@@ -36,7 +36,7 @@ import { publishPrivacyChange, publishOutboundPermissionChange } from "./privacy
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
 import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
 import { prepareEditPatch, openStoredEdit, hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
-import { prepareStoredReaction, needsReactionProtection, sameReactionSnapshot } from "./protected-reaction";
+import { prepareStoredReaction, needsReactionProtection, sameReactionSnapshot, hasProtectedReaction } from "./protected-reaction";
 
 export interface ContactRecord {
   onion: string;
@@ -655,19 +655,23 @@ export async function getLifecycleMap(
     if (platform() === "android" && upgrades < 8 && !hasProtectedEdit(row.data) &&
         row.data.isEdited === true && typeof row.data.editedText === "string") {
       upgrades++;
-      const prepared = await prepareEditPatch(row.key, {
-        isEdited: true, editedText: row.data.editedText,
-      });
-      await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
-        const current = await dxdb.lifecycle.get(row.key);
-        if (!current || current.data.isEdited !== true || hasProtectedEdit(current.data) ||
-            current.data.editedText !== row.data.editedText ||
-            current.data.deletedForEveryone === true ||
-            (Array.isArray(current.data.deletedFor) && current.data.deletedFor.length > 0) ||
-            hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId))) ||
-            !await dxdb.messages.get(row.messageId)) return;
-        await dxdb.lifecycle.put({ ...current, data: mergeStoredEdit(current.data, prepared) });
-      });
+      try {
+        const snapshot=await authenticateHistoryMigrationParent(await dxdb.messages.get(row.messageId),row.messageId);
+        if(snapshot && editMigrationParentMatches(row,snapshot)){
+          const prepared=await prepareEditPatch(row.key,{isEdited:true,editedText:row.data.editedText});
+          await dxdb.transaction("rw",[dxdb.lifecycle,dxdb.messages],async()=>{
+            const current=await dxdb.lifecycle.get(row.key);
+            const parent=await dxdb.messages.get(row.messageId);
+            const deleted=hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)));
+            if(!sameHistoryMigrationParent(snapshot,parent,row.messageId))return;
+            const next=migratedEdit(row,prepared,current,parent,deleted);
+            if(next)await dxdb.lifecycle.put(next);
+          });
+        }
+      }catch{
+        // Preserve the original legacy row; background migration may retry.
+        console.warn("[vault] lazy edit migration deferred");
+      }
     }
     // A delayed decrypt cannot reveal text erased during the operation.
     if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)))) {
@@ -830,6 +834,7 @@ let historyEditCursor: string | undefined;
 let historyReactionCursor: string | undefined;
 let historyMigrationRunning = false;
 let historyMigrationTimer: ReturnType<typeof setInterval> | null = null;
+let stopHistoryResume: (()=>void)|null=null;
 
 async function migratePrivateHistoryBatch(): Promise<void> {
   if (platform() !== "android" || historyMigrationRunning) return;
@@ -888,6 +893,8 @@ async function migratePrivateHistoryBatch(): Promise<void> {
         const size = (row.data.editedText as string).length;
         if (converted >= 8 || (converted > 0 && codeUnits + size > 256_000)) break;
         try {
+          const snapshot=await authenticateHistoryMigrationParent(await dxdb.messages.get(row.messageId),row.messageId);
+          if(snapshot && editMigrationParentMatches(row,snapshot) && active()){
           const prepared = await prepareEditPatch(row.key, {
             isEdited: true, editedText: row.data.editedText,
           });
@@ -897,10 +904,11 @@ async function migratePrivateHistoryBatch(): Promise<void> {
             const deleted = hasStoredDeletedMessageMarker(
               await dxdb.lifecycle.get(deletedMessageKey(row.messageId)),
             );
-            if (!active()) return;
+            if (!active() || !sameHistoryMigrationParent(snapshot,parent,row.messageId)) return;
             const next = migratedEdit(row, prepared, current, parent, deleted);
             if (next) await dxdb.lifecycle.put(next);
           });
+          }
         } catch {
           console.warn("[vault] edit migration deferred");
         }
@@ -922,14 +930,18 @@ async function migratePrivateHistoryBatch(): Promise<void> {
       if (row && needsReactionProtection(row)) {
         if (converted >= 16) break;
         try {
+          const snapshot=await authenticateHistoryMigrationParent(await dxdb.messages.get(row.messageId),row.messageId);
+          if(snapshot && portableReactionHasLiveParent(row,snapshot,false) && active()){
           const prepared = await prepareStoredReaction(row);
           await dxdb.transaction("rw",[dxdb.messages,dxdb.lifecycle],async()=>{
             const current = await dxdb.lifecycle.get(id);
             const parent = await dxdb.messages.get(row.messageId);
             const deleted = hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)));
-            if (active() && sameReactionSnapshot(current,row) &&
+            if (active() && hasProtectedReaction(prepared) && sameReactionSnapshot(current,row) &&
+                sameHistoryMigrationParent(snapshot,parent,row.messageId) &&
                 portableReactionHasLiveParent(row,parent,deleted)) await dxdb.lifecycle.put(prepared);
           });
+          }
         } catch { console.warn("[vault] reaction migration deferred"); }
         converted++;
       }
@@ -960,6 +972,15 @@ export function startMediaCacheMonitor(intervalMs: number = 5 * 60 * 1000): void
     };
     sweep();
     historyMigrationTimer = setInterval(sweep, 15_000);
+    if(typeof document!=="undefined" && typeof window!=="undefined"){
+      const wake=()=>{if(!document.hidden)sweep();};
+      document.addEventListener("visibilitychange",wake);
+      window.addEventListener("pageshow",wake);
+      stopHistoryResume=()=>{
+        document.removeEventListener("visibilitychange",wake);
+        window.removeEventListener("pageshow",wake);
+      };
+    }
   }
   migrateMedia();
   cacheMonitorTimer = setInterval(() => {
@@ -976,6 +997,7 @@ export function stopMediaCacheMonitor(): void {
   historyReactionCursor = undefined;
   if (historyMigrationTimer) clearInterval(historyMigrationTimer);
   historyMigrationTimer = null;
+  stopHistoryResume?.();stopHistoryResume=null;
   if (cacheMonitorTimer) {
     clearInterval(cacheMonitorTimer);
     cacheMonitorTimer = null;
