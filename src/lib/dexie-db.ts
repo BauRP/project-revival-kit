@@ -21,7 +21,7 @@ import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, withConsumedBa
 import { decodePortableHistory } from "./backup-protected-history";
 import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
-import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit, authenticateHistoryMigrationParent, sameHistoryMigrationParent, editMigrationParentMatches } from "./history-body-migration-policy";
+import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit, authenticateHistoryMigrationParent, sameHistoryMigrationParent, editMigrationParentMatches, mayExposeLifecycleSnapshot } from "./history-body-migration-policy";
 import { encodeStoredPortableMedia, decodePortableMedia } from "./backup-media-codec";
 import { deletedMessageKey, isDeletedMessageRecord, LOCAL_DELETED_CHAT_KEY, unreferencedFileIds, messageMediaFileId, boundedRecordBatches, matchesReceivedAttachmentMetadata, hasStoredDeletedMessageMarker, isCanonicalDeletedMarkerRow } from "./message-deletion-policy";
 import { canEvictUnreferencedMedia, isMatchingReceivedCache, verifiedBlobSize, canRepairReceivedCache, needsReceivedCacheRepair, mediaCacheAccounting } from "./media-cache-policy";
@@ -651,34 +651,45 @@ export async function getLifecycleMap(
       out[row.messageId] = mergeStoredEdit(row.data, { isEdited: false });
       continue;
     }
-    const opened = await openStoredEdit(row);
+    // Authenticate the actual parent, not merely the lifecycle's index.
+    // A valid encrypted edit must not become a cross-chat or orphan preview.
+    let parent:StoredMessage|undefined;
+    let opened:LifecycleRecord;
+    try{
+      parent=await authenticateHistoryMigrationParent(await dxdb.messages.get(row.messageId),row.messageId);
+      if(!editMigrationParentMatches(row,parent))continue;
+      opened=await openStoredEdit(row);
+    }catch{console.warn("[vault] lifecycle read authentication failed");continue;}
+    let viewSnapshot=row;
     if (platform() === "android" && upgrades < 8 && !hasProtectedEdit(row.data) &&
         row.data.isEdited === true && typeof row.data.editedText === "string") {
       upgrades++;
       try {
-        const snapshot=await authenticateHistoryMigrationParent(await dxdb.messages.get(row.messageId),row.messageId);
-        if(snapshot && editMigrationParentMatches(row,snapshot)){
-          const prepared=await prepareEditPatch(row.key,{isEdited:true,editedText:row.data.editedText});
-          await dxdb.transaction("rw",[dxdb.lifecycle,dxdb.messages],async()=>{
-            const current=await dxdb.lifecycle.get(row.key);
-            const parent=await dxdb.messages.get(row.messageId);
-            const deleted=hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)));
-            if(!sameHistoryMigrationParent(snapshot,parent,row.messageId))return;
-            const next=migratedEdit(row,prepared,current,parent,deleted);
-            if(next)await dxdb.lifecycle.put(next);
-          });
-        }
+        const prepared=await prepareEditPatch(row.key,{isEdited:true,editedText:row.data.editedText});
+        const migrated=await dxdb.transaction("rw",[dxdb.lifecycle,dxdb.messages],async()=>{
+          const current=await dxdb.lifecycle.get(row.key);
+          const latest=await dxdb.messages.get(row.messageId);
+          const deleted=await dxdb.lifecycle.get(deletedMessageKey(row.messageId));
+          if(!mayExposeLifecycleSnapshot(row,current,parent,latest,deleted))return undefined;
+          const next=migratedEdit(row,prepared,current,latest,false);
+          if(next)await dxdb.lifecycle.put(next);
+          return next;
+        });
+        if(migrated)viewSnapshot=migrated;
       }catch{
         // Preserve the original legacy row; background migration may retry.
         console.warn("[vault] lazy edit migration deferred");
       }
     }
-    // A delayed decrypt cannot reveal text erased during the operation.
-    if (hasStoredDeletedMessageMarker(await dxdb.lifecycle.get(deletedMessageKey(row.messageId)))) {
-      out[row.messageId] = mergeStoredEdit(opened.data, { isEdited: false });
-    } else {
-      out[row.messageId] = opened.data;
-    }
+    // Read all current authority in one snapshot after crypto. A changed
+    // edit, expired parent or new tombstone cannot publish the old text.
+    const allowed=await dxdb.transaction("r",[dxdb.lifecycle,dxdb.messages],async()=>{
+      const [current,latest,marker]=await Promise.all([
+        dxdb.lifecycle.get(row.key),dxdb.messages.get(row.messageId),
+        dxdb.lifecycle.get(deletedMessageKey(row.messageId))]);
+      return mayExposeLifecycleSnapshot(viewSnapshot,current,parent,latest,marker);
+    });
+    if(allowed)out[row.messageId]=opened.data;
   }
   return out;
 }
@@ -1230,7 +1241,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
     }));
     importedLifecycle.push(...batch);
   }
-  const revokedPreviewIds = await dxdb.transaction(
+  const restoredEffects = await dxdb.transaction(
     "rw",
     [dxdb.contacts, dxdb.messages, dxdb.outbox, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks],
     async () => {
@@ -1437,9 +1448,17 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
           message.oneTimeConsumed = true;
         });
       }
-      return [...new Set([...revokedFiles,...deniedBackupMedia])];
+      return {
+        revokedPreviewIds:[...new Set([...revokedFiles,...deniedBackupMedia])],
+        revokedPeers:[...revokedContacts].filter(isValidOnion),
+      };
     },
   );
+  // Notify current viewing leases and tray/privacy readers only after the
+  // exact merge commits. No permission to send is granted by this signal.
+  for(const peer of restoredEffects.revokedPeers)publishContactMembershipChange(peer,false);
+  publishPrivacyChange();
+  const {revokedPreviewIds}=restoredEffects;
   // A successful restore can revoke a file whose URL was already cached
   // by this WebView. Release those previews only AFTER durable commit.
   if (revokedPreviewIds.length) {

@@ -16,6 +16,7 @@ import { redactMessageForMe } from "../p2p";
 import { canAuthorModifyOwnMessage, mayPinChatMessage, mayCommitLocalLifecycle } from "../lifecycle-auth";
 import { deletedMessageKey } from "../message-deletion-policy";
 import { prepareEditPatch, mergeStoredEdit } from "../protected-edit-text";
+import { subscribePrivacyChanges } from "../privacy-change-signal";
 
 export interface MessageLifecycle {
   messageId: string;
@@ -244,8 +245,10 @@ export function subscribeLifecycle(
     refresh();
   });
 
+  const offPrivacy=subscribePrivacyChanges(refresh);
   return () => {
     cancelled = true;
+    offPrivacy();
     off();
   };
 }

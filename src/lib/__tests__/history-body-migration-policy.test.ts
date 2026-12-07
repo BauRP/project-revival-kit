@@ -112,3 +112,16 @@ it("authenticates the exact parent outside the migration transaction and preserv
   expect(editMigrationParentMatches({...edit,chatKey:"a__b",key:"a__b::m"},stored)).toBe(true);
   expect(editMigrationParentMatches(edit,stored)).toBe(false);
 });
+
+import {sameLifecycleReadSnapshot,mayExposeLifecycleSnapshot} from "../history-body-migration-policy";
+it("never exposes an edit after its exact parent or revision changes",()=>{
+  const row:LifecycleRecord={...edit,chatKey:"a__b",key:"a__b::m",data:{...edit.data,pinnedAt:undefined}};
+  expect(sameLifecycleReadSnapshot(row,structuredClone(row))).toBe(true);
+  expect(mayExposeLifecycleSnapshot(row,structuredClone(row),message,{...message,status:"read"},undefined)).toBe(true);
+  expect(mayExposeLifecycleSnapshot(row,{...row,updatedAt:101},message,message,undefined)).toBe(false);
+  expect(mayExposeLifecycleSnapshot(row,{...row,data:{isEdited:true,editedText:"new"}},message,message,undefined)).toBe(false);
+  expect(mayExposeLifecycleSnapshot(row,row,message,{...message,to:"other"},undefined)).toBe(false);
+  expect(mayExposeLifecycleSnapshot(row,row,message,message,{})).toBe(false);
+  expect(mayExposeLifecycleSnapshot(row,row,message,undefined,undefined)).toBe(false);
+  expect(mayExposeLifecycleSnapshot(edit,edit,message,message,undefined)).toBe(false);
+});

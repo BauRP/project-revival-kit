@@ -41,7 +41,7 @@ export default function BackupRecoveryGate({children}:{children:ReactNode}){
     if(source==="documents"&&!selection)return;
     flight.current=true;setBusy(true);setError(false);
     try{
-      const result=await importBackup(password,selection?.filename,{source,selection});
+      const result=await importBackup(password,selection?.filename,{source,selection,requirePendingTransfer:true});
       if(!result.identityChanged)throw new Error("Recovery checkpoint changed");
       window.location.reload();
     }catch{setError(true);}

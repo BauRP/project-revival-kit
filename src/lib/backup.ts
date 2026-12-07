@@ -198,6 +198,8 @@ export async function listAvailableBackups(): Promise<LocalBackupEntry[]> {
 }
 
 interface BackupRestoreOptions {
+  /** Recovery-only UI must not silently become an ordinary import. */
+  requirePendingTransfer?: boolean;
   allowEmptyDeviceIdentityTransfer?: boolean;
   source?: "documents" | "picker";
   /** Snapshot of the specific entry displayed to the user. */
@@ -260,6 +262,8 @@ async function readEncryptedBackup(
   if (json.length > MAX_BACKUP_FILE_BYTES)
     throw new Error("Backup file exceeds supported size");
   const retry=await loadTransferCheckpoint();
+  if(options.requirePendingTransfer&&!retry)
+    throw new Error("Account recovery checkpoint changed; restart the app");
   if (retry && encryptedArchiveFingerprint(json) !== retry.archive)
     throw new Error("Select the same encrypted backup to finish account recovery");
   const envelope = JSON.parse(json) as EncryptedEnvelope | BackupEnvelopeV2;

@@ -1,9 +1,10 @@
 // Isolated synthetic data only. Real Chromium IndexedDB and production
 // storage/Dexie code, not mocked transactions or an Android runtime.
 import { dbGetStrict, dbPutStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict, dbReadSettingsGroup, dbCommitSettingsGroup } from "../src/lib/storage";
-import { dxdb, importDexieDump, exportDexieDump, type DexieDump, type StoredMessage, type LifecycleRecord } from "../src/lib/dexie-db";
+import { dxdb, importDexieDump, exportDexieDump, getLifecycleMap, type DexieDump, type StoredMessage, type LifecycleRecord } from "../src/lib/dexie-db";
 import { migrateLegacyReactions } from "../src/lib/legacy-reaction-migration";
 import { deletedMessageKey } from "../src/lib/message-deletion-policy";
+import { subscribePrivacyChanges } from "../src/lib/privacy-change-signal";
 
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -75,6 +76,16 @@ async function run() {
     !("outboundEventId" in restored.data),"restored history retained dispatch authority");
   check((await dxdb.lifecycle.get(reaction("existing").key))?.data.emoji===null,"old backup overwrote local removal");
   check(await dxdb.outbox.count()===0,"restore reactivated network queue");
+  // Actual IndexedDB restore commits before privacy observers run.
+  let invalidations=0;
+  const off=subscribePrivacyChanges(()=>{invalidations++;});
+  const editRow:LifecycleRecord={key:"alice__bob::restored",chatKey:"alice__bob",messageId:"restored",updatedAt:5,data:{isEdited:true,editedText:"restored edit"}};
+  const wrongChat:LifecycleRecord={...editRow,key:"alice__other::restored",chatKey:"alice__other"};
+  await importDexieDump(dump([],[editRow,wrongChat]));
+  check(invalidations===1,"restore did not invalidate live privacy readers");
+  check((await getLifecycleMap("alice__bob")).restored?.editedText==="restored edit","valid restored edit not visible");
+  check(!(await getLifecycleMap("alice__other")).restored,"cross-chat restored edit exposed");
+  off();
   const archive=await exportDexieDump();
   check(archive.lifecycle.some(row=>row.key===reaction("restored").key),"portable export lost restored reaction");
   check(!archive.messages.some(row=>row.id==="removed"),"portable export included deleted content");

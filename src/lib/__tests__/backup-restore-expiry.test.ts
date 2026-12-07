@@ -257,3 +257,12 @@ it("does not permit startup when durable recovery state is malformed",async()=>{
   checkpoint={version:1,phase:"prepared"};
   await expect(preparePendingBackupRecovery()).rejects.toThrow("Invalid account recovery checkpoint");
 });
+
+it("does not turn a stale recovery-only screen into an ordinary import",async()=>{
+  calls.assertMatching.mockImplementation(()=>undefined);
+  await expect(importBackup("password","TrivoBackup.tvc",{requirePendingTransfer:true}))
+    .rejects.toThrow("Account recovery checkpoint changed");
+  expect(calls.decrypt).not.toHaveBeenCalled();
+  expect(calls.importDump).not.toHaveBeenCalled();
+  expect(calls.transfer).not.toHaveBeenCalled();
+});

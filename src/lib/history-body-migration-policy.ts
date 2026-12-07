@@ -7,6 +7,7 @@ import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sa
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
+import { sameHistoryJson } from "./history-json-snapshot";
 
 export function needsMessageBodyMigration(row: StoredMessage): boolean {
   return !hasProtectedMessageBody(row) &&
@@ -83,4 +84,24 @@ export function sameHistoryMigrationParent(
 export function editMigrationParentMatches(row:LifecycleRecord,parent:StoredMessage|undefined):boolean{
   return !!parent && parent.id===row.messageId && !!parent.from && !!parent.to &&
     parent.from!==parent.to && [parent.from,parent.to].sort().join("__")===row.chatKey;
+}
+
+/** Exact persisted edit/pin read snapshot. Explicit undefined is legitimate
+ * for a cleared pin; compare the presence of every top-level data field
+ * before comparing nested portable values (including sealed edit bytes). */
+export function sameLifecycleReadSnapshot(a:LifecycleRecord,b:LifecycleRecord|undefined):boolean{
+  if(!b||a.key!==b.key||a.chatKey!==b.chatKey||a.messageId!==b.messageId||a.updatedAt!==b.updatedAt||
+    !a.data||!b.data||typeof a.data!=="object"||typeof b.data!=="object"||
+    Array.isArray(a.data)||Array.isArray(b.data))return false;
+  const keys=Object.keys(a.data);
+  return keys.length===Object.keys(b.data).length&&keys.every(key=>
+    Object.prototype.hasOwnProperty.call(b.data,key)&&
+    (Object.is(a.data[key],b.data[key])||sameHistoryJson(a.data[key],b.data[key])));
+}
+export function mayExposeLifecycleSnapshot(row:LifecycleRecord,current:LifecycleRecord|undefined,
+  parent:StoredMessage|undefined,latestParent:StoredMessage|undefined,deleted:unknown):boolean{
+  return deleted===undefined&&editMigrationParentMatches(row,parent)&&
+    sameHistoryMigrationParent(parent,latestParent,row.messageId)&&
+    sameLifecycleReadSnapshot(row,current)&&current?.data.deletedForEveryone!==true&&
+    !(Array.isArray(current?.data.deletedFor)&&current.data.deletedFor.length>0);
 }
