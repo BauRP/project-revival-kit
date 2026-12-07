@@ -109,16 +109,22 @@ async function assertPristineDevice(): Promise<void> {
  * On a failed import restore the temporary identity, so the next launch is
  * not silently switched to a different sender.
  */
+export async function stopIdentityTransferTransport():Promise<void>{
+  await onionStopForAccountDeletion();
+  await closeNotificationsForAccountWipe();
+}
 export async function restoreIdentityOnFreshDevice(
   newIdentity: IdentityKeys, dump: DexieDump,
+  beforeInstall: (original:IdentityKeys)=>Promise<void> = async()=>{},
 ): Promise<void> {
   validateBackupStructure(dump);
   validateIdentityKeys(newIdentity);
   await assertPristineDevice();
-  await onionStopForAccountDeletion();
-  await closeNotificationsForAccountWipe();
-  await assertPristineDevice(); // recheck after transport has stopped
+  await stopIdentityTransferTransport();
+  await assertPristineDevice();
   const original = await getOrCreateIdentity();
+  // Commit recovery intent before changing either identity location.
+  await beforeInstall(original);
   try {
     await installRecoveredIdentity(newIdentity);
     await importDexieDump(dump);

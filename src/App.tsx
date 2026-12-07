@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/contexts/ThemeContext";
 import { LanguageProvider } from "@/contexts/LanguageContext";
 import { IdentityProvider } from "@/contexts/IdentityContext";
 import Index from "./pages/Index.tsx";
+import BackupRecoveryGate from "@/components/BackupRecoveryGate";
 
 const queryClient = new QueryClient();
 
@@ -14,6 +15,7 @@ const App = () => {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <LanguageProvider>
+          <BackupRecoveryGate>
           <IdentityProvider>
             <TooltipProvider>
               <Toaster />
@@ -21,6 +23,7 @@ const App = () => {
               <Index />
             </TooltipProvider>
           </IdentityProvider>
+          </BackupRecoveryGate>
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>

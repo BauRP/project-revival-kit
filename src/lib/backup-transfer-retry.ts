@@ -29,3 +29,29 @@ export function encryptedArchiveFingerprint(archive: string): string {
   digests.fill(0);
   try{return encodeBase64(result);}finally{result.fill(0);}
 }
+
+/** Local-only crash checkpoint; no secrets, file path or plaintext history. */
+export const TRANSFER_CHECKPOINT_KEY="backup-transfer-checkpoint-v1";
+export interface TransferCheckpoint{
+  version:1;
+  archive:string;
+  original:string;
+  phase:"prepared"|"committed";
+}
+export function readTransferCheckpoint(value:unknown):TransferCheckpoint|undefined{
+  if(value===undefined)return undefined;
+  if(!value||typeof value!=="object"||Array.isArray(value))
+    throw new Error("Invalid account recovery checkpoint");
+  const row=value as Record<string,unknown>;
+  const digest=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9+/]{86}==$/.test(v);
+  if(Object.keys(row).length!==4||row.version!==1||!digest(row.archive)||!digest(row.original)||
+    (row.phase!=="prepared"&&row.phase!=="committed"))
+    throw new Error("Invalid account recovery checkpoint");
+  return row as unknown as TransferCheckpoint;
+}
+export function transferIdentityFingerprint(identity:{signing:{publicKey:string};exchange:{publicKey:string}}):string{
+  if(typeof identity.signing?.publicKey!=="string"||!identity.signing.publicKey||
+    typeof identity.exchange?.publicKey!=="string"||!identity.exchange.publicKey)
+    throw new Error("Invalid recovery identity fingerprint");
+  return encryptedArchiveFingerprint(JSON.stringify([identity.signing.publicKey,identity.exchange.publicKey]));
+}

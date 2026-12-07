@@ -392,11 +392,9 @@ const SettingsPage = ({ onBack }: SettingsPageProps) => {
       }
     } catch (error) {
       if (hasPendingBackupTransfer()) {
-        setBackupFeedback(language === "kk" ?
-          "Аккаунт пен хаттар қалпына келтірілді, бірақ операция аяқталмады. Қолданбаны жаппай, сол сақтық көшірмені таңдап, құпиясөзді қайта енгізіңіз." :
-          language === "en" ?
-          "Account and messages were recovered, but restore is incomplete. Keep the app open, select the same backup and enter its password again." :
-          "Аккаунт и переписка восстановлены, но операция не завершена. Не закрывайте приложение, выберите ту же копию и повторно введите пароль.");
+        // Never continue the old signed-in workspace with partial recovery.
+        window.location.reload();
+        return;
       } else setBackupFeedback(error instanceof Error ? error.message : "Не удалось обработать резервную копию");
       if (selection) refreshBackupList(v => v + 1);
     } finally {

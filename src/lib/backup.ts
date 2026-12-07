@@ -12,9 +12,10 @@ import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { exportDexieDump, importDexieDump, type DexieDump } from "./dexie-db";
 import { isNative } from "./platform";
 import { encryptBackupV2, decryptBackupV2, type BackupEnvelopeV2 } from "./backup-crypto";
-import { encryptedArchiveFingerprint } from "./backup-transfer-retry";
+import { encryptedArchiveFingerprint, readTransferCheckpoint, transferIdentityFingerprint, TRANSFER_CHECKPOINT_KEY, type TransferCheckpoint } from "./backup-transfer-retry";
+import { dbGetStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict } from "./storage";
 import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
-import { restoreIdentityOnFreshDevice } from "./identity-transfer";
+import { restoreIdentityOnFreshDevice, stopIdentityTransferTransport } from "./identity-transfer";
 import { purgeExpiredLocalMessages } from "./p2p";
 import { makePortableBackupPackage, readPortableBackupPayload, assertMatchingBackupIdentity } from "./backup-package";
 import { createDatedBackupFilename, isSafeBackupFilename, publishVerifiedBackup, listLocalBackupEntries, assertBackupReadUnchanged, assertSelectedBackupUnchanged, verifyEncryptedBackupContents, readEncryptedBackupRanges, writeEncryptedBackupRanges, BACKUP_VERIFY_CHUNK_BYTES, type LocalBackupEntry } from "./backup-files";
@@ -76,13 +77,26 @@ function decryptDump(env: EncryptedEnvelope, password: string): DexieDump {
   } finally { key.fill(0); }
 }
 
-/** A transfer may already have committed the new identity and Dexie
- * history while another store failed. Keep only a fingerprint in this
- * WebView, not the password, key material or decrypted backup. A retry must
- * authenticate the exact same archive before continuing. */
-let pendingTransferFingerprint: string | null = null;
-export function hasPendingBackupTransfer(): boolean {
-  return pendingTransferFingerprint !== null;
+/** Durable crash intent before identity install, advanced after history merge. */
+let pendingTransfer:TransferCheckpoint|undefined;
+export function hasPendingBackupTransfer():boolean{return pendingTransfer!==undefined;}
+async function loadTransferCheckpoint():Promise<TransferCheckpoint|undefined>{
+  pendingTransfer=readTransferCheckpoint(await dbGetStrict("settings",TRANSFER_CHECKPOINT_KEY));
+  return pendingTransfer;
+}
+export async function preparePendingBackupRecovery():Promise<boolean>{
+  if(!await loadTransferCheckpoint())return false;
+  await stopIdentityTransferTransport();
+  return true;
+}
+async function persistTransferCheckpoint(expected:TransferCheckpoint|undefined,next:TransferCheckpoint):Promise<void>{
+  await dbPutIfUnchangedStrict("settings",TRANSFER_CHECKPOINT_KEY,expected,next);
+  pendingTransfer=next;
+}
+async function clearTransferCheckpoint():Promise<void>{
+  if(!pendingTransfer)throw new Error("Account recovery checkpoint missing");
+  await dbDeleteIfUnchangedStrict("settings",TRANSFER_CHECKPOINT_KEY,pendingTransfer);
+  pendingTransfer=undefined;
 }
 export class BackupTransferIncompleteError extends Error {
   constructor(cause: unknown) {
@@ -105,8 +119,8 @@ export async function exportBackup(
   password: string,
   filename: string = createDatedBackupFilename(),
 ): Promise<BackupExportResult> {
-  return backupOperationGate.run(() => {
-    if (hasPendingBackupTransfer())
+  return backupOperationGate.run(async () => {
+    if (await loadTransferCheckpoint())
       throw new Error("Finish the pending account restore before creating a backup");
     return writeEncryptedBackup(password, filename);
   });
@@ -245,8 +259,8 @@ async function readEncryptedBackup(
   // has independent encrypted-field limits.
   if (json.length > MAX_BACKUP_FILE_BYTES)
     throw new Error("Backup file exceeds supported size");
-  const retryFingerprint = pendingTransferFingerprint;
-  if (retryFingerprint !== null && encryptedArchiveFingerprint(json) !== retryFingerprint)
+  const retry=await loadTransferCheckpoint();
+  if (retry && encryptedArchiveFingerprint(json) !== retry.archive)
     throw new Error("Select the same encrypted backup to finish account recovery");
   const envelope = JSON.parse(json) as EncryptedEnvelope | BackupEnvelopeV2;
   const parsed = envelope.magic === "TRIVO-BACKUP-V2"
@@ -266,18 +280,38 @@ async function readEncryptedBackup(
       await purgeExpiredLocalMessages();
       if (localProfile) await restoreMyProfileFromBackup(localProfile);
       await restoreOrganization();
+      await clearTransferCheckpoint();
     } catch (error) {
       throw new BackupTransferIncompleteError(error);
     }
-    pendingTransferFingerprint = null;
     return { identityChanged: true };
   };
-  if (retryFingerprint !== null) {
+  const commitTransferHistory=async(expected:TransferCheckpoint)=>{
+    await persistTransferCheckpoint(expected,{...expected,phase:"committed"});
+  };
+  if (retry) {
     if (!backedUpIdentity) throw new Error("Pending recovery archive has no identity");
-    // The archive was authenticated again above; confirm that the installed
-    // identity still matches. Never let a mismatching current key be replaced.
-    assertMatchingBackupIdentity(validateIdentityKeys(backedUpIdentity),
-      validateIdentityKeys(await getOrCreateIdentity()));
+    await stopIdentityTransferTransport();
+    const target=validateIdentityKeys(backedUpIdentity);
+    const current=validateIdentityKeys(await getOrCreateIdentity());
+    let matches=true;
+    try{assertMatchingBackupIdentity(target,current);}catch(error){
+      matches=false;
+      if(retry.phase!=="prepared"||transferIdentityFingerprint(current)!==retry.original)throw error;
+    }
+    if(retry.phase==="prepared"){
+      if(matches){
+        // A crash may precede or follow history commit; the merge is monotonic.
+        await restorePortableChatPreferences(chatPreferences);
+        await importDexieDump(dump);
+      }else{
+        await restoreIdentityOnFreshDevice(target,dump,async original=>{
+          if(transferIdentityFingerprint(original)!==retry.original)
+            throw new Error("Recovery identity changed");
+        });
+      }
+      await commitTransferHistory(retry);
+    }
     return finishCommittedTransfer();
   }
   if (backedUpIdentity) {
@@ -287,11 +321,14 @@ async function readEncryptedBackup(
       assertMatchingBackupIdentity(validated, current);
     } catch (error) {
       if (!options.allowEmptyDeviceIdentityTransfer) throw error;
-      const fingerprint = encryptedArchiveFingerprint(json);
-      await restoreIdentityOnFreshDevice(validated, dump);
-      // The identity/history transaction committed. No later failure may
-      // roll it back. Transport was stopped by the transfer flow.
-      pendingTransferFingerprint = fingerprint;
+      const checkpoint:TransferCheckpoint={version:1,archive:encryptedArchiveFingerprint(json),
+        original:transferIdentityFingerprint(current),phase:"prepared"};
+      await restoreIdentityOnFreshDevice(validated,dump,async original=>{
+        if(transferIdentityFingerprint(original)!==checkpoint.original)
+          throw new Error("Recovery identity changed");
+        await persistTransferCheckpoint(undefined,checkpoint);
+      });
+      await commitTransferHistory(checkpoint);
       return finishCommittedTransfer();
     }
   }

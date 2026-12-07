@@ -5,6 +5,7 @@ const calls = vi.hoisted(() => ({
   validateIdentity: vi.fn((x: unknown) => x),
   readPayload: vi.fn(), assertMatching: vi.fn(),
   importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(), restorePreferences: vi.fn(),
+  readCheckpoint:vi.fn(),writeCheckpoint:vi.fn(),deleteCheckpoint:vi.fn(),stopTransfer:vi.fn(),
 }));
 
 vi.mock("@capacitor/filesystem", () => ({
@@ -22,8 +23,9 @@ vi.mock("../crypto", () => ({
 }));
 vi.mock("../backup-crypto", () => ({ decryptBackupV2: calls.decrypt }));
 vi.mock("../identity-transfer", () => ({
-  restoreIdentityOnFreshDevice: calls.transfer,
+  restoreIdentityOnFreshDevice: calls.transfer,stopIdentityTransferTransport:calls.stopTransfer,
 }));
+vi.mock("../storage",()=>({dbGetStrict:calls.readCheckpoint,dbPutIfUnchangedStrict:calls.writeCheckpoint,dbDeleteIfUnchangedStrict:calls.deleteCheckpoint}));
 vi.mock("../p2p", () => ({ purgeExpiredLocalMessages: calls.purgeExpired }));
 vi.mock("../backup-organization", () => ({ restorePortableOrganization: calls.restoreOrganization }));
 vi.mock("../backup-chat-preferences", () => ({ restorePortableChatPreferences: calls.restorePreferences }));
@@ -32,7 +34,11 @@ vi.mock("../backup-package", () => ({
   assertMatchingBackupIdentity: calls.assertMatching,
 }));
 
-import { importBackup, exportBackup, hasPendingBackupTransfer, BackupTransferIncompleteError } from "../backup";
+import { importBackup, exportBackup, hasPendingBackupTransfer, BackupTransferIncompleteError,preparePendingBackupRecovery } from "../backup";
+import { encryptedArchiveFingerprint,transferIdentityFingerprint } from "../backup-transfer-retry";
+const original={id:"current",signing:{publicKey:"original-sign"},exchange:{publicKey:"original-exchange"}};
+const recovered={id:"recovered",signing:{publicKey:"recovered-sign"},exchange:{publicKey:"recovered-exchange"}};
+let checkpoint:unknown;
 
 const database = {
   schemaVersion: 3, createdAt: 1000,
@@ -44,11 +50,22 @@ beforeEach(() => {
   calls.stat.mockResolvedValue({ type: "file", size: 2048 });
   calls.readFile.mockResolvedValue({ data: JSON.stringify({ magic: "TRIVO-BACKUP-V2" }) });
   calls.decrypt.mockResolvedValue("{}");
-  calls.currentIdentity.mockResolvedValue({ id: "current" });
-  calls.readPayload.mockReturnValue({ dump: database, identity: { id: "recovered" } });
+  calls.currentIdentity.mockResolvedValue(original);
+  calls.readPayload.mockReturnValue({ dump: database, identity: recovered });
+  checkpoint=undefined;
+  calls.readCheckpoint.mockImplementation(async()=>checkpoint);
+  calls.writeCheckpoint.mockImplementation(async(_store,_key,expected,next)=>{
+    if(JSON.stringify(expected)!==JSON.stringify(checkpoint))throw Error("Checkpoint conflict");
+    checkpoint=next;
+  });
+  calls.deleteCheckpoint.mockImplementation(async(_store,_key,expected)=>{
+    if(JSON.stringify(expected)!==JSON.stringify(checkpoint))throw Error("Checkpoint conflict");
+    checkpoint=undefined;
+  });
+  calls.stopTransfer.mockResolvedValue(undefined);
   calls.assertMatching.mockImplementation(() => { throw new Error("Different identity"); });
   calls.importDump.mockResolvedValue(undefined);
-  calls.transfer.mockResolvedValue(undefined);
+  calls.transfer.mockImplementation(async(_identity,_dump,beforeInstall)=>{await beforeInstall(original);});
   calls.purgeExpired.mockResolvedValue(undefined);
   calls.restoreOrganization.mockResolvedValue(undefined);
   calls.restorePreferences.mockResolvedValue(0);
@@ -59,7 +76,7 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     await expect(importBackup("password", "TrivoBackup.tvc", {
       allowEmptyDeviceIdentityTransfer: true,
     })).resolves.toEqual({ identityChanged: true });
-    expect(calls.transfer).toHaveBeenCalledExactlyOnceWith({ id: "recovered" }, database);
+    expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function));
     expect(calls.importDump).not.toHaveBeenCalled();
     expect(calls.purgeExpired).toHaveBeenCalledOnce();
     expect(calls.transfer.mock.invocationCallOrder[0])
@@ -99,6 +116,8 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
       allowEmptyDeviceIdentityTransfer: true,
     })).rejects.toBeInstanceOf(BackupTransferIncompleteError);
     expect(hasPendingBackupTransfer()).toBe(true);
+    expect(checkpoint).toMatchObject({phase:"committed"});
+    await expect(preparePendingBackupRecovery()).resolves.toBe(true);
     await expect(exportBackup("password","TrivoBackup.tvc")).rejects.toThrow("Finish the pending account restore");
     calls.readFile.mockResolvedValueOnce({data:JSON.stringify({magic:"TRIVO-BACKUP-V2",other:true})});
     await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("same encrypted backup");
@@ -209,4 +228,32 @@ it("reads a large native archive in bounded binary ranges before decrypting",asy
   expect(calls.readFile.mock.calls[0][0]).toMatchObject({offset:0,length:chunk});
   expect(calls.readFile.mock.calls[1][0]).toMatchObject({offset:chunk,length:archive.length-chunk});
   expect(calls.decrypt).toHaveBeenCalledOnce();
+});
+
+it("resumes a prepared checkpoint with target identity installed without replacing it again",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"prepared"};
+  calls.currentIdentity.mockResolvedValue(recovered);calls.assertMatching.mockImplementation(()=>undefined);
+  expect(await preparePendingBackupRecovery()).toBe(true);
+  await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
+  expect(calls.transfer).not.toHaveBeenCalled();expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database);
+  expect(calls.stopTransfer).toHaveBeenCalled();expect(checkpoint).toBeUndefined();
+});
+it("resumes a prepared checkpoint on the original identity through the pristine transfer gate",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"prepared"};
+  await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
+  expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function));
+  expect(calls.importDump).not.toHaveBeenCalled();expect(checkpoint).toBeUndefined();
+});
+it("does not replace a third identity even with the exact authenticated archive",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"prepared"};
+  calls.currentIdentity.mockResolvedValue({signing:{publicKey:"other"},exchange:{publicKey:"other"}});
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("Different identity");
+  expect(calls.transfer).not.toHaveBeenCalled();expect(calls.importDump).not.toHaveBeenCalled();
+});
+it("does not permit startup when durable recovery state is malformed",async()=>{
+  checkpoint={version:1,phase:"prepared"};
+  await expect(preparePendingBackupRecovery()).rejects.toThrow("Invalid account recovery checkpoint");
 });

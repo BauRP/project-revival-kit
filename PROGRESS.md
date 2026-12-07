@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. [Build-587](https://github.com/BauRP/project-revival-kit/actions/runs/47721171076) / `e707d87c4faae014e1146ae11894784ab63447bc` pending на момент входа; Build-586 cancelled. Предыдущий B пакет сохранён. [Build-588](https://github.com/BauRP/project-revival-kit/actions/runs/47721881895) / `2b6c183a271f93308a38fdec28cb7d7405cce73a` pending на момент входа; Build-587 cancelled. Предыдущий A пакет сохранён. [Build-589](https://github.com/BauRP/project-revival-kit/actions/runs/47723275311) / `13610042d07ac6360185ffb1a87e66424e49888a` pending на момент входа; Build-588 cancelled. Предыдущий D/E пакет сохранён. [Build-590](https://github.com/BauRP/project-revival-kit/actions/runs/47724978658) / `0e8540167093a33032fbf6e2fe36d9ec398144ce` pending на момент входа; Build-589 cancelled. Предыдущий A/F пакет сохранён. Текущий B пакет: live one-time view authorization, contact/block revocation before consume, authenticated consumed-parent recheck and cancellation after committed privacy changes. ID14 +1,4, ID20 +0,5 п.п. предварительно. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. [Build-587](https://github.com/BauRP/project-revival-kit/actions/runs/47721171076) / `e707d87c4faae014e1146ae11894784ab63447bc` pending на момент входа; Build-586 cancelled. Предыдущий B пакет сохранён. [Build-588](https://github.com/BauRP/project-revival-kit/actions/runs/47721881895) / `2b6c183a271f93308a38fdec28cb7d7405cce73a` pending на момент входа; Build-587 cancelled. Предыдущий A пакет сохранён. [Build-589](https://github.com/BauRP/project-revival-kit/actions/runs/47723275311) / `13610042d07ac6360185ffb1a87e66424e49888a` pending на момент входа; Build-588 cancelled. Предыдущий D/E пакет сохранён. [Build-590](https://github.com/BauRP/project-revival-kit/actions/runs/47724978658) / `0e8540167093a33032fbf6e2fe36d9ec398144ce` pending на момент входа; Build-589 cancelled. Предыдущий A/F пакет сохранён. [Build-591](https://github.com/BauRP/project-revival-kit/actions/runs/47725778564) / `d943e2f19a0e354074bcb83833e98a0fd46741b1` completed/success; накопленные пакеты 573–591 подтверждены в точном потомке. Текущий B пакет: durable account transfer checkpoint, повторный импорт по фазам и recovery-only boot. ID2 +1,3 п.п. предварительно; ID3 99,9 до exact CI и полного закрытия. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -35,52 +35,52 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-572 confirmed; bounded native import, content verification and live transfer retry pending, no 100% before exact CI and remaining criteria)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-591 подтвердил прежние изменения; новый checkpoint и recovery-only boot требуют exact CI)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0 (предыдущий pending +0,6% → 99,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,3%** · 0
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,8%** · 0 (предыдущий pending +2,2% → 95,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **95,0%** · 0
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 🟩 +0,5% (предв.; предыдущий pending +1,3% → 93,0% суммарно)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,0%** · 0
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **78,9%** · 0 (предыдущий pending +3,0% → 81,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **81,9%** · 0
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,6%** · 0 (предыдущий pending +1,9% → 73,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,5%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +3,1% → 70,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,5%** · 0
 
-**10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0 (предыдущий pending +1,4% → 65,7%)
+**10. Одноразовые вложения**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,2%** · 0
 
-**11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 🟩 +1,4% (предв.; предыдущий pending +1,9% → 67,2% суммарно)
+**11. Локальная БД и ключи**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65,7%** · 🟩 +1,3% (предв.)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **61,6%** · 0 (предыдущий pending +3,5% → 65,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65,1%** · 0
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **55,8%** · 0 (предыдущий pending +1,5% → 57,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,3%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,6%** · 0 (предыдущий pending +2,2% → 52,8%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,8%** · 0
 
-**15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0 (предыдущий pending +1,9% → 51,2%)
+**15. Проверка файлов**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,4%** · 0
 
-**16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,8%** · 0 (предыдущий pending +3,6% → 51,4%)
+**16. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,2%** · 0
 
 **17. Android 7–17**  
-`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,4%** · 0 (предыдущий pending +0,3% → 30,7%)
+`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **22,4%** · 0 (предыдущий pending +1,6% → 24,0%)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,0%** · 0
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -90,7 +90,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID14 +1,4; ID20 +0,5 п.п. (предв.); общий показатель не увеличен, пакеты 573+ не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-591) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +1,3 п.п. (предв.); ID3 улучшение без начисления до exact CI. Общий показатель не увеличен.
+
+## 2026-12-07 — возобновляемый перенос аккаунта после перезапуска
+
+- Build-591 success exact d943e2f; previous pending packages promoted to confirmed graph. 80/20.
+- B ID3/2: settings checkpoint stores exact encrypted archive fingerprint, original public-key-pair fingerprint and phase. Compare-and-swap before identity install after pristine/stopped checks, advance after atomic history import, remove only after preferences/expiry/profile/organization merge. Prepared/original repeats pristine gate, prepared/target replays monotonic import, committed/target skips history. Third identity or malformed checkpoint denied. ID2 +1,3 preliminary; ID3 no increment until exact CI.
+- Boot gate before IdentityProvider stops transport/notifications and mounts RU/KK/EN recovery-only form using same Documents selection or picker/password. In-process partial recovery reloads to gate. No password, private key, plaintext history or archive path persisted. Original archive/password required; no cross-store atomicity or multi-WebView guarantee. Five new regression cases. Local full runner unavailable; exact CI pending. Personal devices excluded.
 
 ## 2026-12-07 — отзыв доступа к открытому одноразовому вложению
 
