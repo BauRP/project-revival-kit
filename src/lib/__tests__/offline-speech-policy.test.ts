@@ -64,3 +64,29 @@ it("mixes stereo voice in bounded PCM chunks without retaining another recording
   expect(()=>encodeStereoSpeechPcmChunk(Float32Array.of(NaN),Float32Array.of(0))).toThrow();
   expect(()=>encodeStereoSpeechPcmChunk(new Float32Array(16385),new Float32Array(16385))).toThrow();
 });
+
+import { directSpeechWavePcm } from "../offline-speech-policy";
+function speechWave(samples:number[],rate=16000):ArrayBuffer{
+  const buffer=new ArrayBuffer(44+samples.length*2),v=new DataView(buffer);
+  v.setUint32(0,0x52494646);v.setUint32(4,buffer.byteLength-8,true);v.setUint32(8,0x57415645);
+  v.setUint32(12,0x666d7420);v.setUint32(16,16,true);v.setUint16(20,1,true);
+  v.setUint16(22,1,true);v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);
+  v.setUint16(32,2,true);v.setUint16(34,16,true);v.setUint32(36,0x64617461);
+  v.setUint32(40,samples.length*2,true);
+  samples.forEach((sample,i)=>v.setInt16(44+i*2,sample,true));return buffer;
+}
+it("uses the original local WAV PCM bytes without a decoded float copy",()=>{
+  const buffer=speechWave([-32768,0,32767]);
+  const pcm=directSpeechWavePcm(buffer)!;
+  expect(pcm.buffer).toBe(buffer);
+  expect([...pcm]).toEqual([0,128,0,0,255,127]);
+  expect(directSpeechWavePcm(speechWave([0],44100))).toBeNull();
+  expect(directSpeechWavePcm(new ArrayBuffer(32))).toBeNull();
+});
+it("rejects truncated, empty and inconsistent canonical WAV before decode",()=>{
+  expect(()=>directSpeechWavePcm(speechWave([]))).toThrow();
+  const bad=speechWave([1]);new DataView(bad).setUint32(40,4,true);
+  expect(()=>directSpeechWavePcm(bad)).toThrow();
+  const inconsistent=speechWave([1]);new DataView(inconsistent).setUint16(32,4,true);
+  expect(()=>directSpeechWavePcm(inconsistent)).toThrow();
+});

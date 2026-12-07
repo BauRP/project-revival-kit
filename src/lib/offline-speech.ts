@@ -1,7 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
-import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, isLocalSpeechAudio, validateSpeechAudioShape,
+import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, directSpeechWavePcm, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
   awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, speechConfirmedSegment, appendSpeechPreview, type SpeechStage, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
@@ -68,13 +68,16 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
       job.signal,late=>{if(late?.byteLength)new Uint8Array(late).fill(0);});
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);
-    // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
     onStage("decoding");
+    const direct=directSpeechWavePcm(encoded);
+    let stereoChunks=false;
+    if(!direct){
+    // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
     const decoder=new OfflineAudioContext(1,1,STT_RATE);
     decoded=await awaitAudio(decoder.decodeAudioData(encoded),job.signal);
     validateSpeechAudioShape(decoded.duration,decoded.sampleRate,decoded.numberOfChannels,decoded.length);
     check(job.signal);
-    const stereoChunks=decoded.numberOfChannels===2 && decoded.sampleRate===STT_RATE;
+    stereoChunks=decoded.numberOfChannels===2 && decoded.sampleRate===STT_RATE;
     if((decoded.numberOfChannels===1 || stereoChunks) && decoded.sampleRate===STT_RATE) {
       // Mono and stereo at the recognizer rate can reuse decoded PCM.
       // Stereo is mixed in bounded PCM chunks below.
@@ -94,20 +97,25 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     if (mono.sampleRate!==STT_RATE || mono.numberOfChannels!==(stereoChunks?2:1) ||
         Math.abs(mono.duration-decoded.duration)>1/STT_RATE+1/decoded.sampleRate)
       throw new Error("Invalid resampled voice recording");
+    if(decoded!==mono){zeroAudio(decoded);decoded=undefined;}
+    }
+    check(job.signal);
     failureStage="model";
     onStage("model");
     await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal,nativeCancel);
     check(job.signal);
     failureStage="processing";
     onStage("recognizing");
-    const samples=mono.getChannelData(0);
-    const right=stereoChunks?mono.getChannelData(1):null;
+    const samples=mono?.getChannelData(0);
+    const right=stereoChunks?mono!.getChannelData(1):null;
+    const frames=direct?direct.length/2:samples!.length;
     const step=STT_CHUNK_BYTES/2;
-    for(let i=0;i<samples.length;i+=step){
+    for(let i=0;i<frames;i+=step){
       check(job.signal);
-      const end=Math.min(i+step,samples.length);
-      const bytes=right?encodeStereoSpeechPcmChunk(samples.subarray(i,end),right.subarray(i,end)):
-        encodeSpeechPcmChunk(samples.subarray(i,end));
+      const end=Math.min(i+step,frames);
+      const bytes=direct?direct.subarray(i*2,end*2):
+        right?encodeStereoSpeechPcmChunk(samples!.subarray(i,end),right.subarray(i,end)):
+        encodeSpeechPcmChunk(samples!.subarray(i,end));
       let segment="";
       try {
         const response=await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);
@@ -116,7 +124,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
       } finally {bytes.fill(0);}
       check(job.signal);
       if(segment){preview=appendSpeechPreview(preview,segment);onPreview(preview);}
-      onProgress(Math.min(0.99,(i+step)/samples.length));
+      onProgress(Math.min(0.99,(i+step)/frames));
     }
     onStage("finishing");
     const result=await awaitSpeechStep(bridge.finish({jobId:id}),job.signal);

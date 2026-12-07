@@ -139,3 +139,30 @@ it("rejects revoked required tracks before recording or finalizing even if ended
   expect(await second.stop()).toBeNull();expect(error).toHaveBeenCalledTimes(2);
   expect(track.stop).toHaveBeenCalledTimes(2);
 });
+
+import { CAPTURE_MUTE_GRACE_MS } from "../local-capture-session";
+it("recovers transient capture mute but cancels sustained device interruption",async()=>{
+  vi.useFakeTimers();vi.stubGlobal("MediaRecorder",FakeRecorder);
+  const track=Object.assign(new EventTarget(),{kind:"audio",readyState:"live",enabled:true,muted:false,stop:vi.fn()});
+  const stream={getTracks:()=>[track]} as unknown as MediaStream;
+  const failure=vi.fn(),session=new LocalCaptureSession(failure);
+  await session.acquire(async()=>stream,["audio"]);expect(session.begin()).toBe(true);
+  track.muted=true;track.dispatchEvent(new Event("mute"));
+  await vi.advanceTimersByTimeAsync(CAPTURE_MUTE_GRACE_MS-1);
+  track.muted=false;track.dispatchEvent(new Event("unmute"));
+  await vi.advanceTimersByTimeAsync(1);expect(session.active).toBe(true);
+  track.muted=true;track.dispatchEvent(new Event("mute"));
+  await vi.advanceTimersByTimeAsync(CAPTURE_MUTE_GRACE_MS);
+  expect(session.active).toBe(false);expect(track.stop).toHaveBeenCalledOnce();
+  expect(failure).toHaveBeenCalledWith(expect.objectContaining({reason:"disconnected"}));
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("does not publish a recording if the required track is muted during finalization",async()=>{
+  vi.stubGlobal("MediaRecorder",FakeRecorder);
+  const track=Object.assign(new EventTarget(),{kind:"audio",readyState:"live",enabled:true,muted:false,stop:vi.fn()});
+  const failure=vi.fn(),session=new LocalCaptureSession(failure);
+  await session.acquire(async()=>({getTracks:()=>[track]} as unknown as MediaStream),["audio"]);
+  expect(session.begin()).toBe(true);FakeRecorder.last.chunk(8);
+  const result=session.stop();track.muted=true;FakeRecorder.last.onstop?.();
+  expect(await result).toBeNull();expect(failure).toHaveBeenCalledOnce();expect(track.stop).toHaveBeenCalledOnce();
+});

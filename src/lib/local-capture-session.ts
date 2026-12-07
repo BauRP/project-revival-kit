@@ -3,6 +3,7 @@
 export const MAX_CAPTURE_BYTES = 1024 * 1024 * 1024; // existing attachment limit
 export const CAPTURE_STOP_TIMEOUT_MS = 15_000;
 export const CAPTURE_PERMISSION_TIMEOUT_MS = 60_000;
+export const CAPTURE_MUTE_GRACE_MS = 3_000;
 export type CaptureFailureReason = "denied" | "unavailable" | "busy" | "timeout" | "disconnected" | "limit" | "recording";
 export class CaptureFailure extends Error {
   constructor(readonly reason: CaptureFailureReason, message: string) {
@@ -69,6 +70,7 @@ export class LocalCaptureSession {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private cancelPermission: (() => void) | null = null;
   private requiredTracks: readonly ("audio"|"video")[] = [];
+  private muteTimer:ReturnType<typeof setTimeout>|undefined;
   constructor(private readonly onFailure: (error: Error) => void,
     private readonly maxBytes = MAX_CAPTURE_BYTES) {}
   get active(): boolean { return this.live; }
@@ -76,9 +78,26 @@ export class LocalCaptureSession {
   get stopping(): boolean { return this.pending !== null; }
   get elapsedMs(): number { return this.recorder ? Math.max(0, performance.now() - this.startedAt) : 0; }
   private readonly ended = () => this.fail(new CaptureFailure("disconnected","Capture device disconnected"));
-  private hasRequiredTracks(stream: MediaStream): boolean {
-    return this.requiredTracks.every(kind => stream.getTracks().some(track => track.kind === kind && track.readyState === "live"));
+  private hasRequiredTracks(stream: MediaStream, usable=false): boolean {
+    return this.requiredTracks.every(kind => stream.getTracks().some(track =>
+      track.kind===kind && track.readyState==="live" && (!usable || (track.muted!==true && track.enabled!==false))));
   }
+  // Android's privacy switches and device interruptions can mute a track
+  // without ending it. Allow a short transient interruption, never send a
+  // recording while its required capture device is unavailable.
+  private readonly trackAvailabilityChanged=()=>{
+    if(!this.live || !this.stream)return;
+    if(this.hasRequiredTracks(this.stream,true)){
+      if(this.muteTimer!==undefined)clearTimeout(this.muteTimer);
+      this.muteTimer=undefined;
+      return;
+    }
+    if(this.muteTimer===undefined)this.muteTimer=setTimeout(()=>{
+      this.muteTimer=undefined;
+      if(this.live && this.stream && !this.hasRequiredTracks(this.stream,true))
+        this.fail(new CaptureFailure("disconnected","Capture device unavailable"));
+    },CAPTURE_MUTE_GRACE_MS);
+  };
   /** Bound the UI wait, not the OS permission dialog itself. A late grant
    * is stopped even after the session is cancelled or a new one starts. */
   acquire(request: () => Promise<MediaStream>, required: readonly ("audio"|"video")[],
@@ -121,12 +140,17 @@ export class LocalCaptureSession {
   attach(stream: MediaStream): boolean {
     if (!this.live || this.stream) { stopCaptureTracks(stream); return false; }
     this.stream = stream;
-    for (const track of stream.getTracks()) track.addEventListener("ended", this.ended);
+    for (const track of stream.getTracks()){
+      track.addEventListener("ended",this.ended);
+      track.addEventListener("mute",this.trackAvailabilityChanged);
+      track.addEventListener("unmute",this.trackAvailabilityChanged);
+    }
+    this.trackAvailabilityChanged();
     return true;
   }
   begin(options: MediaRecorderOptions = {}): boolean {
     if (!this.live || !this.stream || this.recorder) return false;
-    if (!this.hasRequiredTracks(this.stream)) {
+    if (!this.hasRequiredTracks(this.stream,true)) {
       this.fail(new CaptureFailure("disconnected","Capture device disconnected")); return false;
     }
     try {
@@ -145,6 +169,9 @@ export class LocalCaptureSession {
       recorder.onstop = () => {
         if (!this.live || this.recorder !== recorder) return;
         if (!this.pending) { this.fail(new Error("Recording stopped unexpectedly")); return; }
+        if(!this.stream || !this.hasRequiredTracks(this.stream,true)){
+          this.fail(new CaptureFailure("disconnected","Capture device disconnected"));return;
+        }
         if (!this.bytes) { this.fail(new Error("Recording contains no audio or video")); return; }
         try {
           const type = recorder.mimeType || this.chunks[0]?.type;
@@ -164,7 +191,7 @@ export class LocalCaptureSession {
   stop(): Promise<CapturedMedia | null> {
     if (!this.live || !this.recorder || this.pending || this.recorder.state !== "recording")
       return Promise.resolve(null);
-    if (!this.stream || !this.hasRequiredTracks(this.stream)) {
+    if (!this.stream || !this.hasRequiredTracks(this.stream,true)) {
       this.fail(new CaptureFailure("disconnected","Capture device disconnected")); return Promise.resolve(null);
     }
     const recorder = this.recorder;
@@ -189,6 +216,8 @@ export class LocalCaptureSession {
     this.cancelPermission = null;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+    if(this.muteTimer!==undefined)clearTimeout(this.muteTimer);
+    this.muteTimer=undefined;
     const recorder = this.recorder;
     this.recorder = null;
     if (recorder) {
@@ -198,7 +227,11 @@ export class LocalCaptureSession {
     const stream = this.stream;
     this.stream = null;
     if (stream) {
-      for (const track of stream.getTracks()) track.removeEventListener("ended", this.ended);
+      for (const track of stream.getTracks()){
+        track.removeEventListener("ended",this.ended);
+        track.removeEventListener("mute",this.trackAvailabilityChanged);
+        track.removeEventListener("unmute",this.trackAvailabilityChanged);
+      }
       stopCaptureTracks(stream);
     }
     this.chunks = [];

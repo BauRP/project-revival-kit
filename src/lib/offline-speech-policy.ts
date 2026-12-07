@@ -119,3 +119,37 @@ export function appendSpeechPreview(previous:string,segment:string):string {
   if(next.length>100000)throw new Error("Speech preview too large");
   return next;
 }
+
+/** Direct, zero-copy PCM16 path for canonical mono 16 kHz RIFF/WAVE.
+ * Nonmatching containers use the existing Web Audio decoder. Malformed or
+ * oversized canonical WAV is rejected before any decoded buffer allocation. */
+export function directSpeechWavePcm(buffer:ArrayBuffer):Uint8Array|null{
+  if(buffer.byteLength<12)return null;
+  const view=new DataView(buffer);
+  const four=(offset:number)=>view.getUint32(offset,false);
+  if(four(0)!==0x52494646 || four(8)!==0x57415645)return null;
+  if(view.getUint32(4,true)!==buffer.byteLength-8)throw new Error("Invalid WAV length");
+  let format=false,pcm:Uint8Array|undefined;
+  let chunks=0,offset=12;
+  while(offset<buffer.byteLength){
+    if(++chunks>4096 || offset+8>buffer.byteLength)throw new Error("Invalid WAV chunk");
+    const kind=four(offset),size=view.getUint32(offset+4,true),start=offset+8;
+    const end=start+size,next=end+(size&1);
+    if(next>buffer.byteLength)throw new Error("Truncated WAV chunk");
+    if(kind===0x666d7420){
+      if(format||size<16)throw new Error("Invalid WAV format");
+      if(view.getUint16(start,true)!==1 || view.getUint16(start+2,true)!==1 ||
+         view.getUint32(start+4,true)!==STT_RATE || view.getUint16(start+14,true)!==16)return null;
+      if(view.getUint32(start+8,true)!==STT_RATE*2||view.getUint16(start+12,true)!==2)
+        throw new Error("Invalid WAV PCM format");
+      format=true;
+    }else if(kind===0x64617461){
+      if(!format||pcm||!size||(size&1)||size>STT_RATE*2*STT_MAX_SECONDS)
+        throw new Error("Invalid WAV PCM data");
+      pcm=new Uint8Array(buffer,start,size);
+    }
+    offset=next;
+  }
+  if(!format||!pcm)throw new Error("Missing WAV PCM data");
+  return pcm;
+}
