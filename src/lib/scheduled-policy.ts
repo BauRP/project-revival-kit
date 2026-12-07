@@ -524,3 +524,21 @@ export class ScheduledBatchHold {
     }
   }
 }
+
+/** Module evaluation is not identity authorization. Once transfer or wipe
+ * revokes this WebView, only a new app startup may admit scheduled work. */
+export class ScheduledRuntimeAdmission {
+  private state:"dormant"|"active"|"revoked"="dormant";
+  get active():boolean{return this.state==="active";}
+  start():boolean{
+    if(this.state!=="dormant")return false;
+    this.state="active";return true;
+  }
+  revoke():void{this.state="revoked";}
+}
+export type ScheduledRecipientState="available"|"paused"|"unknown";
+/** A management hint, never authority to bypass the actual send check. */
+export async function readScheduledRecipientState(check:()=>Promise<boolean>):Promise<ScheduledRecipientState>{
+  try{return await check()===true?"available":"paused";}
+  catch{return "unknown";}
+}

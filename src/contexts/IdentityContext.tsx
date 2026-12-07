@@ -15,6 +15,7 @@ import { startNetworkNoise, stopNetworkNoise } from "@/lib/stealth";
 import { isNative } from "@/lib/platform";
 import { startMessageRetentionMonitor, stopMessageRetentionForWipe } from "@/lib/message-retention";
 import { startChatPreferenceMigration, stopChatPreferenceMigrationForWipe } from "@/lib/chat-preference-migration";
+import { startScheduledOutbox,suspendScheduledOutboxForTransfer } from "@/lib/outbox";
 
 interface IdentityContextType {
   identity: IdentityKeys | null;
@@ -51,6 +52,7 @@ export const IdentityProvider = ({ children }: { children: ReactNode }) => {
         const scrubbed = await scrubLegacyHiddenMessageBodies(nextUserId);
         if (scrubbed) console.info(`[trivo] scrubbed ${scrubbed} legacy hidden messages`);
         if (cancelled) return;
+        startScheduledOutbox();
         setIdentity(keys);
         setUserId(nextUserId);
         setIsLoading(false);
@@ -139,6 +141,7 @@ export const IdentityProvider = ({ children }: { children: ReactNode }) => {
     // On an interrupted wipe, retaining the keys is safer than orphaning
     // existing encrypted messages and making recovery impossible.
     stopNetworkNoise();
+    await suspendScheduledOutboxForTransfer();
     await stopMessageRetentionForWipe();
     await stopChatPreferenceMigrationForWipe();
     await pauseAutomaticBackupsForWipe();

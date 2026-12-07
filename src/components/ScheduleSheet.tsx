@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { Clock, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges, retryChatSchedule, cancelChatSchedulePage, retryChatSchedulePage } from "@/lib/outbox";
-import type { ScheduledDisplayEntry, ScheduledDisplayState } from "@/lib/scheduled-policy";
+import { listChatSchedules, cancelChatSchedule, subscribeScheduledChanges, retryChatSchedule, cancelChatSchedulePage, retryChatSchedulePage, getScheduledRecipientState } from "@/lib/outbox";
+import type { ScheduledDisplayEntry, ScheduledDisplayState, ScheduledRecipientState } from "@/lib/scheduled-policy";
 import { useLanguage } from "@/contexts/LanguageContext";
+import { subscribePrivacyChanges } from "@/lib/privacy-change-signal";
 
 interface ScheduleSheetProps {
   open: boolean;
@@ -34,6 +35,8 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   const [revision, refresh] = useState(0);
   const [entries, setEntries] = useState<ScheduledDisplayEntry[]>([]);
   const [total, setTotal] = useState(0);
+  const [recipientState,setRecipientState]=useState<ScheduledRecipientState>("unknown");
+  const recipientCopy=language==="ru"?{paused:"Отправка приостановлена настройками приватности получателя. Отменить сообщения можно.",unknown:"Не удалось подтвердить доступность получателя. Повтор недоступен."}:language==="kk"?{paused:"Алушының құпиялық шектеулері жіберуді тоқтатты. Хабарламалардан бас тартуға болады.",unknown:"Алушының қолжетімділігі расталмады. Қайталау қолжетімсіз."}:{paused:"Sending is paused by recipient privacy restrictions. You can still cancel schedules.",unknown:"Recipient availability could not be verified. Retry is unavailable."};
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -76,10 +79,11 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
       timer = setTimeout(() => { timer = undefined; refresh(v => v + 1); }, 250);
     };
     const stop = subscribeScheduledChanges(wake);
+    const stopPrivacy=subscribePrivacyChanges(wake);
     const tick = setInterval(wake, 60_000);
     document.addEventListener("visibilitychange", wake);
     return () => {
-      stop(); clearInterval(tick);
+      stop();stopPrivacy(); clearInterval(tick);
       document.removeEventListener("visibilitychange", wake);
       if (timer !== undefined) clearTimeout(timer);
     };
@@ -87,9 +91,10 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   useEffect(() => {
     if (!open) return;
     let live = true;
-    setLoading(true); setListError(null); setEntries([]);
-    void listChatSchedules(chatId, page * 30).then(result => {
+    setLoading(true); setListError(null); setEntries([]);setRecipientState("unknown");
+    void Promise.all([listChatSchedules(chatId,page*30),getScheduledRecipientState(chatId)]).then(([result,state])=>{
       if (!live) return;
+      setRecipientState(state);
       setEntries(result.entries); setTotal(result.total);
       if (page > 0 && page * 30 >= result.total) setPage(Math.max(0, Math.ceil(result.total / 30) - 1));
     }).catch(() => { if (live) setListError("read"); }).finally(() => { if (live) setLoading(false); });
@@ -110,7 +115,8 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     finally { cancelBusy.current = false; setCancelling(null); }
   };
   const runPageAction = async (kind:"cancel"|"retry") => {
-    if(cancelBusy.current || saveBusy.current || loading || !scope.current.open || document.hidden)return;
+    if(cancelBusy.current || saveBusy.current || loading || !scope.current.open || document.hidden ||
+      (kind==="retry"&&recipientState!=="available"))return;
     const selected=entries.filter(entry=>entry.chatId===chatId &&
       (kind==="cancel" || entry.canRetrySooner===true)).map(entry=>({...entry}));
     if(!selected.length || !window.confirm((kind==="cancel"?bulkCopy.confirm:bulkRetryCopy.confirm)+" ("+selected.length+")"))return;
@@ -130,7 +136,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     finally{cancelBusy.current=false;setBatchAction(null);}
   };
   const retryEntry = async (entry: ScheduledDisplayEntry) => {
-    if (cancelBusy.current || entry.chatId !== chatId || !entry.canRetrySooner) return;
+    if (cancelBusy.current || entry.chatId !== chatId || !entry.canRetrySooner || recipientState!=="available") return;
     cancelBusy.current = true; setCancelling(entry.id); setListError(null);
     try {
       const changed = await retryChatSchedule(entry);
@@ -212,7 +218,8 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                   <button type="button" disabled={loading || !!cancelling || batchBusy} onClick={() => refresh(v => v + 1)}>{copy.refresh}</button>
                 </div>
                 {entries.length>0 && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void runPageAction("cancel")} className="text-xs text-destructive disabled:opacity-40">{bulkCopy.action} ({entries.length})</button>}
-                {entries.some(entry=>entry.canRetrySooner===true) && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void runPageAction("retry")} className="block text-xs text-primary disabled:opacity-40">{bulkRetryCopy.action} ({entries.filter(entry=>entry.canRetrySooner===true).length})</button>}
+                {!loading && entries.length>0 && recipientState!=="available" && <p role="status" className="text-xs text-muted-foreground">{recipientCopy[recipientState]}</p>}
+                {recipientState==="available" && entries.some(entry=>entry.canRetrySooner===true) && <button type="button" disabled={loading || !!cancelling || batchBusy || saving} onClick={()=>void runPageAction("retry")} className="block text-xs text-primary disabled:opacity-40">{bulkRetryCopy.action} ({entries.filter(entry=>entry.canRetrySooner===true).length})</button>}
                 {batchBusy && <p role="status" className="text-xs text-muted-foreground">{batchAction==="retry"?bulkRetryCopy.busy:bulkCopy.busy}</p>}
                 {batchResult && <p role="status" className="text-xs text-muted-foreground">{batchResult.kind==="retry"?bulkRetryCopy.retried:bulkCopy.cancelled}: {batchResult.changed} · {batchResult.kind==="retry"?bulkRetryCopy.unavailable:bulkCopy.unavailable}: {batchResult.unavailable} · {bulkCopy.failed}: {batchResult.failed} · {bulkCopy.skipped}: {batchResult.skipped}</p>}
                 {listError && <p role="alert" className="text-xs text-destructive">{listError === "read" ? copy.error : listError === "gone" ? copy.gone : listError === "retryUnavailable" ? retryCopy.unavailable : listError === "retryFailed" ? retryCopy.failed : copy.failed}</p>}
@@ -220,7 +227,7 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
                 {entries.map(entry => <div key={entry.id} className="flex items-center justify-between gap-2 text-xs rounded-lg bg-secondary/50 p-2">
                   <span className="min-w-0 break-words"><span className="block font-medium">{statusLabels[entry.state]}{entry.retryAt !== undefined ? ` · ${new Date(entry.retryAt).toLocaleString(language)}` : ""}</span>{new Date(entry.scheduledAt).toLocaleString(language)}{entry.silent ? ` · ${copy.silent}` : ""}{entry.deleteAt !== undefined ? ` · ${language === "ru" ? "Исчезнет" : language === "kk" ? "Жойылады" : "Expires"} ${new Date(entry.deleteAt).toLocaleString(language)}` : ""} <span className="opacity-60">#{entry.id.slice(-6)}</span></span>
                   <div className="flex shrink-0 flex-col items-end gap-2">
-                    {entry.canRetrySooner && <button type="button" className="text-primary disabled:opacity-40" disabled={!!cancelling || loading || batchBusy} onClick={() => void retryEntry(entry)}>{retryCopy.button}</button>}
+                    {recipientState==="available" && entry.canRetrySooner && <button type="button" className="text-primary disabled:opacity-40" disabled={!!cancelling || loading || batchBusy} onClick={() => void retryEntry(entry)}>{retryCopy.button}</button>}
                     <button type="button" className="text-destructive disabled:opacity-40" disabled={!!cancelling || loading || batchBusy} onClick={() => void cancelEntry(entry)}>{copy.cancel}</button>
                   </div>
                 </div>)}

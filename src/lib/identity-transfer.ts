@@ -1,7 +1,7 @@
 import { dxdb, importDexieDump, type DexieDump } from "./dexie-db";
 import { dbReadBatchStrict, dbHasKeyPrefixStrict, dbGetStrict } from "./storage";
 import { LOCAL_PROFILE_ENCRYPTED_ID, LOCAL_PROFILE_LEGACY_ID } from "./protected-record-inventory";
-import { countScheduledOutbox } from "./outbox";
+import { countScheduledOutbox,suspendScheduledOutboxForTransfer } from "./outbox";
 import { getOrCreateIdentity, installRecoveredIdentity, validateIdentityKeys, type IdentityKeys } from "./crypto";
 import { onionStopForAccountDeletion } from "./onion-engine";
 import { TorTransport, isTorNativeAvailable } from "./tor-native";
@@ -110,6 +110,7 @@ async function assertPristineDevice(): Promise<void> {
  * not silently switched to a different sender.
  */
 export async function stopIdentityTransferTransport():Promise<void>{
+  await suspendScheduledOutboxForTransfer();
   await onionStopForAccountDeletion();
   await closeNotificationsForAccountWipe();
 }

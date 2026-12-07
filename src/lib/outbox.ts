@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -41,6 +41,7 @@ type Sender = (item: ScheduledItem, stillAllowed: () => Promise<boolean>, signal
 const writeCooldown = new ScheduledWriteCooldown();
 const attemptLease = new ScheduledAttemptLease();
 const batchHold = new ScheduledBatchHold();
+const runtime = new ScheduledRuntimeAdmission();
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -359,12 +360,12 @@ export async function enqueue(
   validateScheduledItem(full);
   if (!canScheduleRecipient(full.chatId))
     throw new Error("Cannot schedule: recipient must be a valid Tor onion address");
-  if (closed) throw new Error("Scheduled outbox is closed");
+  if (closed || !runtime.active) throw new Error("Scheduled outbox is not active");
   // Never persist unencrypted text on Android. A Keystore failure aborts
   // enqueue rather than quietly saving a plaintext fallback.
   await serialized(async () => {
     const persisted: ScheduledItem = { ...full, text: await protectScheduledItem(full) };
-    if (closed) throw new Error("Scheduled outbox is closed");
+    if (closed || !runtime.active) throw new Error("Scheduled outbox is not active");
     await tx("readwrite", (s) => s.add(persisted));
   });
   scheduleNextWake();
@@ -392,6 +393,14 @@ async function scheduledRecipientAvailable(peer: string): Promise<boolean> {
   if (isLocalSupportPeer(peer)) return true;
   const { dxdb } = await import("./dexie-db");
   return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)));
+}
+
+/** Current recipient restriction for the metadata-only management panel. */
+export function getScheduledRecipientState(peer:string){
+  return readScheduledRecipientState(async()=>{
+    if(!canScheduleRecipient(peer))throw new Error("Invalid scheduled recipient");
+    return scheduledRecipientAvailable(peer);
+  });
 }
 
 /** A crash between the Dexie commit and deleting the schedule must not
@@ -449,7 +458,7 @@ let firingDue = false;
 /** Optional traffic yields before a due schedule enters the Tor outbox.
  * A failed database read must not be treated as an idle queue. */
 export async function hasDueScheduledWork(): Promise<boolean> {
-  if (closed || firingDue || batchHold.held) return true;
+  if (closed || !runtime.active || firingDue || batchHold.held) return true;
   const db = await openDB();
   const now = Date.now();
   return new Promise<boolean>((resolve, reject) => {
@@ -467,7 +476,7 @@ export async function hasDueScheduledWork(): Promise<boolean> {
       }
       cursor.continue();
     };
-    tx.oncomplete = () => resolve(due || firingDue || closed || batchHold.held);
+    tx.oncomplete = () => resolve(due || firingDue || closed || !runtime.active || batchHold.held);
     tx.onerror = () => reject(tx.error ?? new Error("Cannot inspect scheduled queue"));
     tx.onabort = () => reject(tx.error ?? new Error("Scheduled queue inspection aborted"));
   });
@@ -475,7 +484,7 @@ export async function hasDueScheduledWork(): Promise<boolean> {
 
 /** Resume the existing durable timer and mutex, not a second queue. */
 export function wakeScheduledOutbox(): void {
-  if (closed || batchHold.held || typeof window === "undefined") return;
+  if (closed || !runtime.active || batchHold.held || typeof window === "undefined") return;
   initializeScheduledOutbox();
   void fireDue().catch(() => {
     console.warn("[outbox] scheduled recovery deferred");
@@ -486,7 +495,7 @@ export function wakeScheduledOutbox(): void {
 async function fireDue() {
   // Only valid, individually authenticated bound Android rows may dispatch.
   // An unrelated malformed or legacy record must not stall valid schedules.
-  if (firingDue || closed || batchHold.held) return;
+  if (firingDue || closed || !runtime.active || batchHold.held) return;
   firingDue = true;
   ++wakeGeneration;
   if (timer) clearTimeout(timer);
@@ -495,7 +504,7 @@ async function fireDue() {
   const now = Date.now();
   const items = await dueScheduledBatch(now);
   for (const item of items) {
-    if (closed || batchHold.held) break;
+    if (closed || !runtime.active || batchHold.held) break;
     if (scheduledMaintenanceWakeAt(item, now) > now) break;
     // A backwards clock adjustment during a long batch must not release future items.
     if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
@@ -503,7 +512,7 @@ async function fireDue() {
     const signal = attemptLease.begin(item);
     try {
       await serialized(async () => {
-        if (closed || signal.aborted || batchHold.held) return;
+        if (closed || !runtime.active || signal.aborted || batchHold.held) return;
         // A user may have cancelled this schedule after listOutbox().
         const current = await tx<ScheduledItem | undefined>(
           "readonly", (store) => store.get(item.id) as IDBRequest<ScheduledItem | undefined>,
@@ -517,6 +526,7 @@ async function fireDue() {
           return;
         }
         const decrypted = await revealScheduledItem(current);
+        if(!runtime.active || signal.aborted || closed)return;
         const dispatch: ScheduledItem = { ...current, text: decrypted };
         validateScheduledItem(dispatch);
         // Never delete based solely on unauthenticated expiry metadata.
@@ -542,7 +552,7 @@ async function fireDue() {
           if (!closed) await updateScheduledIfCurrent(current,store=>{store.delete(current.id);});
           return;
         }
-        if (closed) return;
+        if (closed || !runtime.active || signal.aborted) return;
 
         // Decryption and identity initialization can take time. Recheck the
         // durable row and block setting as close to dispatch as possible.
@@ -625,13 +635,13 @@ async function fireDue() {
         });
       });
     } catch (e) {
-      if (signal.aborted) continue; // cancellation owns the next durable decision
+      if (signal.aborted || !runtime.active) continue; // cancellation or recovery owns the next durable decision
       console.warn("[outbox] scheduled delivery deferred");
       // Retain the same immutable identity; never resurrect an item cancelled
       // during an async send or replace a newly scheduled item with old data.
       try {
         await serialized(async () => {
-          if (closed) return;
+          if (closed || !runtime.active) return;
           await updateScheduledIfCurrent(item, (store, current) => {
             const retryNow = Date.now();
             store.put(authenticatedExpiry || scheduledExpiryObserved(current, retryNow)
@@ -656,14 +666,14 @@ async function fireDue() {
 }
 
 function scheduleNextWake() {
-  if (typeof window === "undefined" || closed || firingDue || batchHold.held) return;
+  if (typeof window === "undefined" || closed || !runtime.active || firingDue || batchHold.held) return;
   const generation = ++wakeGeneration;
   if (timer) {
     clearTimeout(timer);
     timer = null;
   }
   void nextScheduledWake().then((wake) => {
-    if (generation !== wakeGeneration || closed || firingDue || batchHold.held || wake === null) return;
+    if (generation !== wakeGeneration || closed || !runtime.active || firingDue || batchHold.held || wake === null) return;
     const delay = Math.max(0, wake - Date.now());
     // Cap at 60s so we re-evaluate periodically (handles registerSender races).
     timer = setTimeout(() => void fireDue().catch((error) => {
@@ -671,15 +681,16 @@ function scheduleNextWake() {
       scheduleNextWake();
     }), Math.min(delay, 60_000));
   }).catch((error) => {
-    if (generation !== wakeGeneration || closed || firingDue || batchHold.held) return;
+    if (generation !== wakeGeneration || closed || !runtime.active || firingDue || batchHold.held) return;
     console.error("[outbox] unable to read pending messages", error);
     timer = setTimeout(scheduleNextWake, 30_000);
   });
 }
 
-/** Release the scheduled IndexedDB connection before a full account wipe. */
-export async function closeScheduledOutbox(): Promise<void> {
-  closed = true;
+/** Stop admission before switching identity. Keep the database readable
+ * for the pristine-device count and do not delete any scheduled record. */
+export async function suspendScheduledOutboxForTransfer():Promise<void>{
+  runtime.revoke();
   attemptLease.stop();
   stopPrivacyWake?.(); stopPrivacyWake = null;
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
@@ -689,8 +700,12 @@ export async function closeScheduledOutbox(): Promise<void> {
   senders.clear();
   writeCooldown.clear();
   scheduleListeners.clear();
-  // All in-flight sends and retries finish before the connection is closed.
   await mutationTail;
+}
+/** Release the scheduled IndexedDB connection before a full account wipe. */
+export async function closeScheduledOutbox(): Promise<void> {
+  closed = true;
+  await suspendScheduledOutboxForTransfer();
   const pending = dbPromise;
   dbPromise = null;
   if (pending) {
@@ -708,8 +723,9 @@ export async function closeScheduledOutbox(): Promise<void> {
  * report the failure so the next startup can retry migration.
  */
 export async function migrateLegacyScheduledTexts(): Promise<number> {
-  if (!isNative()) return 0;
+  if (!isNative() || !runtime.active) return 0;
   return serialized(async () => {
+    if(!runtime.active)return 0;
     let changed = 0;
     for (const key of await legacyScheduledKeys()) {
       // Another WebView may cancel or encrypt this entry after the cursor
@@ -718,11 +734,12 @@ export async function migrateLegacyScheduledTexts(): Promise<number> {
         "readonly",
         (store) => store.get(key) as IDBRequest<ScheduledItem | undefined>,
       );
-      if (closed) break;
+      if (closed || !runtime.active) break;
       if (!item || classifyScheduledRow(item, true) !== "migration") continue;
       try {
         const plaintext = await revealScheduledItem(item);
         const sealed = await protectScheduledItem({ ...item, text: plaintext });
+        if(closed || !runtime.active)break;
         const migrated = await updateScheduledIfCurrent(item, (store, current) => {
           store.put({ ...current, text: sealed });
         });
@@ -732,7 +749,7 @@ export async function migrateLegacyScheduledTexts(): Promise<number> {
         console.warn("[outbox] scheduled row migration deferred");
       }
     }
-    await assertAllScheduledTextsProtected();
+    if(runtime.active && !closed)await assertAllScheduledTextsProtected();
     return changed;
   });
 }
@@ -740,7 +757,7 @@ export async function migrateLegacyScheduledTexts(): Promise<number> {
 // Migration remains retryable; valid protected rows are independently
 // eligible. Never approve a legacy/plaintext Android row for dispatch.
 function initializeScheduledOutbox(): void {
-  if (closed || migrationRunning) return;
+  if (closed || !runtime.active || migrationRunning) return;
   if (migrationRetryTimer) {
     clearTimeout(migrationRetryTimer);
     migrationRetryTimer = null;
@@ -748,14 +765,16 @@ function initializeScheduledOutbox(): void {
   migrationRunning = true;
   void migrateLegacyScheduledTexts().catch(() => {
     console.warn("[outbox] scheduled migration incomplete; pending messages retained");
-    if (!closed && typeof window !== "undefined")
+    if (!closed && runtime.active && typeof window !== "undefined")
       migrationRetryTimer = setTimeout(initializeScheduledOutbox, 60_000);
   }).finally(() => {
     migrationRunning = false;
     if (!closed) scheduleNextWake();
   });
 }
-if (typeof window !== "undefined") {
+/** Explicitly authorized by the initialized IdentityProvider, not imports. */
+export function startScheduledOutbox():void{
+  if(typeof window==="undefined" || closed || !runtime.start())return;
   initializeScheduledOutbox();
   scheduleNextWake();
   // Android may suspend timers when the WebView is backgrounded. Recover
@@ -799,10 +818,10 @@ export async function listChatSchedules(chatId: string, offset = 0): Promise<{ e
 /** Cancellation serializes with local dispatch and compares the selection
  * against the current row. A send that already committed cannot be recalled. */
 export async function cancelChatSchedule(selection: ScheduledListEntry): Promise<boolean> {
-  if (closed) throw new Error("Scheduled outbox is closed");
+  if (closed || !runtime.active) throw new Error("Scheduled outbox is not active");
   attemptLease.interrupt(selection);
   const cancelled = await serialized(async () => {
-    if (closed) throw new Error("Scheduled outbox is closed");
+    if (closed || !runtime.active) throw new Error("Scheduled outbox is not active");
     const row = await tx<ScheduledItem | undefined>("readonly",
       store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
     if (closed || !row || !matchesScheduledSelection(selection, row)) return false;
@@ -823,7 +842,7 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
       const latest = await tx<ScheduledItem | undefined>("readonly",
         store => store.get(row.id) as IDBRequest<ScheduledItem | undefined>);
       if (closed || !sameScheduledState(row, latest)) return false;
-      const result = await reserveScheduledCancellation(row.id, () => !closed);
+      const result = await reserveScheduledCancellation(row.id, () => !closed && runtime.active);
       if (result === "handed-off") return false;
       // The durable marker is authoritative now. An interrupted cleanup
       // cannot authorize a send; normal handoff reconciliation removes it.
@@ -844,9 +863,9 @@ export async function cancelChatSchedule(selection: ScheduledListEntry): Promise
 
 /** Accelerate the same authenticated durable schedule, not a second send. */
 export async function retryChatSchedule(selection: ScheduledListEntry): Promise<boolean> {
-  if (closed) throw new Error("Scheduled outbox is closed");
+  if (closed || !runtime.active) throw new Error("Scheduled outbox is not active");
   const changed = await serialized(async () => {
-    if (closed) return false;
+    if (closed || !runtime.active) return false;
     const row = await tx<ScheduledItem | undefined>("readonly",
       store => store.get(selection.id) as IDBRequest<ScheduledItem | undefined>);
     if (!row || !matchesScheduledSelection(selection, row) ||
@@ -863,7 +882,7 @@ export async function retryChatSchedule(selection: ScheduledListEntry): Promise<
     if (closed) return false;
     let accelerated = false;
     const current = await updateScheduledIfCurrent(row, (store, latest) => {
-      if (closed) return;
+      if (closed || !runtime.active) return;
       const next = acceleratedScheduledRetry(latest, Date.now());
       if (next) { store.put(next); accelerated = true; }
     });

@@ -566,3 +566,19 @@ it("holds new attempts until all confirmed page actions finish, even on error",a
   release();expect(await pending).toBe(42);
   expect(gate.held).toBe(false);expect(resume).toHaveBeenCalledOnce();
 });
+
+import { ScheduledRuntimeAdmission,readScheduledRecipientState } from "../scheduled-policy";
+it("never starts the scheduled sender before identity admission or after recovery revocation",()=>{
+  const gate=new ScheduledRuntimeAdmission();
+  expect(gate.active).toBe(false);
+  expect(gate.start()).toBe(true);expect(gate.active).toBe(true);
+  expect(gate.start()).toBe(false);
+  gate.revoke();expect(gate.active).toBe(false);expect(gate.start()).toBe(false);
+  const recovery=new ScheduledRuntimeAdmission();recovery.revoke();
+  expect(recovery.start()).toBe(false);expect(recovery.active).toBe(false);
+});
+it("distinguishes privacy pause from unavailable recipient evidence",async()=>{
+  expect(await readScheduledRecipientState(async()=>true)).toBe("available");
+  expect(await readScheduledRecipientState(async()=>false)).toBe("paused");
+  expect(await readScheduledRecipientState(async()=>{throw Error("vault");})).toBe("unknown");
+});
