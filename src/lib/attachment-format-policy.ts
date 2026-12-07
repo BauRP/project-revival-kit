@@ -239,7 +239,8 @@ export function matchesDeclaredAttachmentFormat(
 export type AttachmentChecksumRange=
   | {offset:number;length:number;crc:number;kind:"ogg"|"7z"}
   | {offset:number;length:number;kind:"xz"}
-  | {offset:number;length:number;kind:"gzip";fileSize:number};
+  | {offset:number;length:number;kind:"gzip";fileSize:number}
+  | {offset:number;length:number;kind:"flac"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -249,6 +250,15 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     let length=27+header[26];
     for(let i=27;i<27+header[26];i++)length+=header[i];
     return {offset:0,length,crc:view.getUint32(22,true),kind:"ogg"};
+  }
+  if(family==="flac" && matchesFamily("flac",header,size)){
+    // A legal ID3v2 tag can be much larger than our ordinary prefix.
+    // Jump directly to the mandatory native FLAC STREAMINFO block.
+    const tagged=header[0]===73&&header[1]===68&&header[2]===51;
+    const start=tagged?10+header[6]*2097152+header[7]*16384+header[8]*128+header[9]+
+      (header[3]===4&&(header[5]&16)!==0?10:0):0;
+    if(start+42>size)return {offset:0,length:Math.min(size,42),kind:"flac"};
+    return {offset:start,length:42,kind:"flac"};
   }
   if(family==="gzip" && matchesFamily("gzip",header,size))
     return {offset:0,length:Math.min(size,65536),kind:"gzip",fileSize:size};
@@ -265,6 +275,7 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
 }
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
   if(bytes.length!==range.length || bytes.length>65536)return false;
+  if(range.kind==="flac")return matchesFlacStreamInfo(bytes);
   if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);
   if(range.kind==="xz"){
     // XZ allows concatenated streams and zero stream padding in multiples
@@ -344,4 +355,19 @@ function matchesGzipMemberHeader(bytes:Uint8Array,size:number):boolean{
     pos+=2;
   }
   return room(0);
+}
+
+/** Mandatory first native FLAC metadata block. Validate the STREAMINFO
+ * structure, not audio frames, frame CRCs, MD5 or decoded contents. */
+function matchesFlacStreamInfo(bytes:Uint8Array):boolean{
+  if(bytes.length!==42||bytes[0]!==102||bytes[1]!==76||bytes[2]!==97||bytes[3]!==67||
+      (bytes[4]&127)!==0||bytes[5]!==0||bytes[6]!==0||bytes[7]!==34)return false;
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const minBlock=view.getUint16(8),maxBlock=view.getUint16(10);
+  const minFrame=bytes[12]*65536+bytes[13]*256+bytes[14];
+  const maxFrame=bytes[15]*65536+bytes[16]*256+bytes[17];
+  const rate=bytes[18]*4096+bytes[19]*16+(bytes[20]>>>4);
+  const bits=((bytes[20]&1)<<4)+(bytes[21]>>>4)+1;
+  return minBlock>=16&&maxBlock>=minBlock&&(!minFrame||!maxFrame||maxFrame>=minFrame)&&
+    rate>0&&rate<=655350&&bits>=4&&bits<=32;
 }

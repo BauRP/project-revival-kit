@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, type NotificationPolicyInput } from "./notification-policy";
 
 import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
 
@@ -57,7 +57,19 @@ function trackExpiry(key:number|Notification,deadline:number|undefined):void {
   if(deadline===undefined)return;
   expiryWatches.set(key,watchNotificationExpiry(deadline,()=>{
     expiryWatches.delete(key);
-    publishPrivacyChange();
+    // Expiry is terminal independently of a stalled DB/permission read.
+    // Remove tracking first so an in-flight sweep cannot retain this alert.
+    if(typeof key==="number"){
+      if(!nativePrivacyChecks.delete(key)||clearingNotifications)return;
+      void withdrawNativeNotification(key).catch(()=>{
+        // Withdrawal itself records the durable cleanup barrier.
+        publishPrivacyChange();
+      });
+    }else{
+      browserPrivacyChecks.delete(key);
+      browserNotifications.delete(key);
+      try{key.close();}catch{/* already closed */}
+    }
   }));
 }
 function clearExpiryWatches():void {
@@ -168,7 +180,7 @@ async function sweepNativePrivacy(): Promise<void> {
       if (nativePrivacyChecks.get(id) !== check) continue;
       if (!existing.has(id)) { nativePrivacyChecks.delete(id); forgetExpiry(id); continue; }
       let allowed = false;
-      try { allowed = permission.display === "granted" && await check(); } catch { /* fail closed */ }
+      try { allowed = permission.display === "granted" && await checkPostedNotificationPrivacy(check); } catch { /* fail closed */ }
       if (!active() || nativePrivacyChecks.get(id) !== check) continue;
       if (!allowed) {
         nativePrivacyChecks.delete(id);
@@ -199,7 +211,7 @@ async function sweepBrowserPrivacy(): Promise<void> {
       if (!browserPrivacyOwners || revision !== notificationRevision || clearingNotifications) break;
       if (browserPrivacyChecks.get(notification) !== check) continue;
       let allowed = false;
-      try { allowed = Notification.permission === "granted" && await check(); } catch { /* fail closed */ }
+      try { allowed = Notification.permission === "granted" && await checkPostedNotificationPrivacy(check); } catch { /* fail closed */ }
       if (revision !== notificationRevision || browserPrivacyChecks.get(notification) !== check) continue;
       if (!allowed) {
         browserPrivacyChecks.delete(notification);

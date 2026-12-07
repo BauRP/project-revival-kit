@@ -134,3 +134,17 @@ it("wakes exactly at expiry and cancels an abandoned deadline",async()=>{
     await vi.advanceTimersByTimeAsync(300);expect(wake).toHaveBeenCalledOnce();
   } finally {vi.useRealTimers();}
 });
+
+import { checkPostedNotificationPrivacy, POSTED_NOTIFICATION_CHECK_MS } from "../notification-policy";
+it("fails closed on stalled posted-alert reads and ignores late permission",async()=>{
+  vi.useFakeTimers();
+  try{
+    let release!:(value:boolean)=>void;
+    const pending=checkPostedNotificationPrivacy(()=>new Promise(resolve=>{release=resolve;}));
+    await vi.advanceTimersByTimeAsync(POSTED_NOTIFICATION_CHECK_MS);
+    expect(await pending).toBe(false);release(true);
+    expect(await checkPostedNotificationPrivacy(async()=>true)).toBe(true);
+    expect(await checkPostedNotificationPrivacy(async()=>{throw Error("storage");})).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

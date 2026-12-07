@@ -548,3 +548,21 @@ it("checks GZIP optional fields and header CRC without decompressing the payload
   const missingName=new Uint8Array([31,139,8,8,0,0,0,0,0,255,97,98,3,0,0,0,0,0,0,0,0,0]);
   expect(await scan(missingName)).toBe(false);
 });
+
+it("checks FLAC STREAMINFO directly and after a large ID3 tag without decoding",async()=>{
+  const data=new Uint8Array(42);
+  data.set([102,76,97,67,128,0,0,34]);
+  const v=new DataView(data.buffer);v.setUint16(8,4096);v.setUint16(10,4096);
+  // 44100 Hz, stereo, 16 bits/sample; remaining fields are unknown/zero.
+  data[18]=44100>>>12;data[19]=(44100>>>4)&255;data[20]=((44100&15)<<4)|2;data[21]=240;
+  const scan=async(...parts:Uint8Array[])=>(await inspectAttachmentBlob("voice.flac","audio/flac",
+    new Blob(parts.map(part=>part.slice().buffer as ArrayBuffer)))).safe;
+  expect(await scan(data)).toBe(true);
+  const tag=new Uint8Array(3010);tag.set([73,68,51,4,0,0,0,0,23,56]);
+  expect(await scan(tag,data)).toBe(true);
+  expect(await scan(tag,new Uint8Array(42))).toBe(false);
+  expect(await scan(data.slice(0,41))).toBe(false);
+  const bad=data.slice();bad[7]=33;expect(await scan(bad)).toBe(false);
+  const rate=data.slice();rate[18]=0;rate[19]=0;rate[20]&=15;
+  expect(await scan(rate)).toBe(false);
+});

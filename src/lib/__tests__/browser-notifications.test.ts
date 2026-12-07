@@ -181,3 +181,21 @@ it("withdraws an expiring browser notification before the periodic sweep",async(
     await vi.advanceTimersByTimeAsync(1);expect(close).toHaveBeenCalledOnce();
   } finally {stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
+
+it("closes an expired browser alert even while its privacy sweep is stalled",async()=>{
+  vi.useFakeTimers();vi.setSystemTime(1000);
+  const close=vi.fn();
+  vi.stubGlobal("document",new EventTarget());vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification{static permission="granted";close=close;}
+  vi.stubGlobal("Notification",AllowedNotification);vi.stubGlobal("localStorage",{getItem:()=>null});
+  const recheck=vi.fn().mockResolvedValueOnce({}).mockResolvedValueOnce({})
+    .mockImplementation(()=>new Promise(()=>{}));
+  const stop=startNativeNotificationRecovery();
+  try{
+    await notifyIncomingMessage("Peer","Private",{expiresAt:1500},recheck);
+    publishPrivacyChange();await vi.advanceTimersByTimeAsync(0);
+    expect(recheck).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(500);expect(close).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5000);expect(close).toHaveBeenCalledOnce();
+  }finally{stop();await clearPrivateNotifications();vi.useRealTimers();}
+});
