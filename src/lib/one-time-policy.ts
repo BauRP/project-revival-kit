@@ -133,3 +133,14 @@ export function awaitOneTimePreparation<T>(work: Promise<T>, signal?: AbortSigna
     });
   });
 }
+
+/** Viewing after durable consumption is a lease, not permission to reopen.
+ * Only a current, consumed parent with the canonical local marker can
+ * retain the already isolated URL. A deletion or revocation wins. */
+export function mayRetainConsumedView(message:unknown,deleted:unknown,consumed:unknown,revoked:unknown,now=Date.now()):boolean{
+  if(!message||typeof message!=="object"||Array.isArray(message)||
+    deleted!==undefined||consumed===undefined||revoked!==undefined)return false;
+  const row=message as Record<string,unknown>;
+  return row.oneTimeView===true&&row.oneTimeConsumed===true&&row.media===undefined&&
+    (row.blocked===undefined||row.blocked===false)&&isMessageWithinRetention(row,now);
+}

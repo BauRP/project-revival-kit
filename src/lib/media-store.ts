@@ -10,10 +10,12 @@ import { forgetTranscriptionsForAudio } from "./stt-cache";
 import { validBlobFileId } from "./blob-request-policy";
 import { onionRequestBlob } from "./onion-engine";
 import { stripExifMetadata, inspectAttachmentBlob } from "./security-scan";
-import { consumedMediaKey, hasStoredConsumedMediaMarker, completeOneTimeConsumption, awaitOneTimePreparation } from "./one-time-policy";
+import { consumedMediaKey, hasStoredConsumedMediaMarker, completeOneTimeConsumption, awaitOneTimePreparation, mayRetainConsumedView } from "./one-time-policy";
 import { mayConsumeOneTimeMedia, deletedMessageKey } from "./message-deletion-policy";
 import { openMessageBody, sameMessageBody } from "./protected-message-body";
 import { publishPrivacyChange } from "./privacy-change-signal";
+import { removedContactKey } from "./contact-removal-policy";
+import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 
 export const TRIVO_MAX_UPLOAD_BYTES = 1024 * 1024 * 1024; // 1 GB ceiling
 
@@ -270,14 +272,21 @@ export async function consumeOneTimeMediaForViewing(
   messageId: string, fileId: string, peer?: string, assertActive: () => void = () => {},
   onConsumed: () => void = () => {}, signal?: AbortSignal,
   onDeadline: (deadline:number|undefined)=>void = () => {},
+  watchPrivacy?: (check:()=>Promise<boolean>)=>Promise<void>,
 ): Promise<string> {
   if (!messageId || !validBlobFileId(fileId)) throw new Error("Missing one-time media identity");
+  assertActive();
+  const peerAllowed=async()=>peer===undefined||chatAllowsOutbound(await getChatPreferences(peer));
+  const peerRevocation=()=>peer===undefined?Promise.resolve(undefined):dxdb.lifecycle.get(removedContactKey(peer));
+  if(!await awaitOneTimePreparation(peerAllowed(),signal))throw new Error("One-time attachment access revoked");
   assertActive();
   // Check the parent before any fetch or decoding, not merely before consume.
   const snapshot=await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
     const message = await dxdb.messages.get(messageId);
     const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
-    if (!message || !mayConsumeOneTimeMedia(message, fileId, peer, deleted))
+    if (!message || !mayConsumeOneTimeMedia(message, fileId, peer, deleted) ||
+        await peerRevocation()!==undefined ||
+        (message.blocked!==undefined&&message.blocked!==false))
       throw new Error("One-time attachment was already opened or changed");
     await assertNotConsumed(fileId);
     return message;
@@ -288,6 +297,7 @@ export async function consumeOneTimeMediaForViewing(
   assertActive();
   revokeStoredMediaUrls([fileId]);
   const attachment = await awaitOneTimePreparation(loadAttachment(fileId, peer, assertActive),signal);
+  if(!await awaitOneTimePreparation(peerAllowed(),signal))throw new Error("One-time attachment access revoked");
   assertActive();
   await dxdb.transaction("rw", [
       dxdb.messages, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks,
@@ -295,7 +305,9 @@ export async function consumeOneTimeMediaForViewing(
       const message = await dxdb.messages.get(messageId);
       const deleted = await dxdb.lifecycle.get(deletedMessageKey(messageId));
       if (!message || !sameMessageBody(snapshot,message) ||
-          !mayConsumeOneTimeMedia(message, fileId, peer, deleted))
+          !mayConsumeOneTimeMedia(message, fileId, peer, deleted)||
+          await peerRevocation()!==undefined ||
+          (message.blocked!==undefined&&message.blocked!==false))
         throw new Error("One-time attachment was already opened or changed");
       if (hasStoredConsumedMediaMarker(await dxdb.lifecycle.get(consumedMediaKey(fileId))))
         throw new Error("One-time attachment already viewed");
@@ -313,9 +325,25 @@ export async function consumeOneTimeMediaForViewing(
   });
   publishPrivacyChange();
   revokeStoredMediaUrls([fileId]);
+  // The consumed parent and marker must remain current throughout display.
+  // Report consumption immediately even if the post-commit lease is revoked.
+  completeOneTimeConsumption(onConsumed,assertActive,()=>undefined);
+  const check=async()=>{
+    if(!await peerAllowed())return false;
+    return dxdb.transaction("r",[dxdb.messages,dxdb.lifecycle],async()=>{
+      const current=await dxdb.messages.get(messageId);
+      const deleted=await dxdb.lifecycle.get(deletedMessageKey(messageId));
+      const consumed=await dxdb.lifecycle.get(consumedMediaKey(fileId));
+      const revoked=await peerRevocation();
+      return !!current&&sameMessageBody(snapshot,current)&&
+        mayRetainConsumedView(current,deleted,consumed,revoked);
+    });
+  };
+  if(watchPrivacy)await watchPrivacy(check);
+  else if(!await awaitOneTimePreparation(check(),signal))throw new Error("One-time attachment access revoked");
   // Only after durable consume may the viewer acquire an isolated URL.
   // If the session was cancelled after commit, keep the tombstone and do not reveal.
-  return completeOneTimeConsumption(onConsumed, () => {
+  return completeOneTimeConsumption(()=>{}, () => {
     assertActive();
     if(typeof snapshot.deleteAt==="number" && Date.now()>=snapshot.deleteAt)
       throw new Error("One-time attachment expired");

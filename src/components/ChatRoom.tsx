@@ -1313,7 +1313,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
       const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
         () => session.assertActive(), () => setMessages(previous => previous.map(item =>
           item.id === msg.id ? { ...item, media: undefined, oneTimeConsumed: true } : item)),session.signal,
-        deadline=>session.limitUntil(deadline,closeOneTimeMessage));
+        deadline=>session.limitUntil(deadline,closeOneTimeMessage),
+        check=>session.watchPrivacy(check,closeOneTimeMessage));
       try {
         session.assertActive();
         if(document.hidden)throw new Error("One-time viewer hidden");

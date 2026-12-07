@@ -1,5 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./platform";
+import { subscribePrivacyChanges } from "./privacy-change-signal";
+import { awaitOneTimePreparation } from "./one-time-policy";
 
 const secureView = registerPlugin<{ setSecure(options: { enabled: boolean }): Promise<void> }>("SecureView");
 
@@ -19,6 +21,7 @@ export class OneTimeViewSession {
   private released: Promise<void> | null = null;
   private deadline:number|undefined;
   private expiryTimer:ReturnType<typeof setTimeout>|undefined;
+  private stopPrivacy:(()=>void)|undefined;
   constructor(private readonly setSecure: (enabled: boolean) => Promise<void>,
     private readonly onRelease: () => void) {}
   assertActive(): void {
@@ -43,6 +46,43 @@ export class OneTimeViewSession {
     tick();
     this.assertActive();
   }
+  /** Subscribe before the first check, coalesce concurrent invalidations,
+   * and never reveal after a failed or obsolete privacy check. */
+  async watchPrivacy(check:()=>Promise<boolean>,onRevoke:()=>void):Promise<void>{
+    this.assertActive();
+    if(this.stopPrivacy)throw new Error("One-time privacy watch already active");
+    let dirty=true,flight:Promise<void>|undefined;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const run=():Promise<void>=>{
+      dirty=true;
+      if(flight)return flight;
+      const work=(async()=>{
+        while(this.active&&dirty){
+          dirty=false;
+          let allowed=false;
+          try{
+            allowed=await awaitOneTimePreparation(Promise.race([
+              Promise.resolve().then(check),
+              new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),5000);}),
+            ]),this.signal);
+          }catch{/* fail closed */}
+          finally{if(timer!==undefined)clearTimeout(timer);timer=undefined;}
+          if(!this.active)return;
+          if(allowed!==true){this.cancel();onRevoke();return;}
+        }
+      })();
+      flight=work;
+      void work.then(()=>{if(flight===work)flight=undefined;if(this.active&&dirty)void run();},
+        ()=>{if(flight===work)flight=undefined;if(this.active){this.cancel();onRevoke();}});
+      return work;
+    };
+    this.stopPrivacy=subscribePrivacyChanges(()=>{void run();});
+    await run();
+    // If an invalidation arrived at the promise settlement boundary, wait
+    // for its follow-up as well before admitting the first display.
+    while(this.active&&(dirty||flight))await (flight??run());
+    this.assertActive();
+  }
   protect(): Promise<void> {
     this.assertActive();
     if (!this.protection) this.protection = Promise.resolve().then(() => this.setSecure(true));
@@ -52,6 +92,7 @@ export class OneTimeViewSession {
     this.active = false;
     if(this.expiryTimer!==undefined)clearTimeout(this.expiryTimer);
     this.expiryTimer=undefined;
+    this.stopPrivacy?.();this.stopPrivacy=undefined;
     this.cancellation.abort();
   }
   release(): Promise<void> {

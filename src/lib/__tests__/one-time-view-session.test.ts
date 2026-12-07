@@ -79,3 +79,32 @@ it("cannot extend an earlier one-time deadline and clears the timer on manual cl
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+import { publishPrivacyChange } from "../privacy-change-signal";
+it("coalesces invalidation during initial view authorization and revokes before display",async()=>{
+  const session=new OneTimeViewSession(async()=>{},()=>{});
+  let release!:(allowed:boolean)=>void;
+  const check=vi.fn().mockImplementationOnce(()=>new Promise<boolean>(resolve=>{release=resolve;}))
+    .mockResolvedValue(false);
+  const close=vi.fn();
+  const pending=session.watchPrivacy(check,close);
+  const rejected=expect(pending).rejects.toThrow();
+  await Promise.resolve();publishPrivacyChange();publishPrivacyChange();
+  release(true);await rejected;
+  expect(check).toHaveBeenCalledTimes(2);expect(close).toHaveBeenCalledOnce();
+  expect(session.active).toBe(false);publishPrivacyChange();await Promise.resolve();
+  expect(check).toHaveBeenCalledTimes(2);
+});
+it("revokes an already authorized view if privacy reads stall and removes the watcher",async()=>{
+  vi.useFakeTimers();
+  try{
+    const session=new OneTimeViewSession(async()=>{},()=>{});
+    const close=vi.fn(),check=vi.fn().mockResolvedValueOnce(true)
+      .mockImplementation(()=>new Promise<boolean>(()=>{}));
+    await session.watchPrivacy(check,close);
+    publishPrivacyChange();await vi.advanceTimersByTimeAsync(5000);
+    expect(close).toHaveBeenCalledOnce();expect(session.active).toBe(false);
+    publishPrivacyChange();await vi.advanceTimersByTimeAsync(5000);
+    expect(check).toHaveBeenCalledTimes(2);expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

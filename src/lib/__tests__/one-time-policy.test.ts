@@ -132,3 +132,15 @@ it("handles cancellation of already rejected preparation without an unhandled re
   const controller=new AbortController();controller.abort();
   await expect(awaitOneTimePreparation(Promise.reject(Error("late failure")),controller.signal)).rejects.toThrow("cancelled");
 });
+
+import { mayRetainConsumedView } from "../one-time-policy";
+it("retains only the already consumed live parent and never a revoked or restored descriptor",()=>{
+  const row={oneTimeView:true,oneTimeConsumed:true,deleteAt:200};
+  expect(mayRetainConsumedView(row,undefined,{},undefined,100)).toBe(true);
+  expect(mayRetainConsumedView(row,{}, {},undefined,100)).toBe(false);
+  expect(mayRetainConsumedView(row,undefined,undefined,undefined,100)).toBe(false);
+  expect(mayRetainConsumedView(row,undefined,{}, {},100)).toBe(false);
+  expect(mayRetainConsumedView({...row,media:{fileId:"f"}},undefined,{},undefined,100)).toBe(false);
+  expect(mayRetainConsumedView({...row,blocked:true},undefined,{},undefined,100)).toBe(false);
+  expect(mayRetainConsumedView(row,undefined,{},undefined,200)).toBe(false);
+});
