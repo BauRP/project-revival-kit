@@ -198,3 +198,16 @@ it("accepts only current status reads for explicit recovery",async()=>{
   expect(await readCurrentTorStatus(async()=>{throw Error("bridge");},()=>revision,()=>active))
     .toEqual(unavailableTorStatus("Native Tor status unavailable"));
 });
+
+import { mayPublishTorStatus } from "../tor-status-policy";
+it("rejects a native status revoked between read resolution and publication",async()=>{
+  let revision=1,active=true;
+  const start=revision;
+  const status=await readCurrentTorStatus(async()=>ready,()=>revision,()=>active);
+  expect(status).toEqual(ready);
+  revision++;
+  expect(mayPublishTorStatus(start,revision,()=>active)).toBe(false);
+  expect(mayPublishTorStatus(revision,revision,()=>active)).toBe(true);
+  active=false;
+  expect(mayPublishTorStatus(revision,revision,()=>active)).toBe(false);
+});

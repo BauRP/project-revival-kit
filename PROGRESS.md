@@ -5,7 +5,7 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
-- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. Текущий B пакет: authenticated parent CAS для lazy/background edit/reaction migration, foreground migration wake, bounded native encrypted backup writes. ID6 +0,6, ID2 +0,9 п.п. предварительно; ID3 улучшение без начисления до полного закрытия. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
+- Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. [Build-587](https://github.com/BauRP/project-revival-kit/actions/runs/47721171076) / `e707d87c4faae014e1146ae11894784ab63447bc` pending на момент входа; Build-586 cancelled. Предыдущий B пакет сохранён. Текущий A пакет: bounded per-peer retry selection for poll/reconnect, final Tor status revision guard and stale socket-result guard. ID5 +1,1, ID15 +0,8 п.п. предварительно. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
 - **B. Защищённое хранилище (ID 6/3/20/14/2).** Защита сообщений: все согласованные читатели/писатели проверяют подлинность private body и метаданных; резервные копии: совместимый экспорт/импорт, пароль/ключи, атомарное восстановление без потерь и воскрешения удалённого; история: оставшиеся private fields защищены/аутентифицированы, перечислены необходимые видимые индексируемые поля; одноразовые вложения: необратимое потребление во всех read/write/backup/transfer путях; локальная БД и ключи: безопасная миграция с восстановлением после сбоя и без смены identity или генерации ключа поверх ciphertext. Старт: protected-record-inventory, dexie-db, protected-message-body, backup paths. Не повторять готовое шифрование тела/медиа.
@@ -38,10 +38,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-572 confirmed; bounded native import, content verification and live transfer retry pending, no 100% before exact CI and remaining criteria)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 🟩 +0,6% (предв.) → 99,3%
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,7%** · 0 (предыдущий pending +0,6% → 99,3%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,8%** · 0 (предыдущий pending +1,1% → 93,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **92,8%** · 🟩 +1,1% (предв.; предыдущий pending +1,1% → 95,0% суммарно)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **91,2%** · 0 (предыдущий pending +1,3% → 92,5%)
@@ -56,7 +56,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **67,4%** · 0 (предыдущий pending +1,9% → 69,3%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 🟩 +0,9% (предв.; предыдущий pending +0,5% → 65,7% суммарно)
+`▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **64,3%** · 0 (предыдущий pending +1,4% → 65,7%)
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱` **63,9%** · 0 (предыдущий pending +1,9% → 65,8%)
@@ -71,7 +71,7 @@
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **50,6%** · 0 (предыдущий pending +2,2% → 52,8%)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 0 (предыдущий pending +1,1% → 50,4%)
+`▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **49,3%** · 🟩 +0,8% (предв.; предыдущий pending +1,1% → 51,2% суммарно)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱` **47,8%** · 0 (предыдущий pending +2,6% → 50,4%)
@@ -90,7 +90,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID6 +0,6; ID2 +0,9 п.п. (предв.); ID3 улучшение без начисления; общий показатель не увеличен, пакеты 573+ не подтверждены.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,7% (Build-572) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +1,1; ID15 +0,8 п.п. (предв.); общий показатель не увеличен, пакеты 573+ не подтверждены.
+
+## 2026-12-07 — ограниченная очередь Tor и публикация текущего состояния
+
+- Build-572 confirmed baseline; Build-586 cancelled, Build-587 pending at entry. Previous code retained. 80/20.
+- A ID5: global poll retains only oldest due timestamp per peer; three existing workers select at most 65 retry metadata records per peer under their acquired lane, retaining existing 64 examined/16 charged window and lookahead. Reconnect uses same bounded selection; stable chronological/ID order, cursor wrap, deleted rows and local skips retained. No second durable queue or schema changes. Socket-result write checks epoch again before retry metadata update. +1,1 preliminary.
+- A ID15: status read checks native revision again at synchronous publication, restart uses verified status, not raw response. +0,8 preliminary.
+- Three targeted regressions for 1000-record retry progression/wrap and late status publication. Full local runner unavailable; exact CI pending. The peer index is scanned, not a constant-time lookup; performance not benchmarked. Fully destroyed WebView outbound, crash-safe transfer and real KK recognition remain open. No paused/closed direction changes; personal-device tasks excluded.
 
 ## 2026-12-07 — защищённая миграция истории и запись резервных копий блоками
 

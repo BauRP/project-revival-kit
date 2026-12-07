@@ -37,6 +37,12 @@ export function isCurrentTorStatusRead(startRevision: number, currentRevision: n
   return startRevision === currentRevision;
 }
 
+/** Final synchronous publication guard after a bridge result crosses
+ * another promise boundary. */
+export function mayPublishTorStatus(start:number,current:number,active:()=>boolean):boolean{
+  return active()&&isCurrentTorStatusRead(start,current);
+}
+
 /** Coalesce callers in the existing status lane. An intervening native event
  * or shutdown revokes the result, even when the bridge returns successfully. */
 export async function readCurrentTorStatus(

@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, type TransportQueueDiagnostics } from "./tor-status-policy";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -967,6 +967,8 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
       if (decision === "retire") await dxdb.outbox.delete(id);
       if (decision !== "send") return false;
     }
+    // The network epoch may change while the transaction reads rows.
+    if(!networkCurrent() || !mayDrainPeerOutbox())return false;
     const attempts = current.attempts + 1;
     const updatedAt = Date.now();
     await dxdb.outbox.put({ ...current, status: ok ? "sent" : "failed",
@@ -1009,12 +1011,11 @@ async function drainOutboxFor(peer: string): Promise<void> {
   const current = observationEpoch.capture();
   const active = () => current() && mayDrainPeerOutbox();
   await peerOutboxDrain.run(peer, async () => {
-    const queue: QueuedPeerItem[] = [];
-    await dxdb.outbox.where("peer").equals(peer).each(row => {
-      queue.push({ id: row.id, createdAt: row.createdAt });
+    const selection=peerRetryWindow.select(peer);
+    await dxdb.outbox.where("peer").equals(peer).each(row=>{
+      if(active())selection.offer(row);
     });
-    queue.sort((a, b) => a.createdAt - b.createdAt);
-    await retryPeerItems(peer, queue, active, false);
+    if(active())await retryPeerItems(peer,selection.items(),active,false);
   }, active);
 }
 
@@ -1023,16 +1024,24 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
   const allowed = () => active() && current() && mayDrainPeerOutbox();
   if (!allowed()) return;
   const now = Date.now();
-  const byPeer = new Map<string, QueuedPeerItem[]>();
-  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each(row => {
-    let queue = byPeer.get(row.peer);
-    if (!queue) { queue = []; byPeer.set(row.peer, queue); }
-    queue.push({ id: row.id, createdAt: row.createdAt });
+  // Keep one oldest metadata entry per due peer, not every due frame.
+  // Each of the three existing workers reads its own bounded retry page
+  // after obtaining the peer lane, so a reconnect cannot stale its cursor.
+  const byPeer=new Map<string,number>();
+  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each(row=>{
+    if(!allowed())return;
+    const prior=byPeer.get(row.peer);
+    if(prior===undefined||row.createdAt<prior)byPeer.set(row.peer,row.createdAt);
   });
-  for (const queue of byPeer.values()) queue.sort((a, b) => a.createdAt - b.createdAt);
-  const peers = [...byPeer.keys()].sort((a, b) =>
-    byPeer.get(a)![0].createdAt - byPeer.get(b)![0].createdAt);
-  await peerOutboxDrain.drain(peers, peer => retryPeerItems(peer, byPeer.get(peer)!, allowed, true),
+  if(!allowed())return;
+  const peers=[...byPeer.keys()].sort((a,b)=>byPeer.get(a)!-byPeer.get(b)!);
+  await peerOutboxDrain.drain(peers, async peer=>{
+    const selection=peerRetryWindow.select(peer);
+    await dxdb.outbox.where("peer").equals(peer).each(row=>{
+      if(allowed()&&row.nextAttemptAt<=now)selection.offer(row);
+    });
+    if(allowed())await retryPeerItems(peer,selection.items(),allowed,true);
+  },
     allowed, () => console.warn("[onion] peer retry deferred"));
 }
 
@@ -2328,11 +2337,13 @@ function recoverMissingService(status: TorStatus): void {
 
 async function refreshTransportStatus(active:()=>boolean,recover=false):Promise<void>{
   const permitted=()=>active()&&!stopping&&!accountDeletionPending&&isTorNativeAvailable();
+  const revision=torStatusRevision;
   const status=await readCurrentTorStatus(()=>TorTransport.getStatus(),()=>torStatusRevision,permitted);
-  if(!status||!permitted())return;
+  // Recheck at publication, not only in the helper before its promise resolves.
+  if(!status||!mayPublishTorStatus(revision,torStatusRevision,permitted))return;
   notifyStatus(status);
   if(!permitted())return;
-  recoverMissingService(status);
+  recoverMissingService(torStatus);
   if(recover)wakeTransportRecovery();
 }
 

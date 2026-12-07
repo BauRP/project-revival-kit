@@ -36,11 +36,44 @@ function compareRetryItems(a: PeerRetryItem, b: PeerRetryItem): number {
   return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/** Retain a bounded retry page plus one lookahead, with the same stable
+ * chronological ordering as the existing retry window. The fallback page
+ * supports wraparound when every remaining durable item precedes the cursor.
+ * Only tiny metadata is retained, never sealed frames. */
+export class PeerRetrySelection {
+  private readonly first:PeerRetryItem[]=[];
+  private readonly later:PeerRetryItem[]=[];
+  private earliest:PeerRetryItem|undefined;
+  constructor(private readonly previous?:PeerRetryItem){}
+  offer(item:PeerRetryItem):void{
+    const copy={id:item.id,createdAt:item.createdAt};
+    if(!this.earliest||compareRetryItems(copy,this.earliest)<0)this.earliest=copy;
+    const retain=(page:PeerRetryItem[])=>{
+      const index=page.findIndex(other=>compareRetryItems(copy,other)<0);
+      if(index<0){if(page.length<65)page.push(copy);}
+      else {page.splice(index,0,copy);if(page.length>65)page.pop();}
+    };
+    if(!this.previous || compareRetryItems(copy,this.previous)>0){
+      this.first.length=0;
+      retain(this.later);
+    }else if(!this.later.length)retain(this.first);
+  }
+  get oldest():PeerRetryItem|undefined{
+    return this.earliest;
+  }
+  items():readonly PeerRetryItem[]{
+    return this.later.length?this.later:this.first;
+  }
+}
+
 /** Bounded fairness cursor only, not a second queue. Every attempt still
  * rereads the durable row and uses the authoritative per-frame send gate. */
 export class PeerRetryWindow {
   private readonly cursors = new Map<string, PeerRetryItem>();
   clear(): void { this.cursors.clear(); }
+  select(peer:string):PeerRetrySelection{
+    return new PeerRetrySelection(this.cursors.get(peer));
+  }
   async run(peer: string, queue: readonly PeerRetryItem[], active: () => boolean,
     attempt: (item: PeerRetryItem) => Promise<OutboxAttemptOutcome>,
     report: () => void): Promise<void> {

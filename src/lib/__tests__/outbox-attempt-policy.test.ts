@@ -72,3 +72,28 @@ describe("bounded fair peer retry recovery",()=>{
     expect(seen).toEqual(["0"]);
   });
 });
+
+it("selects only one bounded retry page and advances past thousands of skipped frames",async()=>{
+  const gate=new PeerRetryWindow();
+  const rows=queueItems(1000);
+  const seen:string[]=[];
+  const attempt=async(item:{id:string})=>{seen.push(item.id);return "skipped" as const;};
+  for(let page=0;page<16;page++){
+    const selection=gate.select("peer");
+    for(const row of [...rows].reverse())selection.offer(row);
+    expect(selection.items().length).toBeLessThanOrEqual(65);
+    await gate.run("peer",selection.items(),()=>true,attempt,()=>{});
+  }
+  expect(seen).toEqual(rows.map(row=>row.id));
+});
+it("wraps when only rows before the retry cursor remain",async()=>{
+  const gate=new PeerRetryWindow();
+  const rows=queueItems(100);
+  const first=gate.select("peer");
+  for(const row of rows)first.offer(row);
+  await gate.run("peer",first.items(),()=>true,async()=>"skipped",()=>{});
+  const second=gate.select("peer");
+  for(const row of rows.slice(0,10).reverse())second.offer(row);
+  expect(second.items().map(row=>row.id)).toEqual(rows.slice(0,10).map(row=>row.id));
+  expect(second.oldest?.id).toBe("0");
+});
