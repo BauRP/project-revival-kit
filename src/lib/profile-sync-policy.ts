@@ -28,20 +28,27 @@ export function chooseProfileQueueAction(
 /** Bounded reconnect suppression. A newer local revision is never delayed
  * by a previous revision's cooldown; errors can release only their own claim. */
 export class ProfileReconnectGate {
-  private readonly entries = new Map<string, { revision: number; at: number }>();
+  private readonly entries = new Map<string, { revision: number; at: number; token: symbol }>();
   begin(peer: string, revision: number, now: number): boolean {
+    return this.claim(peer,revision,now)!==null;
+  }
+  /** A late failure may release only its own admission. */
+  claim(peer:string,revision:number,now:number):{failed:()=>void}|null {
     if (!peer || !Number.isSafeInteger(revision) || revision <= 0 ||
-        !Number.isSafeInteger(now) || now <= 0) return false;
+        !Number.isSafeInteger(now) || now <= 0) return null;
     const prior = this.entries.get(peer);
     if (prior && (prior.revision > revision ||
-        (prior.revision === revision && now >= prior.at && now - prior.at < 60_000))) return false;
+        (prior.revision === revision && now >= prior.at && now - prior.at < 60_000))) return null;
+    const token=Symbol("profile-admission");
     this.entries.delete(peer);
-    this.entries.set(peer, { revision, at: now });
+    this.entries.set(peer, { revision, at: now, token });
     if (this.entries.size > 1024) {
       const oldest = this.entries.keys().next().value;
       if (oldest !== undefined) this.entries.delete(oldest);
     }
-    return true;
+    return {failed:()=>{
+      if(this.entries.get(peer)?.token===token)this.entries.delete(peer);
+    }};
   }
   /** A verified new Tor session must not inherit a previous session cooldown. */
   reset(): void { this.entries.clear(); }

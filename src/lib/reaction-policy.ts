@@ -179,3 +179,24 @@ export function hydrateCanonicalReaction(
   Object.defineProperty(actors,actor,{value:emoji,writable:true,enumerable:true,configurable:true});
   Object.defineProperty(map,messageId,{value:actors,writable:true,enumerable:true,configurable:true});
 }
+
+/** Bound retained keys to one page; new intents behind the cursor are
+ * picked up on the next wake. Workers re-read current rows. */
+export async function recoverPagedReactionIntents(
+  readPage:(after:string)=>Promise<readonly string[]>,
+  active:()=>boolean,recover:(key:string)=>Promise<boolean>,onError:()=>void,
+):Promise<number>{
+  const prefix='["reaction",';
+  let after=prefix,total=0;
+  while(active()){
+    const keys=await readPage(after);
+    if(!active()||!keys.length)break;
+    if(keys.length>128 || keys.some((key,i)=>typeof key!=="string" ||
+      !key.startsWith(prefix) || key<=(i===0?after:keys[i-1])))
+      throw new Error("Invalid reaction recovery page");
+    after=keys[keys.length-1];
+    total+=await recoverReactionBatches(keys,active,recover,onError);
+    if(keys.length<128)break;
+  }
+  return total;
+}

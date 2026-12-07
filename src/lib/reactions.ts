@@ -6,7 +6,7 @@ import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors, recoverReactionBatches, authenticateReactionParentBatch, hydrateCanonicalReaction } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverPagedReactionIntents, authenticateReactionParentBatch, hydrateCanonicalReaction } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -263,11 +263,17 @@ export async function recoverPendingReactionSync(
   if (!active() || (expectedSelf !== undefined && expectedSelf !== self)) return 0;
   // Re-read current rows by indexed primary key, without allocating all
   // pending reaction payloads or replaying stale cancelled toggles.
-  const keys = await dxdb.lifecycle.where("chatKey").startsWith("reaction::")
-    .filter((row) => row.data?.reactorId === self && row.data?.outboundPending === true)
-    .primaryKeys();
   let failed = false;
-  const recovered = await recoverReactionBatches(keys, active, async key => {
+  const recovered = await recoverPagedReactionIntents(async after=>{
+    const keys=await dxdb.lifecycle.where("key")
+      .between(after,'["reaction",\uffff',false,false)
+      .filter(row=>row.data?.reactorId===self && row.data?.outboundPending===true)
+      .limit(128).primaryKeys();
+    return keys.map(key=>{
+      if(typeof key!=="string")throw new Error("Invalid reaction key");
+      return key;
+    });
+  }, active, async key => {
     if (!active() || typeof key !== "string") return false;
     const row = await dxdb.lifecycle.get(key);
     if (!active() || !row || !isRecoverableReactionRow(row, self)) return false;

@@ -62,3 +62,21 @@ describe("bounded restart reaction recovery", () => {
     expect(seen).toEqual([1,2,3,4]);
   });
 });
+
+import { recoverPagedReactionIntents } from "../reaction-policy";
+it("recovers bounded reaction pages and stops on revoked readiness",async()=>{
+  const keys=Array.from({length:130},(_,i)=>JSON.stringify(["reaction","peer",String(i).padStart(3,"0"),"self"]));
+  const reads:string[]=[];
+  const seen:string[]=[];
+  const read=async(after:string)=>{reads.push(after);return keys.filter(key=>key>after).slice(0,128);};
+  expect(await recoverPagedReactionIntents(read,()=>true,async key=>{seen.push(key);return true;},()=>{})).toBe(130);
+  expect(reads).toEqual(['["reaction",',keys[127]]);
+  expect(seen).toEqual(keys);
+  let active=true;
+  expect(await recoverPagedReactionIntents(async()=>{active=false;return keys.slice(0,128);},()=>active,async()=>{throw Error("stale");},()=>{})).toBe(0);
+});
+it("rejects non-advancing or foreign reaction recovery pages",async()=>{
+  const key='["reaction","peer","id","self"]';
+  await expect(recoverPagedReactionIntents(async()=>[key,key],()=>true,async()=>true,()=>{})).rejects.toThrow();
+  await expect(recoverPagedReactionIntents(async()=>["foreign"],()=>true,async()=>true,()=>{})).rejects.toThrow();
+});

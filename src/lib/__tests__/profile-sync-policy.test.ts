@@ -263,3 +263,18 @@ it("allows a re-added contact to receive the current revision without resetting 
   gate.forget("a");
   expect(gate.begin("a",5,1001)).toBe(true);expect(gate.begin("b",5,1001)).toBe(false);
 });
+
+it("does not release newer same-revision admissions after session or membership replacement",()=>{
+  const gate=new ProfileReconnectGate();
+  const old=gate.claim("peer",5,1000)!;
+  gate.reset();
+  const current=gate.claim("peer",5,1001)!;
+  old.failed();
+  expect(gate.claim("peer",5,1002)).toBeNull();
+  gate.forget("peer");
+  const readded=gate.claim("peer",5,1003)!;
+  current.failed();
+  expect(gate.claim("peer",5,1004)).toBeNull();
+  readded.failed();
+  expect(gate.claim("peer",5,1005)).not.toBeNull();
+});

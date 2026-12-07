@@ -159,10 +159,12 @@ onionOnConnectionChange((peer, connected) => {
     try {
       if(!await historyPeerAllowed(peer))return;
       const state = await getLocalHistoryProtection(peer);
-      if (state.updatedAt === 0 || !reconnectGate.begin(peer, state.updatedAt, Date.now())) return;
+      if (state.updatedAt === 0) return;
+      const claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
+      if(!claim)return;
       try { await publishHistoryProtection(peer, state); }
       catch (error) {
-        reconnectGate.failed(peer, state.updatedAt);
+        claim.failed();
         throw error;
       }
     } catch(error) {
@@ -188,12 +190,14 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
     if (!active() || !rows.length) break;
     after = rows[rows.length - 1].key;
     failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state) => {
+      let claim:ReturnType<ProfileReconnectGate["claim"]>=null;
       try {
         if (!active() || !await historyPeerAllowed(peer) || !active()) return;
-        if (!reconnectGate.begin(peer,state.updatedAt,Date.now())) return;
+        claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
+        if(!claim)return;
         await publishHistoryProtection(peer,state,active);
       } catch (error) {
-        reconnectGate.failed(peer,state.updatedAt);
+        claim?.failed();
         publicationFailed++;
         throw error;
       }

@@ -20,6 +20,7 @@ import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChan
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
+import { watchTransportResume } from "./transport-startup";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { subscribeContactMembershipChanges } from "./contact-membership-policy";
 import { isValidOnion } from "./onion-id";
@@ -378,13 +379,15 @@ async function publishProfileToPeer(peer: string, profile: UserProfile, permitte
     if (await ensureLocalIdentity() !== current.userId ||
         !await hasActiveProfileContact(peer) ||
         !chatAllowsOutbound(await getChatPreferences(peer))) return;
-    if (!active() || !profileReconnectGate.begin(peer, current.updatedAt, Date.now())) return;
+    if (!active()) return;
+    const claim=profileReconnectGate.claim(peer,current.updatedAt,Date.now());
+    if(!claim)return;
     try {
       await onionSendDispatch(peer, {
         type: "profile_update", id: crypto.randomUUID(), profile: makeSharedProfile(current),
       }, true, active);
     } catch (error) {
-      profileReconnectGate.failed(peer, current.updatedAt);
+      claim.failed();
       if(active())throw error;
     }
   });}finally{flight.release();}
@@ -433,9 +436,13 @@ const recoverProfileOnReady = createProfileRecovery(async (owner, active) => {
   if (!active() || !current || current.updatedAt <= 0) return;
   await publishProfilePass(current, active);
 }, () => console.warn("[profile] readiness synchronization deferred"));
+let stopProfileResume:(()=>void)|undefined;
 onionOnStatus(createTorReadinessObserver(owner => {
   profileReconnectGate.reset();
+  stopProfileResume?.();stopProfileResume=undefined;
   recoverProfileOnReady(owner);
+  if(owner && typeof document!=="undefined" && typeof window!=="undefined")
+    stopProfileResume=watchTransportResume(document,window,recoverProfileOnReady.requestCurrent);
 }));
 // A profile edit made while a contact was blocked may have no outbox row.
 // Re-read the current protected revision after explicit unblock; the
@@ -446,8 +453,11 @@ subscribeContactMembershipChanges(({peer,added})=>{
   remoteCache.delete(peer);
   // Durable row remains for monotonic revision authority. Re-added contacts
   // hydrate only through current membership and existing authentication.
-  if(added && subscriptions.has(peer))
-    void hydrateRemoteProfile(peer).catch(()=>console.warn("[profile] re-added contact hydration deferred"));
+  if(added){
+    recoverProfileOnReady.requestCurrent();
+    if(subscriptions.has(peer))
+      void hydrateRemoteProfile(peer).catch(()=>console.warn("[profile] re-added contact hydration deferred"));
+  }
 });
 subscribeOutboundPermissionChanges(recoverProfileOnReady.requestCurrent);
 

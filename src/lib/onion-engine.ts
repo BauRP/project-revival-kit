@@ -407,12 +407,13 @@ async function coverQueueIdle(): Promise<boolean> {
 }
 export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
   if (!active() || !isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isTorPaddingEnabled() ||
-      !coverAttemptBudget.available(performance.now()) || !await coverQueueIdle())
+      !coverAttemptBudget.available(performance.now()))
     return false;
   const owner = selfOnion;
   const epochCurrent = observationEpoch.capture();
   const permitted = () => active() && epochCurrent() && !!owner && selfOnion === owner &&
     isTorPaddingEnabled() && isTorServiceReady(torStatus) && coverTransportIdle();
+  if(!permitted() || !await coverQueueIdle() || !permitted())return false;
   const candidates = coverPeerCandidates(
     [...reachability.keys()].filter(onionIsConnectedTo), owner,
     crypto.getRandomValues(new Uint32Array(1))[0]);
