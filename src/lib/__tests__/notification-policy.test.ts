@@ -148,3 +148,21 @@ it("fails closed on stalled posted-alert reads and ignores late permission",asyn
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+
+it("withdraws at original elapsed deadline after backwards clock correction",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  try{
+    vi.setSystemTime(100_000);const wake=vi.fn();watchNotificationExpiry(101_000,wake);
+    await vi.advanceTimersByTimeAsync(500);vi.setSystemTime(50_000);
+    await vi.advanceTimersByTimeAsync(500);expect(wake).toHaveBeenCalledOnce();
+  }finally{vi.useRealTimers();}
+});
+it("notices forward clock correction within bounded expiry recheck",async()=>{
+  vi.useFakeTimers();
+  try{
+    vi.setSystemTime(100_000);const wake=vi.fn();watchNotificationExpiry(200_000,wake);
+    vi.setSystemTime(210_000);await vi.advanceTimersByTimeAsync(30_000);
+    expect(wake).toHaveBeenCalledOnce();
+  }finally{vi.useRealTimers();}
+});

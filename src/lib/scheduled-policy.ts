@@ -13,6 +13,8 @@ export interface ScheduledRetryState {
   /** Retry a failed authenticated expiry cleanup without reattempting delivery. */
   expiryRetryAt?: number;
   attempts?: number;
+  /** Observed privacy pause, not a failed socket attempt. */
+  privacyPaused?: true;
 }
 export function scheduledWakeAt(
   item: ScheduledRetryState, now = Date.now(),
@@ -57,15 +59,15 @@ export function nextScheduledExpiryRetry<T extends ScheduledRetryState>(item: T,
  * The caller validates persisted rows before passing them here.
  */
 export function retainDueScheduled<T extends ScheduledRetryState & { id: string }>(
-  due: T[], item: T, now: number, limit = 64,
+  due: T[], item: T, now: number, limit = 64, resumePaused = false,
 ): void {
   if (!Number.isSafeInteger(now) || now < 0 ||
       !Number.isSafeInteger(limit) || limit < 1 || limit > 256)
     throw new Error("Invalid due schedule batch");
-  const wake = scheduledMaintenanceWakeAt(item, now);
+  const wake = scheduledSelectionWakeAt(item, now, resumePaused);
   if (wake > now) return;
   const before = (other: T): boolean => {
-    const otherWake = scheduledMaintenanceWakeAt(other, now);
+    const otherWake = scheduledSelectionWakeAt(other, now, resumePaused);
     return wake < otherWake || (wake === otherWake && item.id < other.id);
   };
   const at = due.findIndex(before);
@@ -87,7 +89,7 @@ export function nextScheduledRetry<T extends ScheduledRetryState>(
   const nextAttemptAt = now + delay;
   if (!Number.isSafeInteger(nextAttemptAt))
     throw new Error("Scheduled retry clock overflow");
-  return { ...item, attempts, nextAttemptAt };
+  return { ...item, attempts, nextAttemptAt, ...(item.privacyPaused ? { privacyPaused: undefined } : {}) };
 }
 
 /** A recipient's block is a privacy pause, NOT a failed send.
@@ -95,8 +97,8 @@ export function nextScheduledRetry<T extends ScheduledRetryState>(
  * a block is lifted; never overwrite the original scheduled timestamp.
  */
 export function nextBlockedScheduledCheck<T extends ScheduledRetryState>(
-  item: T, now: number,
-): T & { nextAttemptAt: number } {
+  item: T, now: number, privacyPaused = false,
+): T & { nextAttemptAt: number; privacyPaused?: true } {
   if (!Number.isSafeInteger(now) || now <= 0 ||
       !Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0 ||
       (item.attempts !== undefined &&
@@ -105,7 +107,21 @@ export function nextBlockedScheduledCheck<T extends ScheduledRetryState>(
   const nextAttemptAt = Math.max(item.scheduledAt, now + 60_000);
   if (!Number.isSafeInteger(nextAttemptAt))
     throw new Error("Blocked schedule retry clock overflow");
-  return { ...item, nextAttemptAt };
+  return { ...item, nextAttemptAt, ...(privacyPaused ? { privacyPaused: true as const } : item.privacyPaused ? { privacyPaused: undefined } : {}) };
+}
+
+/** An explicit unblock can shorten only a due privacy pause. This is a
+ * wake hint, never authorization; dispatch still authenticates the row. */
+export function resumePrivacyPausedSchedule<T extends ScheduledRetryState>(item: T, now: number): T | null {
+  if (item.privacyPaused !== true || !Number.isSafeInteger(now) || now <= 0 ||
+      !Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0 || item.scheduledAt > now ||
+      !Number.isSafeInteger(item.nextAttemptAt) || item.nextAttemptAt! <= now ||
+      scheduledExpiryObserved(item, now)) return null;
+  return { ...item, nextAttemptAt: now, privacyPaused: undefined };
+}
+export function scheduledSelectionWakeAt(item: ScheduledRetryState, now: number, resumePaused: boolean): number {
+  const wake = scheduledMaintenanceWakeAt(item, now);
+  return resumePaused && resumePrivacyPausedSchedule(item, now) ? Math.min(now, wake) : wake;
 }
 
 // Android vault encodes a 12-byte IV, dot separator, and AES-GCM payload
@@ -152,7 +168,7 @@ export function validateScheduledItem(item: { id: string; chatId: string; text: 
 export function validateStoredScheduledItem(
   item: {
     id: string; chatId: string; text: string; silent: boolean;
-    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number; deleteAt?: number; expiryRetryAt?: number;
+    scheduledAt: number; createdAt: number; attempts?: number; nextAttemptAt?: number; deleteAt?: number; expiryRetryAt?: number; privacyPaused?: true;
   },
   encrypted: boolean,
 ): void {
@@ -160,6 +176,7 @@ export function validateStoredScheduledItem(
   if (encrypted && (typeof item.text !== "string" || item.text.length > MAX_SEALED_SCHEDULED_TEXT_LENGTH + (item.text.startsWith("TRIVO-SCHEDULED-V1:V2.") ? 3 : 0)))
     throw new Error("Corrupted encrypted scheduled message");
   if (!Number.isSafeInteger(item.createdAt) || item.createdAt <= 0 ||
+      (item.privacyPaused !== undefined && (item.privacyPaused !== true || item.nextAttemptAt === undefined)) ||
       (item.attempts !== undefined &&
         (!Number.isSafeInteger(item.attempts) || item.attempts < 0 || item.attempts > 1000)) ||
       (item.nextAttemptAt !== undefined &&
@@ -205,7 +222,8 @@ export function sameScheduledState(
     current?.deleteAt === expected.deleteAt &&
     current?.attempts === expected.attempts &&
     current?.nextAttemptAt === expected.nextAttemptAt &&
-    current?.expiryRetryAt === expected.expiryRetryAt;
+    current?.expiryRetryAt === expected.expiryRetryAt &&
+    current?.privacyPaused === expected.privacyPaused;
 }
 
 /** Reject permanently undeliverable recipients while preserving the local
@@ -297,6 +315,7 @@ export interface ScheduledDisplayEntry extends ScheduledListEntry {
 /** Shorten a long retry only; preserve the first 30s cooldown, original
  * schedule and expiry. Repeated requests cannot reset the attempts. */
 export function acceleratedScheduledRetry<T extends ScheduledRetryState>(item: T, now: number): T | null {
+  if (item.privacyPaused === true) return resumePrivacyPausedSchedule(item, now);
   const attempts = item.attempts ?? 0, next = item.nextAttemptAt;
   if (!Number.isSafeInteger(now) || now <= 0 ||
       !Number.isSafeInteger(item.scheduledAt) || item.scheduledAt <= 0 || item.scheduledAt > now ||

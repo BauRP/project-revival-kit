@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- Build-594 / `ab80b40d5f6e5a23e916a75f6bdf92a38542a9a2` [success](https://github.com/BauRP/project-revival-kit/actions/runs/47934397931): audit, build, API29/33/35, publish success. Предыдущие ID6 +0,4, ID20 +0,9 и ID4 +1,4 подтверждены в потомке. Текущий A пакет: при явном снятии privacy block существующая очередь ускоряет только аутентифицированные due privacy-paused schedules, сохраняя обычные retry deadlines; ручной ранний повтор доступен после снятия блокировки. ID4 +1,1 п.п. предварительно. ID8: expiry notification clock correction bounded by elapsed deadline and periodic wall-clock recheck, +0,6 п.п. предварительно. Exact CI нового пакета ожидается. Автономный outbound при уничтоженном WebView не завершён; приоритет A сохраняется.
+
 - Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. [Build-587](https://github.com/BauRP/project-revival-kit/actions/runs/47721171076) / `e707d87c4faae014e1146ae11894784ab63447bc` pending на момент входа; Build-586 cancelled. Предыдущий B пакет сохранён. [Build-588](https://github.com/BauRP/project-revival-kit/actions/runs/47721881895) / `2b6c183a271f93308a38fdec28cb7d7405cce73a` pending на момент входа; Build-587 cancelled. Предыдущий A пакет сохранён. [Build-589](https://github.com/BauRP/project-revival-kit/actions/runs/47723275311) / `13610042d07ac6360185ffb1a87e66424e49888a` pending на момент входа; Build-588 cancelled. Предыдущий D/E пакет сохранён. [Build-590](https://github.com/BauRP/project-revival-kit/actions/runs/47724978658) / `0e8540167093a33032fbf6e2fe36d9ec398144ce` pending на момент входа; Build-589 cancelled. Предыдущий A/F пакет сохранён. [Build-591](https://github.com/BauRP/project-revival-kit/actions/runs/47725778564) / `d943e2f19a0e354074bcb83833e98a0fd46741b1` completed/success; накопленные пакеты 573–591 подтверждены в точном потомке. [Build-592](https://github.com/BauRP/project-revival-kit/actions/runs/47844242553) / `1bf5227310181a9f90c6b37d5e01bceb9e49cdf4` completed/success; ID2 +1,3 подтверждён. [Build-593](https://github.com/BauRP/project-revival-kit/actions/runs/47861608197) / `a4c79bba17c8fcb260edf00f7e53841ac4b2fb32` failure: audit/build/API29/API33 success, API35 SDK system image download Premature EOF before emulator launch; publish skipped. ID6 +0,4 и ID20 +0,9 остаются предварительными. Текущий A/B пакет: explicit scheduled-runtime identity admission, suspension before transfer/wipe, management recipient privacy status. ID4 +1,4 п.п. предварительно; ID3 интеграция без начисления. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
 - Этап 1, 80/20: 60% отсутствующие функции + 20% сквозное завершение, 10% исправления + 10% необходимые проверки; безопасность важнее. Действующий контракт и обязательное исполнение ускорения в начале AGENTS2.md. В каждом цикле главный функциональный результат + по возможности 1–2 независимые подзадачи, не завершать после микрофикса. Ниже критерии оставшейся работы, не утверждение, что все перечисленные возможности отсутствуют: сверять код, отмечать реально завершённые критерии, не повторять выполненное.
 - **A. Фоновая доставка (ID 5/4/8/15; ближайший основной функциональный пакет).** Фоновый Tor: единый durable владелец outbound и безопасный переход между WebView/native, restart/retry/ACK без дублей и потерь; отложенная отправка: сохранение исходного ID/срока, отмена и восстановление после прерывания, согласованный background handoff; уведомления: актуальная приватность, mute/block/удаление/одноразовые маркеры и системные разрешения при допустимой фоновой работе; статус Tor: реальные состояния службы/сокета, восстановление, без ложной доставки или presence. Нельзя создавать два конкурирующих источника истины, обещать доставку недоступному peer или обходить Android ограничения. Старт: onion-engine, tor-native, scheduled-policy, notification-policy, NativeInboundQueue/TorOnionService/bridge; сначала изучить владельцев очереди и актуальный контракт. Закрывать части последовательно, не ломать A/B/C общие границы.
@@ -38,22 +40,22 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-592 checkpoint confirmed; integration from 593 + scheduled recovery boundary requires exact CI)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,3%** · 0 (предыдущий pending +0,4% → 99,7%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-594 подтвердил +0,4%)
 
 **5. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **95,0%** · 0
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,0%** · 0 (предыдущий pending +0,9% → 93,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,9%** · 0 (Build-594 подтвердил +0,9%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **81,9%** · 🟩 +1,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 🟩 +1,1% (предв.; 81,9% подтверждено Build-594)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,5%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **70,5%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 🟩 +0,6% (предв.)
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,2%** · 0
@@ -90,7 +92,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-592) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +1,4 п.п. (предв.); ID3 интеграция без начисления. ID6/20 previous pending retained. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-594) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +1,1 п.п., ID8 +0,6 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-08 — возобновление расписания после снятия ограничений и срок уведомлений
+
+- A ID4: mutable privacyPaused retry hint set only after actual denied recipient check, cleared on normal retry or resumption, validated and included in exact-row CAS. Explicit committed unblock wakes existing bounded selector, authenticates selected row, checks current recipient permission and accelerates only due non-expired privacy-paused schedules; ordinary dispatch remains sole sender and rechecks permission. Manual retry uses same authenticated admission. More than 64 candidates fall back to normal wake; no second queue or change to immutable schedule/encryption binding. ID4 +1,1 preliminary.
+- A ID8: active preview expiry uses earlier of wall and initial monotonic deadlines; checks within 30 seconds detect forward corrections independently of stalled storage reads. No guarantee during OS suspension. ID8 +0,6 preliminary.
+- Five focused regression cases added; local dependency runner unavailable, one full exact CI required. Build-594 verified successful; prior increments confirmed. 80/20. No personal-device tasks in engineering backlog.
 
 ## 2026-12-08 — запуск расписания после идентификации и статус паузы отправки
 

@@ -582,3 +582,35 @@ it("distinguishes privacy pause from unavailable recipient evidence",async()=>{
   expect(await readScheduledRecipientState(async()=>false)).toBe("paused");
   expect(await readScheduledRecipientState(async()=>{throw Error("vault");})).toBe("unknown");
 });
+
+
+import { resumePrivacyPausedSchedule, scheduledSelectionWakeAt } from "../scheduled-policy";
+describe("scheduled privacy pause recovery",()=>{
+  const paused=nextBlockedScheduledCheck({id:"paused",scheduledAt:1000,attempts:0},2000,true);
+  it("resumes an explicitly unblocked due schedule without changing identity or attempts",()=>{
+    expect(paused.privacyPaused).toBe(true);
+    expect(scheduledSelectionWakeAt(paused,3000,false)).toBe(62000);
+    expect(scheduledSelectionWakeAt(paused,3000,true)).toBe(3000);
+    const resumed=resumePrivacyPausedSchedule(paused,3000)!;
+    expect(resumed).toMatchObject({id:"paused",scheduledAt:1000,attempts:0,nextAttemptAt:3000});
+    expect(resumed.privacyPaused).toBeUndefined();
+    expect(acceleratedScheduledRetry(paused,3000)).toEqual(resumed);
+    expect(nextScheduledRetry(paused,3000).privacyPaused).toBeUndefined();
+    expect(nextBlockedScheduledCheck(paused,3000).privacyPaused).toBeUndefined();
+  });
+  it("never bypasses normal retry, future schedules or irreversible expiry",()=>{
+    expect(resumePrivacyPausedSchedule({...paused,privacyPaused:undefined},3000)).toBeNull();
+    expect(resumePrivacyPausedSchedule({...paused,scheduledAt:4000},3000)).toBeNull();
+    expect(resumePrivacyPausedSchedule({...paused,deleteAt:2500},3000)).toBeNull();
+    expect(resumePrivacyPausedSchedule({...paused,deleteAt:4000,expiryRetryAt:5000},3000)).toBeNull();
+    const rows:typeof paused[]=[];
+    retainDueScheduled(rows,paused,3000,64,false);expect(rows).toHaveLength(0);
+    retainDueScheduled(rows,paused,3000,64,true);expect(rows).toEqual([paused]);
+  });
+  it("includes privacy hint in exact comparison and rejects malformed hints",()=>{
+    const row={...paused,chatId:"TRIVO_MOCK_PEER_999",text:"private",silent:false,createdAt:500};
+    expect(sameScheduledState(row,{...row,privacyPaused:undefined})).toBe(false);
+    expect(()=>validateStoredScheduledItem(row,false)).not.toThrow();
+    expect(()=>validateStoredScheduledItem({...row,nextAttemptAt:undefined},false)).toThrow();
+  });
+});

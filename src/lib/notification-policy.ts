@@ -97,18 +97,21 @@ export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boo
 }
 
 /** Schedule an expiry recheck while the workspace lives. Long delays are
- * split to respect platform timer limits. No message data is retained. */
+ * bounded to notice forward clock changes; backwards adjustments cannot
+ * extend the original elapsed retention window. No message data retained. */
 export function watchNotificationExpiry(deadline:number, wake:()=>void):()=>void {
   if(!Number.isSafeInteger(deadline)||deadline<=0)throw new Error("Invalid notification expiry");
   let timer:ReturnType<typeof setTimeout>|undefined;
   let stopped=false;
+  const elapsedDeadline=performance.now()+Math.max(0,deadline-Date.now());
+  const remainingTime=()=>Math.min(deadline-Date.now(),elapsedDeadline-performance.now());
   const tick=()=>{
     if(stopped)return;
-    const remaining=deadline-Date.now();
+    const remaining=remainingTime();
     if(remaining<=0){stopped=true;timer=undefined;wake();return;}
-    timer=setTimeout(tick,Math.min(remaining,2_147_483_647));
+    timer=setTimeout(tick,Math.max(1,Math.min(Math.ceil(remaining),30_000)));
   };
-  timer=setTimeout(tick,Math.max(0,Math.min(deadline-Date.now(),2_147_483_647)));
+  timer=setTimeout(tick,Math.max(0,Math.min(Math.ceil(remainingTime()),30_000)));
   return ()=>{stopped=true;if(timer!==undefined)clearTimeout(timer);};
 }
 

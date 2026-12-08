@@ -1,11 +1,11 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState, resumePrivacyPausedSchedule, scheduledSelectionWakeAt } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
 import { reserveScheduledCancellation } from "./scheduled-cancellation";
-import { subscribePrivacyChanges } from "./privacy-change-signal";
+import { subscribePrivacyChanges, subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
 // Local outbox for Scheduled Send (Turn 2).
 //
@@ -33,6 +33,7 @@ export interface ScheduledItem {
   attempts?: number; // retained across retries; never reset the scheduled item
   nextAttemptAt?: number; // separate from immutable scheduledAt
   expiryRetryAt?: number; // maintenance retry only; not authenticated delivery metadata
+  privacyPaused?: true; // mutable retry hint, never authorization
 }
 
 // false means admission changed before durable handoff; retain the schedule.
@@ -51,6 +52,8 @@ let migrationRunning = false;
 let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let stopResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
+let stopPermissionWake: (() => void) | null = null;
+let permissionWakePending = false;
 // All fire/cancel operations in the same WebView serialize through this mutex.
 let mutationTail: Promise<void> = Promise.resolve();
 const scheduleListeners = new Set<() => void>();
@@ -314,7 +317,7 @@ export async function listOutbox(): Promise<ScheduledItem[]> {
  * We scan every row so retry timestamps (not just the scheduledAt index)
  * determine which entries are actually due.
  */
-async function dueScheduledBatch(now: number, limit = 64): Promise<ScheduledItem[]> {
+async function dueScheduledBatch(now: number, limit = 64, resumePaused = false): Promise<ScheduledItem[]> {
   const db = await openDB();
   return new Promise<ScheduledItem[]>((resolve, reject) => {
     const due: ScheduledItem[] = [];
@@ -328,7 +331,7 @@ async function dueScheduledBatch(now: number, limit = 64): Promise<ScheduledItem
         const item = cursor.value as ScheduledItem;
         if (classifyScheduledRow(item, isNative()) === "ready" &&
             writeCooldown.remaining(item, performance.now()) === 0)
-          retainDueScheduled(due, item, now, limit);
+          retainDueScheduled(due, item, now, limit, resumePaused);
         cursor.continue();
       } catch (error) {
         failure = error;
@@ -502,12 +505,14 @@ async function fireDue() {
   timer = null;
   try {
   const now = Date.now();
-  const items = await dueScheduledBatch(now);
+  const resumePaused = permissionWakePending;
+  permissionWakePending = false;
+  const items = await dueScheduledBatch(now, 64, resumePaused);
   for (const item of items) {
     if (closed || !runtime.active || batchHold.held) break;
-    if (scheduledMaintenanceWakeAt(item, now) > now) break;
+    if (scheduledSelectionWakeAt(item, now, resumePaused) > now) break;
     // A backwards clock adjustment during a long batch must not release future items.
-    if (scheduledMaintenanceWakeAt(item) > Date.now()) continue;
+    if (scheduledSelectionWakeAt(item, Date.now(), resumePaused) > Date.now()) continue;
     let authenticatedExpiry = false;
     const signal = attemptLease.begin(item);
     try {
@@ -518,7 +523,7 @@ async function fireDue() {
           "readonly", (store) => store.get(item.id) as IDBRequest<ScheduledItem | undefined>,
         );
         if (!current || !sameScheduledState(item, current) ||
-            scheduledMaintenanceWakeAt(current) > Date.now()) return;
+            scheduledSelectionWakeAt(current, Date.now(), resumePaused) > Date.now()) return;
         // A legacy WebView or interrupted migration can leave a new plaintext
         // entry after startup. Do not dispatch it or treat migration as done.
         if (classifyScheduledRow(current, isNative()) !== "ready") {
@@ -553,6 +558,18 @@ async function fireDue() {
           return;
         }
         if (closed || !runtime.active || signal.aborted) return;
+        // Resume only an authenticated, currently permitted privacy-paused
+        // row by exact CAS. Normal dispatch rechecks all admission rules.
+        if (scheduledMaintenanceWakeAt(current) > Date.now()) {
+          if (!resumePaused || !resumePrivacyPausedSchedule(current, Date.now()) ||
+              !await scheduledRecipientAvailable(current.chatId) || closed || !runtime.active || signal.aborted) return;
+          await updateScheduledIfCurrent(current, (store, latest) => {
+            if (closed || !runtime.active || signal.aborted) return;
+            const resumed = resumePrivacyPausedSchedule(latest, Date.now());
+            if (resumed) store.put(resumed);
+          });
+          return;
+        }
 
         // Decryption and identity initialization can take time. Recheck the
         // durable row and block setting as close to dispatch as possible.
@@ -568,7 +585,7 @@ async function fireDue() {
           if (closed || signal.aborted || await retireExpired()) return false;
           if (!allowed) {
             await updateScheduledIfCurrent(current, (store, row) => {
-              store.put(nextBlockedScheduledCheck(row, Date.now()));
+              store.put(nextBlockedScheduledCheck(row, Date.now(), true));
             });
             return false;
           }
@@ -661,7 +678,8 @@ async function fireDue() {
   }
   } finally {
     firingDue = false;
-    scheduleNextWake();
+    if (permissionWakePending && !closed && runtime.active && !batchHold.held) wakeScheduledOutbox();
+    else scheduleNextWake();
   }
 }
 
@@ -693,6 +711,8 @@ export async function suspendScheduledOutboxForTransfer():Promise<void>{
   runtime.revoke();
   attemptLease.stop();
   stopPrivacyWake?.(); stopPrivacyWake = null;
+  stopPermissionWake?.(); stopPermissionWake = null;
+  permissionWakePending = false;
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
   if (timer) { clearTimeout(timer); timer = null; }
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
@@ -783,6 +803,11 @@ export function startScheduledOutbox():void{
   // A committed block/unblock preference wakes due work, but cannot reset
   // the stored retry deadline or bypass the authenticated send admission.
   stopPrivacyWake = subscribePrivacyChanges(wakeScheduledOutbox);
+  stopPermissionWake = subscribeOutboundPermissionChanges(() => {
+    if (closed || !runtime.active) return;
+    permissionWakePending = true;
+    wakeScheduledOutbox();
+  });
 }
 
 /** Read a bounded metadata page in scheduled-time order. No decryption and
