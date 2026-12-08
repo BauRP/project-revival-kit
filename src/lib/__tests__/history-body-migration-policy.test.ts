@@ -125,3 +125,22 @@ it("never exposes an edit after its exact parent or revision changes",()=>{
   expect(mayExposeLifecycleSnapshot(row,row,message,undefined,undefined)).toBe(false);
   expect(mayExposeLifecycleSnapshot(edit,edit,message,message,undefined)).toBe(false);
 });
+
+
+it("seals blank privacy-sensitive and consumed rows during normal write and legacy migration",async()=>{
+  const k=await key();
+  const blank:StoredMessage={id:"blank",from:"a",to:"b",text:"",timestamp:100,status:"read"};
+  expect(needsMessageBodyMigration(blank)).toBe(false);
+  for(const flags of [{oneTimeConsumed:true},{oneTimeView:true},{silent:true},{roundVideo:true},{deleteAt:Date.now()+60000}]){
+    const row={...blank,...flags};
+    expect(needsMessageBodyMigration(row)).toBe(true);
+    const prepared=await prepareMessageBody(row,async()=>k);
+    expect(await openMessageBody(prepared,async()=>k)).toEqual(row);
+    const migrated=migratedMessageBody(row,prepared,row,false)!;
+    expect(await openMessageBody(migrated,async()=>k)).toEqual(row);
+    expect(needsMessageBodyMigration(migrated)).toBe(false);
+  }
+  const consumed={...blank,oneTimeConsumed:true};
+  const sealed=await prepareMessageBody(consumed,async()=>k);
+  await expect(openMessageBody({...sealed,oneTimeConsumed:false},async()=>k)).rejects.toThrow();
+});

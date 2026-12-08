@@ -127,6 +127,14 @@ async function verifyAttachmentBinding(row: StoredMessage,value: unknown): Promi
     throw new Error("Protected message attachment metadata mismatch");
 }
 
+/** Empty consumed or retention-sensitive rows still carry authenticated
+ * privacy authority even after their attachment has been cleared. */
+export function hasPrivateMessageBodyFields(row:StoredMessage):boolean{
+  return row.text!=="" || row.caption!==undefined || !!row.media ||
+    row.deleteAt!=null || row.oneTimeConsumed===true || row.oneTimeView===true ||
+    row.silent===true || row.roundVideo===true;
+}
+
 export async function prepareMessageBody(
   row: StoredMessage, acquire = bodyKey,
 ): Promise<StoredMessage> {
@@ -138,7 +146,7 @@ export async function prepareMessageBody(
       (row.caption !== undefined && (typeof row.caption !== "string" || row.caption.length > 10_000)))
     throw new Error("Invalid private message body");
   // An attachment-only message still has private retention/view policy.
-  if (row.text === "" && row.caption === undefined && !row.media) return row;
+  if (!hasPrivateMessageBodyFields(row)) return row;
   const key = await acquire();
   if (!key) return row;
   const payload = JSON.stringify([row.from, row.to, row.timestamp,

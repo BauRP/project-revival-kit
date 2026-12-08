@@ -32,11 +32,15 @@ export function encryptedArchiveFingerprint(archive: string): string {
 
 /** Local-only crash checkpoint; no secrets, file path or plaintext history. */
 export const TRANSFER_CHECKPOINT_KEY="backup-transfer-checkpoint-v1";
+export const TRANSFER_FINISH_STEPS=["preferences","expiry","profile","organization","complete"] as const;
+export type TransferFinishStep=typeof TRANSFER_FINISH_STEPS[number];
 export interface TransferCheckpoint{
   version:1;
   archive:string;
   original:string;
   phase:"prepared"|"committed";
+  /** Optional for existing V1 checkpoints. Only committed history may advance. */
+  nextStep?:TransferFinishStep;
 }
 export function readTransferCheckpoint(value:unknown):TransferCheckpoint|undefined{
   if(value===undefined)return undefined;
@@ -44,10 +48,33 @@ export function readTransferCheckpoint(value:unknown):TransferCheckpoint|undefin
     throw new Error("Invalid account recovery checkpoint");
   const row=value as Record<string,unknown>;
   const digest=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9+/]{86}==$/.test(v);
-  if(Object.keys(row).length!==4||row.version!==1||!digest(row.archive)||!digest(row.original)||
-    (row.phase!=="prepared"&&row.phase!=="committed"))
+  const keys=Object.keys(row);
+  if(keys.some(key=>!["version","archive","original","phase","nextStep"].includes(key))||
+    row.version!==1||!digest(row.archive)||!digest(row.original)||
+    (row.phase!=="prepared"&&row.phase!=="committed")||
+    (Object.prototype.hasOwnProperty.call(row,"nextStep") &&
+      (row.phase!=="committed" || !TRANSFER_FINISH_STEPS.some(step=>step===row.nextStep))))
     throw new Error("Invalid account recovery checkpoint");
   return row as unknown as TransferCheckpoint;
+}
+/** Resume only the next unfinished stage. Advance the durable checkpoint
+ * after successful work, never before it. If a write fails, the caller may
+ * safely replay that same idempotent stage on the next recovery attempt. */
+export async function resumeCommittedTransfer(
+  initial:TransferCheckpoint,
+  actions:Record<Exclude<TransferFinishStep,"complete">,()=>Promise<unknown>>,
+  persist:(expected:TransferCheckpoint,next:TransferCheckpoint)=>Promise<void>,
+):Promise<TransferCheckpoint>{
+  let current=readTransferCheckpoint(initial);
+  if(!current||current.phase!=="committed")throw new Error("History recovery not committed");
+  for(;;){
+    const step=current.nextStep??"preferences";
+    if(step==="complete")return current;
+    await actions[step]();
+    const next:TransferCheckpoint={...current,nextStep:TRANSFER_FINISH_STEPS[TRANSFER_FINISH_STEPS.indexOf(step)+1]};
+    await persist(current,next);
+    current=next;
+  }
 }
 export function transferIdentityFingerprint(identity:{signing:{publicKey:string};exchange:{publicKey:string}}):string{
   if(typeof identity.signing?.publicKey!=="string"||!identity.signing.publicKey||

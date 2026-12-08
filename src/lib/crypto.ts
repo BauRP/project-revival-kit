@@ -3,6 +3,7 @@ import nacl from "tweetnacl";
 import { encodeBase64, decodeBase64, encodeUTF8, decodeUTF8 } from "tweetnacl-util";
 import { dbGetStrict, dbPutStrict, dbCountStrict, dbHasKeyPrefixStrict } from "./storage";
 import { assertCanGenerateNewIdentity, assertNoPriorIdentityEvidence } from "./identity-bootstrap-policy";
+import { TRANSFER_CHECKPOINT_KEY } from "./backup-transfer-retry";
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./platform";
 
@@ -188,12 +189,13 @@ async function loadOrCreateIdentity(): Promise<IdentityKeys> {
   }
   // Do not treat a malformed primary identity record or independently
   // committed profile/privacy settings as a truly new installation.
-  const [legacyProfile,sealedProfile,hasPrivacySettings] = await Promise.all([
+  const [legacyProfile,sealedProfile,hasPrivacySettings,recoveryCheckpoint] = await Promise.all([
     dbGetStrict<unknown>("settings","my-profile-v1"),
     dbGetStrict<unknown>("settings","my-profile-sealed-v1"),
     dbHasKeyPrefixStrict("settings","chat-preferences-"),
+    dbGetStrict<unknown>("settings",TRANSFER_CHECKPOINT_KEY),
   ]);
-  assertNoPriorIdentityEvidence(existing,[legacyProfile,sealedProfile],hasPrivacySettings);
+  assertNoPriorIdentityEvidence(existing,[legacyProfile,sealedProfile],hasPrivacySettings,recoveryCheckpoint);
   // A wiped identity record (or lost Android Keystore) is NOT a new user.
   // Only an actually empty installation may generate a fresh onion address.
   // Check both current Dexie and legacy stores without reading message text.
@@ -227,8 +229,11 @@ async function loadOrCreateIdentity(): Promise<IdentityKeys> {
   const identity = validateIdentityKeys(await generateIdentityKeysAsync());
   // Another bootstrap may have committed a key while the worker generated
   // this candidate. Never overwrite that key using a stale empty read.
-  if(await dbGetStrict<unknown>("identity","keys")!==undefined)
-    throw new Error("Identity changed during bootstrap; retry");
+  const [latestIdentity,latestRecovery]=await Promise.all([
+    dbGetStrict<unknown>("identity","keys"),dbGetStrict<unknown>("settings",TRANSFER_CHECKPOINT_KEY),
+  ]);
+  if(latestIdentity!==undefined||latestRecovery!==undefined)
+    throw new Error("Identity or recovery state changed during bootstrap; retry");
   if (isNative()) {
     const wrapped = await wrapIdentity(identity);
     await vault.saveIdentity({ sealed: wrapped.sealed });

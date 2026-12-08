@@ -12,7 +12,7 @@ import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { exportDexieDump, importDexieDump, type DexieDump } from "./dexie-db";
 import { isNative } from "./platform";
 import { encryptBackupV2, decryptBackupV2, type BackupEnvelopeV2 } from "./backup-crypto";
-import { encryptedArchiveFingerprint, readTransferCheckpoint, transferIdentityFingerprint, TRANSFER_CHECKPOINT_KEY, type TransferCheckpoint } from "./backup-transfer-retry";
+import { encryptedArchiveFingerprint, readTransferCheckpoint, transferIdentityFingerprint, resumeCommittedTransfer, TRANSFER_CHECKPOINT_KEY, type TransferCheckpoint } from "./backup-transfer-retry";
 import { dbGetStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict } from "./storage";
 import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice, stopIdentityTransferTransport } from "./identity-transfer";
@@ -278,12 +278,16 @@ async function readEncryptedBackup(
   };
   const finishCommittedTransfer = async (): Promise<{identityChanged:true}> => {
     try {
-      // All these operations already use monotonic/idempotent merge policies.
-      // Never re-install the identity or re-import history on this retry path.
-      await restorePortableChatPreferences(chatPreferences);
-      await purgeExpiredLocalMessages();
-      if (localProfile) await restoreMyProfileFromBackup(localProfile);
-      await restoreOrganization();
+      // Each completed ancillary stage advances the same durable CAS
+      // checkpoint. A restart resumes the next unfinished stage instead of
+      // repeating all previous private-settings and profile writes.
+      if(!pendingTransfer)throw new Error("Account recovery checkpoint missing");
+      await resumeCommittedTransfer(pendingTransfer,{
+        preferences:()=>restorePortableChatPreferences(chatPreferences),
+        expiry:()=>purgeExpiredLocalMessages(),
+        profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
+        organization:restoreOrganization,
+      },persistTransferCheckpoint);
       await clearTransferCheckpoint();
     } catch (error) {
       throw new BackupTransferIncompleteError(error);
@@ -291,7 +295,7 @@ async function readEncryptedBackup(
     return { identityChanged: true };
   };
   const commitTransferHistory=async(expected:TransferCheckpoint)=>{
-    await persistTransferCheckpoint(expected,{...expected,phase:"committed"});
+    await persistTransferCheckpoint(expected,{...expected,phase:"committed",nextStep:"preferences"});
   };
   if (retry) {
     if (!backedUpIdentity) throw new Error("Pending recovery archive has no identity");

@@ -26,7 +26,7 @@ export function assertCanGenerateNewIdentity(counts: IdentityBootstrapCounts): v
 
 /** A retained identity/settings record is evidence even if its payload is
  * damaged or the conversation tables have become empty. */
-export function assertNoPriorIdentityEvidence(identity: unknown, profiles: readonly unknown[], hasPrivacySettings: boolean): void {
-  if (identity!==undefined || profiles.some(value=>value!==undefined) || hasPrivacySettings!==false)
+export function assertNoPriorIdentityEvidence(identity: unknown, profiles: readonly unknown[], hasPrivacySettings: boolean, recoveryCheckpoint: unknown = undefined): void {
+  if (identity!==undefined || profiles.some(value=>value!==undefined) || hasPrivacySettings!==false || recoveryCheckpoint!==undefined)
     throw new Error("Existing Trivo identity or private settings detected; replacement identity was NOT generated.");
 }

@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-598](https://github.com/BauRP/project-revival-kit/actions/runs/48154849438) / `d96f09efee0839d103582a88d19b39f452baa02f` queued at entry; previous increments remain preliminary. B package: committed identity transfer now resumes from durable CAS ancillary stage (preferences, expiry, profile, organization, complete); compatible V1 checkpoint, each stage advances only after success. ID3 integration at 99,9%, no premature closure. Identity bootstrap blocks replacement if recovery checkpoint survives and rechecks before write, ID2 +0,9 preliminary. Blank consumed/retention-sensitive message rows now use existing authenticated body and migration predicate, ID6 +0,2 (99,9), ID20 +0,8, ID14 +0,5 preliminary. No new schema, queue or permissions; exact CI pending. Full cross-store atomicity and closed-WebView sender remain open. 80/20.
+
 - [Build-597](https://github.com/BauRP/project-revival-kit/actions/runs/48056916583) / `d6b17ee68afd3209e697795d0b286375bc36d7eb` failure: audit success; unit 1094 passed / 1 failed, exact test expected fresh read after only one microtask instead of settled native promise. Corrected test synchronization without weakening assertions; all previous ID15 +1,4 / ID10 +0,8 / ID16 +0,7 remain preliminary until exact descendant CI. New A package: verified network session carried across JS/native send and probe, rejects changed session before socket admission and ignores stale result as presence evidence; bounded per-peer probe coalescing. ID5 +0,8 п.п., ID15 +0,9 п.п. preliminary. Autonomous closed-WebView outbound remains open. No second queue. 80/20, exact CI pending.
 
 - [Build-596](https://github.com/BauRP/project-revival-kit/actions/runs/47964126867) / `ba134c85c2ea9ff7abb2ee64a03586253922bff2` completed/success; ID5 +1,0 и ID9 +0,9 подтверждены. Новый A/C/F пакет: bounded single-flight native Tor status read (5 s, stale reply discarded), ID15 +1,4 п.п.; profile broadcast coalesces active/older duplicate revisions, ID10 +0,8 п.п.; optional cover traffic yields to clock-stranded real retry rows, ID16 +0,7 п.п. Все приросты preliminary, exact CI ожидается. Общая оценка 99,8% без повышения. Autonomous outbound with destroyed WebView remains open; no second durable owner.
@@ -43,16 +45,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-592 checkpoint confirmed; integration from 593 + scheduled recovery boundary requires exact CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (new ancillary-stage recovery; full integration not closed)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-594 подтвердил +0,4%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 🟩 +0,2% (предв.)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 🟩 +0,8% (предв.; 96,0% подтверждено Build-596)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (предыдущие +0,8% ожидают CI)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,9%** · 0 (Build-594 подтвердил +0,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 🟩 +0,8% (предв.)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 0 (Build-595 подтвердил +1,1%)
@@ -63,11 +65,11 @@
 **9. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 0 (Build-595 подтвердил +0,6%)
 
-**10. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,2%** · 0
+**10. Локальная БД и ключи**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 🟩 +0,9% (предв.)
 
-**11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,0%** · 0 (Build-592 подтвердил +1,3%)
+**11. Одноразовые вложения**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 🟩 +0,5% (предв.)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65,1%** · 0
@@ -79,7 +81,7 @@
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (предыдущие +0,8% ожидают CI после Build-597)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 🟩 +0,9% (предв.; предыдущие +1,4% также ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 0 (предыдущие +2,3% ожидают CI)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 0 (Build-596 подтвердил +0,9%)
@@ -96,9 +98,16 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,8 п.п., ID15 +0,9 п.п. (предв.); Build-597 prior gains remain pending. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,9, ID6 +0,2, ID20 +0,8, ID14 +0,5 п.п. (предв.); ID3 integration without increment; previous gains pending. Общий показатель не увеличен.
+
+## 2026-12-09 — этапы восстановления аккаунта и защита пустых приватных сообщений
+
+- B ID3: optional V1 nextStep checkpoint only on committed history; resume each ancillary stage from durable CAS, advance only after successful operation; complete only clears checkpoint. Legacy committed records start at preferences. Interrupted stage may replay via existing monotonic/idempotent merges; not a full cross-store atomic transaction. ID3 remains 99,9.
+- B ID2: any retained transfer checkpoint (even damaged) prevents generating a replacement identity; recheck before first durable identity write. +0,9 preliminary.
+- B ID6/20/14: use existing body encryption for empty rows carrying true privacy flags, deadline or irreversible consumption; incremental migration uses same predicate. No new ciphertext format. Plain empty rows and built-in welcome retain existing behavior. ID6 +0,2, ID20 +0,8, ID14 +0,5 preliminary.
+- Four targeted tests added. Build-598 queued at entry, new CI pending; local full dependency runner unavailable. No personal-device tasks, paused directions unchanged. Full cross-store atomicity remains open.
 
 ## 2026-12-09 — согласованная сессия Tor и независимые проверки связи
 

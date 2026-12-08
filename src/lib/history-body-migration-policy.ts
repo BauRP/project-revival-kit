@@ -3,7 +3,7 @@
  * always supplies mutable flags, delivery state and attachment metadata.
  */
 import type { StoredMessage, LifecycleRecord } from "./dexie-db";
-import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sameMessageMediaTransition, needsProtectedBodyUpgrade, openMessageBody } from "./protected-message-body";
+import { hasProtectedMessageBody, sameMessageBody, sameMessagePrivacyBinding, sameMessageMediaTransition, needsProtectedBodyUpgrade, openMessageBody, hasPrivateMessageBodyFields } from "./protected-message-body";
 import { hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
 import { isBuiltInWelcomeMessage } from "./transfer-pristine-policy";
 import { isMessageWithinRetention } from "./message-retention";
@@ -14,7 +14,7 @@ export function needsMessageBodyMigration(row: StoredMessage): boolean {
     !(isBuiltInWelcomeMessage(row) && row.caption === undefined && !row.media) &&
     typeof row.text === "string" && row.text.length <= 200_000 &&
     (row.caption === undefined || (typeof row.caption === "string" && row.caption.length <= 10_000)) &&
-    (row.text.length > 0 || typeof row.caption === "string" || !!row.media) &&
+    hasPrivateMessageBodyFields(row) &&
     isMessageWithinRetention(row);
 }
 export function migratedMessageBody(

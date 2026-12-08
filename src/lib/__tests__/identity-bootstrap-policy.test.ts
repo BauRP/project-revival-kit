@@ -25,3 +25,10 @@ it("blocks key replacement when damaged identity metadata or profile/privacy set
   expect(()=>assertNoPriorIdentityEvidence(undefined,[],true)).toThrow("NOT generated");
   expect(()=>assertCanGenerateNewIdentity({...fresh(),nativeAcks:1})).toThrow("NOT generated");
 });
+
+
+it("never generates a replacement identity while any account recovery checkpoint survives",()=>{
+  for(const checkpoint of [null,false,{}, {phase:"prepared"}, {phase:"committed",nextStep:"complete"}])
+    expect(()=>assertNoPriorIdentityEvidence(undefined,[],false,checkpoint)).toThrow("NOT generated");
+  expect(()=>assertNoPriorIdentityEvidence(undefined,[],false,undefined)).not.toThrow();
+});
