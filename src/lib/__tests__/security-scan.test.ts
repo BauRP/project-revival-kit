@@ -566,3 +566,14 @@ it("checks FLAC STREAMINFO directly and after a large ID3 tag without decoding",
   const rate=data.slice();rate[18]=0;rate[19]=0;rate[20]&=15;
   expect(await scan(rate)).toBe(false);
 });
+
+
+it("checks actual MPEG audio after a bounded large ID3 tag and rejects metadata-only files",async()=>{
+  const tag=new Uint8Array(3010);tag.set([73,68,51,4,0,0,0,0,23,56]);
+  const good=new Uint8Array([0xff,0xfb,0x90,0x64,0,0]);
+  const scan=async(parts:BlobPart[])=>(await inspectAttachmentBlob("music.mp3","audio/mpeg",new Blob(parts))).safe;
+  expect(await scan([tag.buffer,good.buffer])).toBe(true);
+  expect(await scan([tag.buffer])).toBe(false);
+  expect(await scan([tag.buffer,new Uint8Array([1,2,3,4]).buffer])).toBe(false);
+  expect(await scan([good.buffer])).toBe(true);
+});

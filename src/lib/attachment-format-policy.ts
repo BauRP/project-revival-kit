@@ -240,7 +240,8 @@ export type AttachmentChecksumRange=
   | {offset:number;length:number;crc:number;kind:"ogg"|"7z"}
   | {offset:number;length:number;kind:"xz"}
   | {offset:number;length:number;kind:"gzip";fileSize:number}
-  | {offset:number;length:number;kind:"flac"};
+  | {offset:number;length:number;kind:"flac"}
+  | {offset:number;length:number;kind:"mpeg"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -260,6 +261,15 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     if(start+42>size)return {offset:0,length:Math.min(size,42),kind:"flac"};
     return {offset:start,length:42,kind:"flac"};
   }
+  if(family==="mpeg" && matchesFamily("mpeg",header,size)){
+    // ID3 alone is metadata, not audio. A bounded direct read at the end
+    // of the declared tag verifies the first MPEG frame without decoding.
+    const tagged=header[0]===73&&header[1]===68&&header[2]===51;
+    const start=tagged?10+header[6]*2097152+header[7]*16384+header[8]*128+header[9]+
+      (header[3]===4&&(header[5]&16)!==0?10:0):0;
+    if(start+4>size)return {offset:size,length:0,kind:"mpeg"};
+    return {offset:start,length:4,kind:"mpeg"};
+  }
   if(family==="gzip" && matchesFamily("gzip",header,size))
     return {offset:0,length:Math.min(size,65536),kind:"gzip",fileSize:size};
   if(family==="xz" && matchesFamily("xz",header,size)){
@@ -276,6 +286,7 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
   if(bytes.length!==range.length || bytes.length>65536)return false;
   if(range.kind==="flac")return matchesFlacStreamInfo(bytes);
+  if(range.kind==="mpeg")return bytes.length===4&&matchesFamily("mpeg",bytes);
   if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);
   if(range.kind==="xz"){
     // XZ allows concatenated streams and zero stream padding in multiples

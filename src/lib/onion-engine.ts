@@ -45,7 +45,7 @@ import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation, revokedContactDispatchShouldWait } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
-import { textOutboxDisposition, PeerRetryWindow, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
+import { textOutboxDisposition, PeerRetryWindow, isTorRetryDue, TOR_RETRY_MAX_MS, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
 import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle, inboundCoverIdle } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
@@ -96,7 +96,7 @@ const ONLINE_TTL_MS = 30_000;
 const BLOB_REQUEST_TIMEOUT_MS = 120_000;
 /** Re-send an un-ACKed frame after this long (exponential up to MAX). */
 const RETRY_BASE_MS = 15_000;
-const RETRY_MAX_MS = 5 * 60_000;
+const RETRY_MAX_MS = TOR_RETRY_MAX_MS;
 
 // ─── Inner (decrypted) frame model ───────────────────────────
 
@@ -999,7 +999,7 @@ async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
   await peerRetryWindow.run(peer, queue, active, async item => {
     const current = await dxdb.outbox.get(item.id);
     if (!current || current.peer !== peer ||
-        (dueOnly && current.nextAttemptAt > Date.now())) return "skipped";
+        (dueOnly && !isTorRetryDue(current, Date.now()))) return "skipped";
     if (revokedContactDispatchShouldWait(current.kind, revocation) ||
         await shouldPauseBlockedUserDispatch(peer, current.kind)) return "skipped";
     if (!active()) return "skipped";
@@ -1028,17 +1028,22 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
   // Each of the three existing workers reads its own bounded retry page
   // after obtaining the peer lane, so a reconnect cannot stale its cursor.
   const byPeer=new Map<string,number>();
-  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each(row=>{
-    if(!allowed())return;
+  const collect=(row:OutboxRecord)=>{
+    if(!allowed()||!isTorRetryDue(row,now))return;
     const prior=byPeer.get(row.peer);
     if(prior===undefined||row.createdAt<prior)byPeer.set(row.peer,row.createdAt);
-  });
+  };
+  // Two disjoint index ranges: ordinary due frames and anomalous deadlines
+  // beyond the maximum retry delay. No mutation or early send of normal rows.
+  await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).each(collect);
+  if(!allowed())return;
+  await dxdb.outbox.where("nextAttemptAt").above(now+TOR_RETRY_MAX_MS).each(collect);
   if(!allowed())return;
   const peers=[...byPeer.keys()].sort((a,b)=>byPeer.get(a)!-byPeer.get(b)!);
   await peerOutboxDrain.drain(peers, async peer=>{
     const selection=peerRetryWindow.select(peer);
     await dxdb.outbox.where("peer").equals(peer).each(row=>{
-      if(allowed()&&row.nextAttemptAt<=now)selection.offer(row);
+      if(allowed()&&isTorRetryDue(row,now))selection.offer(row);
     });
     if(allowed())await retryPeerItems(peer,selection.items(),allowed,true);
   },

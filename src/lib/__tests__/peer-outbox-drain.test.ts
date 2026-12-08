@@ -72,3 +72,16 @@ describe("poll recovery while reconnect lanes are occupied", () => {
     expect(work).not.toHaveBeenCalled();
   });
 });
+
+
+it("uses free capacity for independent peers instead of waiting twice for an existing reconnect",async()=>{
+  const gate=new PeerOutboxDrain(2), slow=deferred(), fast=deferred();
+  const existing=gate.run("slow",()=>slow.promise,()=>true);
+  const seen:string[]=[];
+  const task=gate.drain(["slow","next","last"],async peer=>{
+    seen.push(peer);if(peer==="last")fast.release();
+  },()=>true,()=>{});
+  await fast.promise;expect(seen).toEqual(["next","last"]);
+  slow.release();await Promise.all([existing,task]);
+  expect(gate.activeFlights).toHaveLength(0);
+});

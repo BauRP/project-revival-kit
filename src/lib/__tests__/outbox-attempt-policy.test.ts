@@ -97,3 +97,16 @@ it("wraps when only rows before the retry cursor remain",async()=>{
   expect(second.items().map(row=>row.id)).toEqual(rows.slice(0,10).map(row=>row.id));
   expect(second.oldest?.id).toBe("0");
 });
+
+
+import { isTorRetryDue, TOR_RETRY_MAX_MS } from "../outbox-attempt-policy";
+it("recovers plausible stranded Tor retries after a large backwards clock correction",()=>{
+  const now=100_000, later=now+86_400_000;
+  expect(isTorRetryDue({updatedAt:later,nextAttemptAt:later+15000},now)).toBe(true);
+  expect(isTorRetryDue({updatedAt:later,nextAttemptAt:later},now)).toBe(true);
+  expect(isTorRetryDue({updatedAt:now,nextAttemptAt:now+TOR_RETRY_MAX_MS},now)).toBe(false);
+  expect(isTorRetryDue({updatedAt:now,nextAttemptAt:now+TOR_RETRY_MAX_MS+1},now)).toBe(false);
+  expect(isTorRetryDue({updatedAt:later,nextAttemptAt:later+TOR_RETRY_MAX_MS+1},now)).toBe(false);
+  expect(isTorRetryDue({updatedAt:now,nextAttemptAt:NaN},now)).toBe(false);
+  expect(isTorRetryDue({updatedAt:now-100,nextAttemptAt:now},now)).toBe(true);
+});

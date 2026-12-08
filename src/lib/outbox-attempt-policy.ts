@@ -4,6 +4,17 @@ import type { StoredMessage } from "./dexie-db";
 /** Local skips are not transport failures. In particular they must not
  * starve later control frames addressed to the same peer. */
 export type OutboxAttemptOutcome = "sent" | "failed" | "skipped";
+export const TOR_RETRY_MAX_MS = 5 * 60_000;
+/** Normal retry deadlines are respected. A clock set far backwards can
+ * otherwise strand an already persisted frame for days. Only plausible
+ * timestamps from the existing bounded retry writer qualify for recovery. */
+export function isTorRetryDue(row: {nextAttemptAt:number;updatedAt:number}, now:number):boolean {
+  if(!Number.isSafeInteger(now)||now<0||!Number.isSafeInteger(row.nextAttemptAt)||row.nextAttemptAt<0)return false;
+  if(row.nextAttemptAt<=now)return true;
+  return row.nextAttemptAt-now>TOR_RETRY_MAX_MS &&
+    Number.isSafeInteger(row.updatedAt)&&row.updatedAt>now &&
+    row.nextAttemptAt>=row.updatedAt && row.nextAttemptAt-row.updatedAt<=TOR_RETRY_MAX_MS;
+}
 export function shouldStopPeerDrain(outcome: OutboxAttemptOutcome): boolean {
   return outcome === "failed";
 }

@@ -33,13 +33,19 @@ export class PeerOutboxDrain {
     // Direct run() retains its non-queuing behavior for reconnect storms.
     const unique = [...new Set(peers)];
     let next = 0;
+    // A peer already being drained must not occupy a second worker slot.
+    // Track its settlement separately while free workers process other peers.
+    const joined = new Set<Promise<void>>();
+    const join = (flight:Promise<void>)=>{
+      joined.add(flight.then(()=>undefined,()=>{if(active())onError();}));
+    };
     const worker = async () => {
       while (active() && next < unique.length) {
         const peer = unique[next++];
         try {
           while (active()) {
             const existing = this.flights.get(peer);
-            if (existing) { await existing; break; }
+            if (existing) { join(existing); break; }
             if (this.flights.size < this.limit) {
               await this.run(peer, () => work(peer), active);
               break;
@@ -53,5 +59,6 @@ export class PeerOutboxDrain {
       }
     };
     await Promise.all(Array.from({ length: Math.min(this.limit, unique.length) }, worker));
+    await Promise.all(joined);
   }
 }

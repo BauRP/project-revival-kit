@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-595](https://github.com/BauRP/project-revival-kit/actions/runs/47958781094) / `9ab84fa93609190dc6f5760446d83c2be540d74b` completed/success; ID4 +1,1 и ID8 +0,6 подтверждены. Новый A/F пакет: bounded Tor retry recovery after backwards wall-clock shift, independent peer recovery without double occupation of worker slot; ID5 +1,0 п.п. preliminary. Actual MPEG audio signature after ID3 with bounded offset read, ID9 +0,9 п.п. preliminary. Exact CI нового пакета ожидается. Общая оценка 99,8% без повышения, 16 активных направлений. Полная автономная отправка при уничтоженном WebView остаётся открытой; единственный Dexie owner сохранён.
+
 - Build-594 / `ab80b40d5f6e5a23e916a75f6bdf92a38542a9a2` [success](https://github.com/BauRP/project-revival-kit/actions/runs/47934397931): audit, build, API29/33/35, publish success. Предыдущие ID6 +0,4, ID20 +0,9 и ID4 +1,4 подтверждены в потомке. Текущий A пакет: при явном снятии privacy block существующая очередь ускоряет только аутентифицированные due privacy-paused schedules, сохраняя обычные retry deadlines; ручной ранний повтор доступен после снятия блокировки. ID4 +1,1 п.п. предварительно. ID8: expiry notification clock correction bounded by elapsed deadline and periodic wall-clock recheck, +0,6 п.п. предварительно. Exact CI нового пакета ожидается. Автономный outbound при уничтоженном WebView не завершён; приоритет A сохраняется.
 
 - Рабочая ветка: `chatgpt/trivo-security-compat-20261031`. Новая подтверждённая база [Build-572](https://github.com/BauRP/project-revival-kit/actions/runs/47675888259) / `0795d26a6b71093b942ecb91ae3de5ac5858d7f3`, completed/success, историческая оценка 99,7%, включая пакеты 569–572; 570/571 отменены отдельно, их код подтверждён в потомке 572. Build-573–578 cancelled, код сохранён в потомке. [Build-579](https://github.com/BauRP/project-revival-kit/actions/runs/47707058471) / `a71a11993135f28e5580631318107788ec487700` queued на момент входа. Build-580 cancelled, [Build-581](https://github.com/BauRP/project-revival-kit/actions/runs/47715885186) / `a2b59febae7a78b4ad3e7b1ff3cc4884b5eb23f0` pending на момент входа; прежние C/A и A/F пакеты сохранены, не подтверждены. [Build-582](https://github.com/BauRP/project-revival-kit/actions/runs/47716651848) / `0b9b14c047bce879be8ca4d0ccc21efcb0b9c98d` pending на момент входа. Предыдущий A/B пакет сохранён, не подтверждён. [Build-583](https://github.com/BauRP/project-revival-kit/actions/runs/47718000326) / `6830d95453d5b862fe20faff7d882a530b60a7d6` pending на момент входа; Build-582 cancelled. Предыдущий A/E пакет сохранён. [Build-584](https://github.com/BauRP/project-revival-kit/actions/runs/47718776410) / `db637409a261043e8ff3ce7e8bfba1ee36aec051` pending на момент входа; Build-583 cancelled. Предыдущий B/C пакет сохранён. [Build-585](https://github.com/BauRP/project-revival-kit/actions/runs/47719111902) / `9b9595a184a66da86cc0bd55b720e7e4184b789b` pending на момент входа; Build-584 cancelled. Предыдущий A/F пакет сохранён. [Build-586](https://github.com/BauRP/project-revival-kit/actions/runs/47720091614) / `b78c9025b842edab1b6638b9ffc2681ebe2754f2` pending на момент входа; Build-585 cancelled. Предыдущий C/F пакет сохранён. [Build-587](https://github.com/BauRP/project-revival-kit/actions/runs/47721171076) / `e707d87c4faae014e1146ae11894784ab63447bc` pending на момент входа; Build-586 cancelled. Предыдущий B пакет сохранён. [Build-588](https://github.com/BauRP/project-revival-kit/actions/runs/47721881895) / `2b6c183a271f93308a38fdec28cb7d7405cce73a` pending на момент входа; Build-587 cancelled. Предыдущий A пакет сохранён. [Build-589](https://github.com/BauRP/project-revival-kit/actions/runs/47723275311) / `13610042d07ac6360185ffb1a87e66424e49888a` pending на момент входа; Build-588 cancelled. Предыдущий D/E пакет сохранён. [Build-590](https://github.com/BauRP/project-revival-kit/actions/runs/47724978658) / `0e8540167093a33032fbf6e2fe36d9ec398144ce` pending на момент входа; Build-589 cancelled. Предыдущий A/F пакет сохранён. [Build-591](https://github.com/BauRP/project-revival-kit/actions/runs/47725778564) / `d943e2f19a0e354074bcb83833e98a0fd46741b1` completed/success; накопленные пакеты 573–591 подтверждены в точном потомке. [Build-592](https://github.com/BauRP/project-revival-kit/actions/runs/47844242553) / `1bf5227310181a9f90c6b37d5e01bceb9e49cdf4` completed/success; ID2 +1,3 подтверждён. [Build-593](https://github.com/BauRP/project-revival-kit/actions/runs/47861608197) / `a4c79bba17c8fcb260edf00f7e53841ac4b2fb32` failure: audit/build/API29/API33 success, API35 SDK system image download Premature EOF before emulator launch; publish skipped. ID6 +0,4 и ID20 +0,9 остаются предварительными. Текущий A/B пакет: explicit scheduled-runtime identity admission, suspension before transfer/wipe, management recipient privacy status. ID4 +1,4 п.п. предварительно; ID3 интеграция без начисления. Историческая общая оценка 99,8% не увеличена, 16 активных направлений, exact CI ожидается. #12/#18 закрыты, #1/#13 на паузе. Автономный outbound при уничтоженном WebView, полное crash recovery переноса и реальное KK recognition fixture остаются открытыми; не создавать второй durable sender.
@@ -28,7 +30,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-592 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-595 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -43,19 +45,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-594 подтвердил +0,4%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **95,0%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,0%** · 🟩 +1,0% (предв.; 95,0% подтверждено)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,9%** · 0 (Build-594 подтвердил +0,9%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 🟩 +1,1% (предв.; 81,9% подтверждено Build-594)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 0 (Build-595 подтвердил +1,1%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,5%** · 0
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 0 (Build-595 подтвердил +0,6%)
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,2%** · 0
@@ -73,7 +75,7 @@
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,8%** · 0
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,4%** · 0
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 🟩 +0,9% (предв.; 51,4% подтверждено)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,2%** · 0
@@ -92,7 +94,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-594) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +1,1 п.п., ID8 +0,6 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-595) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +1,0 п.п., ID9 +0,9 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-08 — восстановление доставки Tor и проверка MPEG-вложений
+
+- Build-595 success, previous schedule/notification increments confirmed. A ID5: two disjoint existing retry index ranges detect due and plausible stranded future rows beyond maximum retry delay after clock correction. Recheck current retry eligibility before each attempt; no timestamp rewrite before authoritative send result, no bypass of privacy/ACK/retention. Existing peer recovery now joins already running peer flights without consuming extra worker slot; bounded sockets and destructive shutdown tracking preserved. +1,0 preliminary.
+- F ID9: actual MPEG frame signature required after validated ID3 tag via bounded direct offset read; no audio decode or claim of complete integrity. Untagged audio supported, metadata-only/truncated/tagged nonaudio blocked. +0,9 preliminary.
+- Three focused regression tests added; local project dependency runner unavailable; exact full CI pending. No new permissions, databases, wire formats or dependencies. 80/20. No personal-device tasks in engineering backlog.
 
 ## 2026-12-08 — возобновление расписания после снятия ограничений и срок уведомлений
 
