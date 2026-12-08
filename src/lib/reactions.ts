@@ -6,7 +6,7 @@ import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors, recoverPagedReactionIntents, authenticateReactionParentBatch, hydrateCanonicalReaction } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverPagedReactionIntents, authenticateReactionParentBatch, hydrateCanonicalReaction, canonicalReactionKeyParts } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -20,45 +20,55 @@ export const reactionRecordKey = (peer: string, message: string, reactor: string
 /** Rebuild the visible map from durable records (including older local data). */
 export async function getReactions(chatId: string): Promise<ReactionMap> {
   const map = await readLegacyReactions(chatId);
-  // Resolve ciphertext outside IndexedDB transactions. Only bounded batches
-  // of reaction rows (plus the visible map) are retained.
-  const keys = await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).primaryKeys();
-  for (let offset = 0; offset < keys.length; offset += 128) {
-    const batch = keys.slice(offset,offset+128);
-    const rows = await dxdb.lifecycle.bulkGet(batch);
-    const opened = await authenticateReactionParentBatch(rows, row => openStoredReaction(row));
-    // Crypto runs outside IndexedDB. Do not resurrect a legacy emoji when
-    // its canonical row is corrupt, removed, or changed during decryption.
-    const current = await dxdb.lifecycle.bulkGet(batch);
-    for (let index=0;index<batch.length;index++) {
-      hydrateCanonicalReaction(map,chatId,batch[index],
-        sameReactionSnapshot(rows[index],current[index]) ? opened[index] : undefined);
-    }
+  // Indexed keys discover candidates, not authority. Legacy entries also
+  // contribute candidates even if a canonical row has damaged index metadata.
+  const indexed=await dxdb.lifecycle.where("chatKey").equals(reactionChatKey(chatId)).primaryKeys();
+  const known=new Set<string>();
+  const ids=new Set(Object.keys(map));
+  for(const key of indexed){
+    const parts=canonicalReactionKeyParts(key,chatId);
+    if(parts&&typeof key==="string"){ids.add(parts[0]);known.add(key);}
   }
-  const ids = Object.keys(map);
-  if (!ids.length) return map;
-  const visible: ReactionMap = Object.create(null);
-  // Read actual parent messages and tombstones in one snapshot, in bounded
-  // batches. Do not surface reactions from another chat or expired history.
-  for (let start = 0; start < ids.length; start += 128) {
-    const batch = ids.slice(start, start + 128);
-    const snapshots = await dxdb.messages.bulkGet(batch);
-    // Authenticate before using the parent as authority, but never await
-    // WebCrypto inside a Dexie transaction. Bad rows cannot hide healthy
-    // neighbors or authorize their own legacy reaction preview.
-    const verified = await authenticateReactionParentBatch(snapshots, authenticateReactionParent);
-    await dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
-      const [parents, tombstones] = await Promise.all([
+  const visible:ReactionMap=Object.create(null);
+  const candidates=[...ids];
+  for(let start=0;start<candidates.length;start+=128){
+    const batch=candidates.slice(start,start+128);
+    const snapshots=await dxdb.messages.bulkGet(batch);
+    const verified=await authenticateReactionParentBatch(snapshots,authenticateReactionParent);
+    // Read only the canonical two participant keys. A corrupt indexed field
+    // cannot hide a removal/tombstone and resurrect a legacy reaction.
+    const keys:string[]=[];
+    const byMessage=new Map<string,string[]>();
+    for(const parent of verified){
+      if(!parent||!visibleReactionActors({},parent,chatId,false,true))continue;
+      const own=[parent.from,parent.to].map(actor=>reactionRecordKey(chatId,parent.id,actor))
+        .filter(key=>canonicalReactionKeyParts(key,chatId)!==undefined);
+      byMessage.set(parent.id,own);keys.push(...own);
+    }
+    const rows=await dxdb.lifecycle.bulkGet(keys);
+    const opened=await authenticateReactionParentBatch(rows,openStoredReaction);
+    await dxdb.transaction("r",[dxdb.messages,dxdb.lifecycle],async()=>{
+      const [parents,tombstones,current]=await Promise.all([
         dxdb.messages.bulkGet(batch),
         dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey)),
+        dxdb.lifecycle.bulkGet(keys),
       ]);
-      for (let index = 0; index < batch.length; index++) {
-        const parent = parents[index];
-        const snapshot: StoredMessage | undefined = verified[index];
-        if (!snapshot || !sameReactionParent(snapshot, parent)) continue;
-        const actors = visibleReactionActors(map[batch[index]], parent, chatId,
-          hasReactionDeletionMarker(tombstones[index]), isMessageWithinRetention(parent));
-        if (actors && Object.keys(actors).length) visible[batch[index]] = actors;
+      const positions=new Map(keys.map((key,index)=>[key,index]));
+      for(let index=0;index<batch.length;index++){
+        const id=batch[index],parent=parents[index],snapshot=verified[index];
+        if(!snapshot||!sameReactionParent(snapshot,parent))continue;
+        for(const key of byMessage.get(id)??[]){
+          const at=positions.get(key)!;
+          // Only absence in all observations permits legacy fallback.
+          // A canonical row changed/deleted during crypto suppresses that
+          // actor until a later hydration, never exposes the old emoji.
+          if(known.has(key)||rows[at]!==undefined||current[at]!==undefined)
+            hydrateCanonicalReaction(map,chatId,key,
+              sameReactionSnapshot(rows[at],current[at])?opened[at]:undefined);
+        }
+        const actors=visibleReactionActors(map[id]??{},parent,chatId,
+          hasReactionDeletionMarker(tombstones[index]),isMessageWithinRetention(parent));
+        if(actors&&Object.keys(actors).length)visible[id]=actors;
       }
     });
   }
@@ -123,7 +133,7 @@ export async function toggleReaction(
   if (!committed) throw new Error("Concurrent reaction change; retry");
   // Start the durable handoff even when subsequent UI hydration fails.
   if (isValidOnion(chatId)) void persistReactionToOutbox(chatId, messageId, reactorId)
-    .catch(() => console.warn("[reactions] encrypted handoff deferred"));
+    .catch(() => { console.warn("[reactions] encrypted handoff deferred"); requestReactionRecovery(); });
   // Notify active local chat subscribers after the durable toggle, too.
   // Previously only signed incoming reactions triggered subscriptions.
   const revision = Symbol("local-reaction-update");
@@ -146,6 +156,16 @@ export async function toggleReaction(
 
 /** Display listeners fire AFTER the authenticated inbound Dexie commit. */
 const listeners = new Set<(peer: string, map: ReactionMap) => void>();
+// Local wake only. The active workspace monitor owns the recovery scan,
+// readiness, backoff and shutdown. No message content or peer is retained.
+const recoveryWakes=new Set<()=>void>();
+export function subscribeReactionRecoveryWake(wake:()=>void):()=>void{
+  recoveryWakes.add(wake);
+  return ()=>{recoveryWakes.delete(wake);};
+}
+function requestReactionRecovery():void{
+  for(const wake of [...recoveryWakes])try{wake();}catch{/* durable intent remains */}
+}
 export function subscribeReactions(chatId: string, cb: (map: ReactionMap) => void): () => void {
   const listener = (peer: string, map: ReactionMap) => { if (peer === chatId) cb(map); };
   listeners.add(listener);
@@ -251,7 +271,7 @@ export function broadcastReaction(peer: string, messageId: string, _emoji: strin
   if (!isValidOnion(peer)) return;
   void ensureLocalIdentity().then((self) =>
     persistReactionToOutbox(peer, messageId, self))
-    .catch((error) => console.warn("[reactions] encrypted dispatch failed; will retry", error));
+    .catch((error) => { console.warn("[reactions] encrypted dispatch failed; will retry", error); requestReactionRecovery(); });
 }
 
 /** Recover reactions committed immediately before WebView death or a crash. */

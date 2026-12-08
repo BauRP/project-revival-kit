@@ -157,7 +157,11 @@ export class LocalCaptureSession {
       const recorder = new MediaRecorder(this.stream, options);
       this.recorder = recorder;
       recorder.ondataavailable = event => {
-        if (!this.live || this.recorder !== recorder || !event.data?.size) return;
+        if (!this.live || this.recorder !== recorder) return;
+        // Some Android/WebView device changes omit mute/ended events.
+        // Each recorder chunk is an independent availability observation.
+        this.trackAvailabilityChanged();
+        if (!this.live || !event.data?.size) return;
         if (event.data.size > this.maxBytes - this.bytes) {
           this.fail(new CaptureFailure("limit","Recording exceeds the attachment size limit"));
           return;

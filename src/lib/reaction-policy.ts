@@ -152,6 +152,19 @@ export async function authenticateReactionParentBatch<T>(
 }
 
 
+/** Extract only a canonical conversation reaction key; indexed metadata
+ * itself is not authority for an actor or a parent message. */
+export function canonicalReactionKeyParts(key:unknown,chatId:string):[string,string]|undefined{
+  if(typeof key!=="string")return undefined;
+  let parts:unknown;
+  try{parts=JSON.parse(key);}catch{return undefined;}
+  if(!Array.isArray(parts)||parts.length!==4||parts[0]!=="reaction"||
+      parts[1]!==chatId||JSON.stringify(parts)!==key)return undefined;
+  const valid=(id:unknown):id is string=>typeof id==="string"&&id.length>0&&
+    id.length<=128&&!/[\u0000-\u001f\u007f]/.test(id);
+  return valid(parts[2])&&valid(parts[3])?[parts[2],parts[3]]:undefined;
+}
+
 /** An indexed canonical reaction key takes precedence over legacy UI data.
  * If its current record cannot be authenticated, suppress that actor only.
  * Do not use untrusted row metadata to erase a different actor's reaction. */
@@ -159,15 +172,9 @@ export function hydrateCanonicalReaction(
   map: Record<string, Record<string,string>>, chatId: string, key: unknown,
   row: {key:string;chatKey:string;messageId:string;updatedAt:number;data:Record<string,unknown>} | undefined,
 ): void {
-  if (typeof key !== "string") return;
-  let parts: unknown;
-  try { parts = JSON.parse(key); } catch { return; }
-  if (!Array.isArray(parts) || parts.length !== 4 || parts[0] !== "reaction" ||
-      parts[1] !== chatId || JSON.stringify(parts) !== key) return;
-  const [, , messageId, actor] = parts;
-  const valid = (id: unknown): id is string => typeof id === "string" && id.length > 0 &&
-    id.length <= 128 && !/[\u0000-\u001f\u007f]/.test(id);
-  if (!valid(messageId) || !valid(actor)) return;
+  const parts=canonicalReactionKeyParts(key,chatId);
+  if(!parts)return;
+  const [messageId,actor]=parts;
   const prior = Object.prototype.hasOwnProperty.call(map,messageId) ? map[messageId] : undefined;
   if (prior && Object.prototype.hasOwnProperty.call(prior,actor)) delete prior[actor];
   if (!row || row.key !== key || row.chatKey !== "reaction::"+chatId ||

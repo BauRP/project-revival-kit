@@ -1,7 +1,7 @@
 import { onionOnStatus, onionOnConnectionChange } from "./onion-engine";
 import { isTorNativeAvailable } from "./tor-native";
 import { createTorReadinessObserver } from "./tor-status-policy";
-import { recoverPendingReactionSync } from "./reactions";
+import { recoverPendingReactionSync, subscribeReactionRecoveryWake } from "./reactions";
 import { createReactionRecoveryLoop } from "./reaction-recovery-loop";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
@@ -18,6 +18,7 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     if (connected) loop.wake();
   });
   const offPermission = subscribeOutboundPermissionChanges(loop.wake);
+  const offLocalFailure=subscribeReactionRecoveryWake(loop.wake);
   // A verified ready session can survive a short network interruption.
   // Wake pending local intents on return/foreground, with existing backoff.
   const stopResume=typeof document!=="undefined"&&typeof window!=="undefined"?
@@ -29,6 +30,7 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     offStatus();
     offPeer();
     offPermission();
+    offLocalFailure();
     stopResume();
   };
 }

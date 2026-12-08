@@ -166,3 +166,20 @@ it("does not publish a recording if the required track is muted during finalizat
   const result=session.stop();track.muted=true;FakeRecorder.last.onstop?.();
   expect(await result).toBeNull();expect(failure).toHaveBeenCalledOnce();expect(track.stop).toHaveBeenCalledOnce();
 });
+
+
+it("detects silently disabled required tracks during capture and permits a brief recovery",async()=>{
+  vi.useFakeTimers();vi.stubGlobal("MediaRecorder",FakeRecorder);
+  const track=Object.assign(new EventTarget(),{kind:"audio",readyState:"live",enabled:true,muted:false,stop:vi.fn()});
+  const failure=vi.fn(),session=new LocalCaptureSession(failure);
+  await session.acquire(async()=>({getTracks:()=>[track]} as unknown as MediaStream),["audio"]);
+  expect(session.begin()).toBe(true);
+  track.enabled=false;FakeRecorder.last.chunk(4);
+  await vi.advanceTimersByTimeAsync(CAPTURE_MUTE_GRACE_MS-1);
+  track.enabled=true;FakeRecorder.last.chunk(4);
+  await vi.advanceTimersByTimeAsync(1);expect(session.active).toBe(true);
+  track.enabled=false;FakeRecorder.last.chunk(4);
+  await vi.advanceTimersByTimeAsync(CAPTURE_MUTE_GRACE_MS);
+  expect(session.active).toBe(false);expect(track.stop).toHaveBeenCalledOnce();
+  expect(failure).toHaveBeenCalledWith(expect.objectContaining({reason:"disconnected"}));
+});

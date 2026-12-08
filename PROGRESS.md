@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- Build-598 in_progress / Build-599 pending at entry; previous gains remain preliminary. C package ID11: reaction hydration discovers candidate IDs from canonical indexed keys and legacy, authenticates parent and only two participant rows by canonical primary key, rechecks all in final read transaction; missing/corrupt/changed canonical rows suppress stale legacy actor. Failed local encrypted handoff wakes existing ready recovery loop immediately instead of waiting periodic scan, no second sender. ID11 +1,6 п.п. preliminary. D ID17: recorder chunks observe missed mute/disabled events through existing grace/cancellation; +0,8 preliminary. No new permissions or format; exact CI pending. Closed-WebView outbound and full multi-store transfer atomicity remain open. 80/20.
+
 - [Build-598](https://github.com/BauRP/project-revival-kit/actions/runs/48154849438) / `d96f09efee0839d103582a88d19b39f452baa02f` queued at entry; previous increments remain preliminary. B package: committed identity transfer now resumes from durable CAS ancillary stage (preferences, expiry, profile, organization, complete); compatible V1 checkpoint, each stage advances only after success. ID3 integration at 99,9%, no premature closure. Identity bootstrap blocks replacement if recovery checkpoint survives and rechecks before write, ID2 +0,9 preliminary. Blank consumed/retention-sensitive message rows now use existing authenticated body and migration predicate, ID6 +0,2 (99,9), ID20 +0,8, ID14 +0,5 preliminary. No new schema, queue or permissions; exact CI pending. Full cross-store atomicity and closed-WebView sender remain open. 80/20.
 
 - [Build-597](https://github.com/BauRP/project-revival-kit/actions/runs/48056916583) / `d6b17ee68afd3209e697795d0b286375bc36d7eb` failure: audit success; unit 1094 passed / 1 failed, exact test expected fresh read after only one microtask instead of settled native promise. Corrected test synchronization without weakening assertions; all previous ID15 +1,4 / ID10 +0,8 / ID16 +0,7 remain preliminary until exact descendant CI. New A package: verified network session carried across JS/native send and probe, rejects changed session before socket admission and ignores stale result as presence evidence; bounded per-peer probe coalescing. ID5 +0,8 п.п., ID15 +0,9 п.п. preliminary. Autonomous closed-WebView outbound remains open. No second queue. 80/20, exact CI pending.
@@ -48,34 +50,34 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (new ancillary-stage recovery; full integration not closed)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 🟩 +0,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (предыдущие +0,2% ожидают CI)
 
 **5. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (предыдущие +0,8% ожидают CI)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 0 (предыдущие +0,8% ожидают CI)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 0 (Build-595 подтвердил +1,1%)
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,5%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,3%** · 🟩 +0,8% (предв.)
 
 **9. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 0 (Build-595 подтвердил +0,6%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 0 (предыдущие +0,9% ожидают CI)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 0 (предыдущие +0,5% ожидают CI)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65,1%** · 0
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,3%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 🟩 +1,6% (предв.)
 
 **14. Синхронизация профилей**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (предыдущие +0,8% ожидают CI после Build-597)
@@ -100,7 +102,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,9, ID6 +0,2, ID20 +0,8, ID14 +0,5 п.п. (предв.); ID3 integration without increment; previous gains pending. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID11 +1,6, ID17 +0,8 п.п. (предв.); previous gains pending. Общий показатель не увеличен.
+
+## 2026-12-09 — восстановление реакций и обнаружение отключения устройств записи
+
+- C ID11: indexed canonical keys and legacy map discover message candidates, but exact participant keys are read directly, authenticated outside Dexie, and checked together with live parent and deletion marker inside final read transaction. A present/damaged/changed canonical record cannot fall back to stale legacy emoji; only absent canonical authority permits legacy. Local handoff failure wakes existing ready/backoff recovery monitor; no second durable queue. +1,6 preliminary.
+- D ID17: each recorder data callback rechecks required track availability even without mute/ended event, using same grace and finalization guards. No new permissions. +0,8 preliminary.
+- Two focused tests added; local full dependency runner unavailable. Build-598 in progress and 599 pending at entry; exact new CI pending. No personal-device tasks.
 
 ## 2026-12-09 — этапы восстановления аккаунта и защита пустых приватных сообщений
 

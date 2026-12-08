@@ -69,3 +69,14 @@ it("rejects foreign and noncanonical keys without suppressing legitimate actors"
   hydrateCanonicalReaction(map,"peer",key,{key,chatKey:"reaction::peer",messageId:"m",updatedAt:12,data:{reactorId:"peer",emoji:"wrong"}});
   expect(map.m).toEqual({peer:"❤️"});
 });
+
+
+import { canonicalReactionKeyParts } from "../reaction-policy";
+it("discovers only canonical message and actor keys for the requested chat",()=>{
+  const key=JSON.stringify(["reaction","peer","message","actor"]);
+  expect(canonicalReactionKeyParts(key,"peer")).toEqual(["message","actor"]);
+  for(const wrong of [null,42,"broken",JSON.stringify(["reaction","other","message","actor"]),
+    JSON.stringify(["reaction","peer","bad\nmessage","actor"]),JSON.stringify(["reaction","peer","message","a".repeat(129)]),
+    '["reaction", "peer", "message", "actor"]'])
+    expect(canonicalReactionKeyParts(wrong,"peer")).toBeUndefined();
+});
