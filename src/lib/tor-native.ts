@@ -31,6 +31,7 @@ export interface TorStatus {
 export interface TorSendResult {
   delivered: boolean;
   reason?: string;
+  networkSession?: string;
 }
 
 export interface TorInboundEvent {
@@ -58,11 +59,11 @@ export interface TorTransportPlugin {
   clearInbound(): Promise<void>;
   getStatus(): Promise<TorStatus>;
   /** Immediate synchronous-ish delivery attempt over the Tor SOCKS port. */
-  send(options: { id: string; onion: string; frame: string }): Promise<TorSendResult>;
+  send(options: { id: string; onion: string; frame: string; networkSession?: string }): Promise<TorSendResult>;
   /** Queue a signed, sealed ACK after a durable dispatch commit. */
   queueCommittedAck(options: { peer: string; frame: string }): Promise<{ accepted: boolean }>;
   /** TCP-reachability probe of a remote onion service through Tor. */
-  probe(options: { onion: string }): Promise<{ reachable: boolean; rttMs: number }>;
+  probe(options: { onion: string; networkSession?: string }): Promise<{ reachable: boolean; rttMs: number; reason?: string; networkSession?: string }>;
   addListener(
     eventName: "onionMessage",
     listener: (event: TorInboundEvent) => void,

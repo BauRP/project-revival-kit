@@ -269,6 +269,7 @@ public class TorTransportPlugin extends Plugin {
         final String id = call.getString("id", "");
         final String onion = call.getString("onion", "");
         final String frame = call.getString("frame", "");
+        final String expectedSession = call.getString("networkSession", null);
         if (onion == null || onion.isEmpty() || frame == null || frame.isEmpty()) {
             call.reject("onion and frame are required");
             return;
@@ -276,6 +277,7 @@ public class TorTransportPlugin extends Plugin {
         // Do not run a queued call against a replacement service/identity.
         final TorOnionService svc = TorOnionService.get();
         final long generation = svc == null ? -1 : svc.networkEpoch();
+        final String session = svc == null ? null : svc.networkSession(generation);
         io.execute(() -> {
             JSObject res = new JSObject();
             if (svc == null || svc != TorOnionService.get()) {
@@ -284,9 +286,19 @@ public class TorTransportPlugin extends Plugin {
                 call.resolve(res);
                 return;
             }
+            res.put("networkSession", session);
+            if (!session.equals(svc.networkSession()) ||
+                    (expectedSession != null && !expectedSession.equals(session))) {
+                res.put("delivered", false);
+                res.put("reason", "network session changed");
+                call.resolve(res);
+                return;
+            }
             boolean ok = svc.sendNow(onion, frame, generation);
-            res.put("delivered", ok);
-            if (!ok) res.put("reason", svc.bootstrapped ? "peer offline" : "tor not bootstrapped");
+            boolean current = svc == TorOnionService.get() && session.equals(svc.networkSession());
+            res.put("delivered", ok && current);
+            if (!current) res.put("reason", "network session changed");
+            else if (!ok) res.put("reason", svc.bootstrapped ? "peer offline" : "tor not bootstrapped");
             call.resolve(res);
         });
     }
@@ -309,13 +321,23 @@ public class TorTransportPlugin extends Plugin {
     @PluginMethod
     public void probe(PluginCall call) {
         final String onion = call.getString("onion", "");
+        final String expectedSession = call.getString("networkSession", null);
         final TorOnionService svc = TorOnionService.get();
         final long generation = svc == null ? -1 : svc.networkEpoch();
+        final String session = svc == null ? null : svc.networkSession(generation);
         io.execute(() -> {
             long started = android.os.SystemClock.elapsedRealtime();
-            boolean reachable = svc != null && svc == TorOnionService.get() && onion != null && svc.probe(onion, generation);
             JSObject res = new JSObject();
-            res.put("reachable", reachable && svc == TorOnionService.get());
+            if (session != null) res.put("networkSession", session);
+            boolean admitted = svc != null && svc == TorOnionService.get() &&
+                    session.equals(svc.networkSession()) &&
+                    (expectedSession == null || expectedSession.equals(session));
+            boolean reachable = admitted && onion != null && svc.probe(onion, generation);
+            boolean current = admitted && svc == TorOnionService.get() && session.equals(svc.networkSession());
+            res.put("reachable", reachable && current);
+            if (svc == null) res.put("reason", "transport not started");
+            else if (!current) res.put("reason", "network session changed");
+            else if (!reachable && !svc.bootstrapped) res.put("reason", "tor not bootstrapped");
             res.put("rttMs", android.os.SystemClock.elapsedRealtime() - started);
             call.resolve(res);
         });

@@ -159,3 +159,21 @@ it("wakes a live hidden WebView on network return and removes wake listeners on 
   stop();page.dispatchEvent(new Event("online"));doc.dispatchEvent(new Event("visibilitychange"));
   expect(wake).toHaveBeenCalledTimes(3);
 });
+
+
+import { PeerProbeFlights } from "../transport-startup";
+it("shares a live peer probe and never reuses revoked evidence or exceeds capacity",async()=>{
+  const gate=new PeerProbeFlights(1);
+  let finish!:(value:boolean)=>void;
+  const held=new Promise<boolean>(resolve=>{finish=resolve;});
+  const work=vi.fn(()=>held), fresh=vi.fn(async()=>true);
+  let oldActive=true;
+  const first=gate.run("a",()=>oldActive,work);
+  expect(gate.run("a",()=>true,work)).toBe(first);
+  expect(await gate.run("b",()=>true,fresh)).toBe(false);
+  oldActive=false;
+  expect(await gate.run("a",()=>true,fresh)).toBe(false);
+  finish(true);expect(await first).toBe(false);
+  expect(await gate.run("a",()=>true,fresh)).toBe(true);
+  expect(work).toHaveBeenCalledOnce();expect(fresh).toHaveBeenCalledOnce();
+});

@@ -52,7 +52,7 @@ import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundR
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
 import { PollLanes } from "./poll-lanes";
-import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, TransportRecoveryTasks, waitForTransportTasks, watchTransportResume } from "./transport-startup";
+import { TransportStartup, TransportObservationEpoch, ForegroundTorRestart, TransportRecoveryTasks, waitForTransportTasks, watchTransportResume, PeerProbeFlights } from "./transport-startup";
 import { NativeInboundReplay } from "./native-inbound-replay";
 import { RawInboxRecovery } from "./raw-inbox-recovery";
 import { validateIncomingTextMessage } from "./inbound-message";
@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, BoundedTorStatusReader, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, BoundedTorStatusReader, nativeTorObservationFlag, type TransportQueueDiagnostics } from "./tor-status-policy";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -468,14 +468,16 @@ async function ship(peer: string, sealed: string, id: string, kind = "dispatch")
   if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return false;
   const current = observationEpoch.capture();
+  const session=torStatus.networkSession;
   try {
     const res = await TorTransport.send({
       id,
       onion: `${peer}:${ONION_SERVICE_PORT}`,
       frame: sealed,
+      ...(session===undefined?{}:{networkSession:session}),
     });
     if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
-    const delivered = nativeTorResultFlag(res, "delivered");
+    const delivered = nativeTorObservationFlag(res, "delivered",session);
     if (updatesPeerPresence(kind) && delivered !== null) markReachable(peer, delivered);
     return delivered === true;
   } catch (e) {
@@ -1060,20 +1062,26 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
 
 // ─── Reachability ────────────────────────────────────────────
 
+const peerProbeFlights=new PeerProbeFlights();
 export async function onionProbe(peer: string): Promise<boolean> {
   if (accountDeletionPending || stopping) return false;
   if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return false;
   const current = observationEpoch.capture();
-  try {
-    const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}` });
-    if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
-    const reachable = nativeTorResultFlag(res, "reachable");
-    if (reachable !== null) markReachable(peer, reachable);
-    return reachable === true;
-  } catch {
-    if (current()) markReachable(peer, false);
-    return false;
-  }
+  const session=torStatus.networkSession;
+  const active=()=>current()&&!accountDeletionPending&&!stopping&&isTorServiceReady(torStatus);
+  return peerProbeFlights.run(peer,active,async()=>{
+    try {
+      const res = await TorTransport.probe({ onion: `${peer}:${ONION_SERVICE_PORT}`,
+        ...(session===undefined?{}:{networkSession:session}) });
+      if (!active()) return false;
+      const reachable = nativeTorObservationFlag(res, "reachable",session);
+      if (reachable !== null) markReachable(peer, reachable);
+      return reachable === true;
+    } catch {
+      if (active()) markReachable(peer, false);
+      return false;
+    }
+  });
 }
 
 export function onionIsConnectedTo(peer: string): boolean {

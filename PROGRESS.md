@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-597](https://github.com/BauRP/project-revival-kit/actions/runs/48056916583) / `d6b17ee68afd3209e697795d0b286375bc36d7eb` failure: audit success; unit 1094 passed / 1 failed, exact test expected fresh read after only one microtask instead of settled native promise. Corrected test synchronization without weakening assertions; all previous ID15 +1,4 / ID10 +0,8 / ID16 +0,7 remain preliminary until exact descendant CI. New A package: verified network session carried across JS/native send and probe, rejects changed session before socket admission and ignores stale result as presence evidence; bounded per-peer probe coalescing. ID5 +0,8 п.п., ID15 +0,9 п.п. preliminary. Autonomous closed-WebView outbound remains open. No second queue. 80/20, exact CI pending.
+
 - [Build-596](https://github.com/BauRP/project-revival-kit/actions/runs/47964126867) / `ba134c85c2ea9ff7abb2ee64a03586253922bff2` completed/success; ID5 +1,0 и ID9 +0,9 подтверждены. Новый A/C/F пакет: bounded single-flight native Tor status read (5 s, stale reply discarded), ID15 +1,4 п.п.; profile broadcast coalesces active/older duplicate revisions, ID10 +0,8 п.п.; optional cover traffic yields to clock-stranded real retry rows, ID16 +0,7 п.п. Все приросты preliminary, exact CI ожидается. Общая оценка 99,8% без повышения. Autonomous outbound with destroyed WebView remains open; no second durable owner.
 
 - [Build-595](https://github.com/BauRP/project-revival-kit/actions/runs/47958781094) / `9ab84fa93609190dc6f5760446d83c2be540d74b` completed/success; ID4 +1,1 и ID8 +0,6 подтверждены. Новый A/F пакет: bounded Tor retry recovery after backwards wall-clock shift, independent peer recovery without double occupation of worker slot; ID5 +1,0 п.п. preliminary. Actual MPEG audio signature after ID3 with bounded offset read, ID9 +0,9 п.п. preliminary. Exact CI нового пакета ожидается. Общая оценка 99,8% без повышения, 16 активных направлений. Полная автономная отправка при уничтоженном WebView остаётся открытой; единственный Dexie owner сохранён.
@@ -47,7 +49,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-594 подтвердил +0,4%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,0%** · 0 (Build-596 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 🟩 +0,8% (предв.; 96,0% подтверждено Build-596)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,9%** · 0 (Build-594 подтвердил +0,9%)
@@ -74,10 +76,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,3%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (предыдущие +0,8% ожидают CI после Build-597)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,6%** · 🟩 +1,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 🟩 +0,9% (предв.; предыдущие +1,4% также ожидают CI)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 0 (Build-596 подтвердил +0,9%)
@@ -86,7 +88,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 0 (предыдущие +0,7% ожидают CI после Build-597)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -96,7 +98,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID15 +1,4 п.п., ID10 +0,8 п.п., ID16 +0,7 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,8 п.п., ID15 +0,9 п.п. (предв.); Build-597 prior gains remain pending. Общий показатель не увеличен.
+
+## 2026-12-09 — согласованная сессия Tor и независимые проверки связи
+
+- Build-597 failed one unit assertion (1094 passed), audit success; corrected fake-timer microtask drain, same timeout/late-result assertions retained. Prior increments unconfirmed; no percentage credited for test fix.
+- A ID5/15: JS carries verified session token to send/probe, Android captures exact service generation token, rejects mismatch before socket admission and rechecks afterwards. Explicit local unavailability and stale session results cannot update peer presence; old bridge optional token compatibility retained. Per-peer probe flights share current requests, limit to 16, reject revoked or excess admissions without changing presence, release on settlement. Existing socket generation guard and Dexie authority unchanged. ID5 +0,8; ID15 +0,9 preliminary.
+- Two targeted regression tests added plus previous failing test corrected. Local full dependency runner unavailable. Exact full CI pending. No user-device tasks or new queue, no new permissions. Closed WebView outbound remains unfinished.
 
 ## 2026-12-08 — статус Tor, приоритет реальной доставки и объединение профилей
 

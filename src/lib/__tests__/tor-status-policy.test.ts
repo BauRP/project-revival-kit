@@ -227,7 +227,7 @@ it("expires stalled native status without accumulating bridge calls or accepting
     expect(isConfirmedMissingTorService(timedOut)).toBe(false);
     expect(await reader.read(read)).toEqual(unavailableTorStatus("Native Tor status read pending"));
     expect(read).toHaveBeenCalledOnce();
-    resolve(ready);await Promise.resolve();
+    resolve(ready);await vi.advanceTimersByTimeAsync(0);
     expect(await reader.read(async()=>ready)).toEqual(ready);
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
@@ -242,4 +242,20 @@ it("does not publish a timeout over a newer native status event",async()=>{
     await vi.advanceTimersByTimeAsync(100);
     expect(await task).toBeNull();
   }finally{vi.useRealTimers();}
+});
+
+
+import { nativeTorObservationFlag } from "../tor-status-policy";
+it("does not treat a stale or rejected native session as remote presence evidence",()=>{
+  const session="12345678-1234-1234-1234-123456789abc:1";
+  const replaced="12345678-1234-1234-1234-123456789abc:2";
+  for(const key of ["reachable","delivered"] as const){
+    expect(nativeTorObservationFlag({[key]:true,networkSession:session},key,session)).toBe(true);
+    expect(nativeTorObservationFlag({[key]:false,networkSession:session},key,session)).toBe(false);
+    expect(nativeTorObservationFlag({[key]:true,networkSession:replaced},key,session)).toBeNull();
+    expect(nativeTorObservationFlag({[key]:false,reason:"network session changed"},key,session)).toBeNull();
+    expect(nativeTorObservationFlag({[key]:false,reason:"transport not started"},key,session)).toBeNull();
+    expect(nativeTorObservationFlag({[key]:true},key,undefined)).toBe(true);
+    expect(nativeTorObservationFlag({[key]:true,networkSession:null},key,session)).toBeNull();
+  }
 });

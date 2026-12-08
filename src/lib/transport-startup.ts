@@ -58,6 +58,27 @@ export class TransportObservationEpoch {
   invalidate(): void { this.revision++; }
 }
 
+/** Coalesce probes for the same peer in the same live observation epoch.
+ * Keep old flights until settlement, but never join one revoked by stop or
+ * reconnect. Capacity rejection is not evidence that a peer is offline. */
+export class PeerProbeFlights {
+  private readonly flights = new Map<string,{active:()=>boolean; task:Promise<boolean>}>();
+  constructor(private readonly limit=16) {
+    if(!Number.isSafeInteger(limit)||limit<1||limit>32)throw new Error("Invalid probe capacity");
+  }
+  run(peer:string,active:()=>boolean,work:()=>Promise<boolean>):Promise<boolean>{
+    if(!active())return Promise.resolve(false);
+    const existing=this.flights.get(peer);
+    if(existing)return existing.active()?existing.task:Promise.resolve(false);
+    if(this.flights.size>=this.limit)return Promise.resolve(false);
+    const task=Promise.resolve().then(()=>active()?work():false).then(result=>active()&&result);
+    this.flights.set(peer,{active,task});
+    const release=()=>{if(this.flights.get(peer)?.task===task)this.flights.delete(peer);};
+    void task.then(release,release);
+    return task;
+  }
+}
+
 /** Only recover a confirmed missing native service while the existing
  * workspace wants transport. Never restart a manually stopped service,
  * restart from an unreadable status, or fight Android background limits. */

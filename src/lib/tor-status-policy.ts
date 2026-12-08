@@ -149,6 +149,20 @@ export function nativeTorResultFlag(result: unknown, key: "delivered" | "reachab
   return typeof flag === "boolean" ? flag : null;
 }
 
+/** A bridge session rejection is local transport evidence, not peer
+ * reachability. Older bridges may omit the optional response session. */
+export function nativeTorObservationFlag(result:unknown,key:"delivered"|"reachable",
+  expectedSession:string|undefined):boolean|null{
+  if(!result||typeof result!=="object"||Array.isArray(result))return null;
+  const row=result as Record<string,unknown>;
+  if(row.reason==="network session changed" || row.reason==="transport not started" ||
+      row.reason==="tor not bootstrapped")return null;
+  if(row.networkSession!==undefined &&
+      (!validTorNetworkSession(row.networkSession) ||
+        (expectedSession!==undefined && row.networkSession!==expectedSession)))return null;
+  return nativeTorResultFlag(result,key);
+}
+
 /** A ready-to-ready endpoint replacement invalidates prior socket evidence. */
 export function torReadyEndpointsChanged(previous: TorStatus, next: TorStatus): boolean {
   return previous.onion !== next.onion || previous.socksPort !== next.socksPort ||

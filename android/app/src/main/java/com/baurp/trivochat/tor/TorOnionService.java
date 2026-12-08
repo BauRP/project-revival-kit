@@ -990,7 +990,10 @@ public class TorOnionService extends Service {
 
     /** Distinguish both socket invalidation and a new service instance even
      * if the published onion address and ports remain identical. */
-    public String networkSession() { return networkInstance + ":" + networkEpoch(); }
+    public String networkSession() { return networkSession(networkEpoch()); }
+
+    /** Token for the exact captured generation, not a later volatile read. */
+    public String networkSession(long generation) { return networkInstance + ":" + generation; }
 
     private boolean networkReady() {
         return isInboundListenerActive() && onionAddress != null
