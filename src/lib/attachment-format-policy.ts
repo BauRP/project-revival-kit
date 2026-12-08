@@ -236,12 +236,16 @@ export function matchesDeclaredAttachmentFormat(
  * and 7z containers, plus the final XZ stream footer and GZIP member header. No decompression, parsing of archive entries or claims
  * about the safety of the complete file. Large 7z next headers retain the
  * earlier structural checks rather than blocking legitimate large archives. */
+// ZIP comment can occupy 65535 bytes; retain the fixed end record and
+// optional ZIP64 locator as well. Other formats keep their earlier bounds.
+export const MAX_ATTACHMENT_INSPECTION_RANGE=65535+22+20;
 export type AttachmentChecksumRange=
   | {offset:number;length:number;crc:number;kind:"ogg"|"7z"}
   | {offset:number;length:number;kind:"xz"}
   | {offset:number;length:number;kind:"gzip";fileSize:number}
   | {offset:number;length:number;kind:"flac"}
-  | {offset:number;length:number;kind:"mpeg"};
+  | {offset:number;length:number;kind:"mpeg"}
+  | {offset:number;length:number;kind:"zip"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -270,6 +274,10 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     if(start+4>size)return {offset:size,length:0,kind:"mpeg"};
     return {offset:start,length:4,kind:"mpeg"};
   }
+  if(family==="zip" && matchesFamily("zip",header,size)){
+    const length=Math.min(size,MAX_ATTACHMENT_INSPECTION_RANGE);
+    return {offset:size-length,length,kind:"zip"};
+  }
   if(family==="gzip" && matchesFamily("gzip",header,size))
     return {offset:0,length:Math.min(size,65536),kind:"gzip",fileSize:size};
   if(family==="xz" && matchesFamily("xz",header,size)){
@@ -284,7 +292,8 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
   return null;
 }
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
-  if(bytes.length!==range.length || bytes.length>65536)return false;
+  if(bytes.length!==range.length || bytes.length>(range.kind==="zip"?MAX_ATTACHMENT_INSPECTION_RANGE:65536))return false;
+  if(range.kind==="zip")return matchesZipDirectoryEnd(bytes,range.offset);
   if(range.kind==="flac")return matchesFlacStreamInfo(bytes);
   if(range.kind==="mpeg")return bytes.length===4&&matchesFamily("mpeg",bytes);
   if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);
@@ -381,4 +390,37 @@ function matchesFlacStreamInfo(bytes:Uint8Array):boolean{
   const bits=((bytes[20]&1)<<4)+(bytes[21]>>>4)+1;
   return minBlock>=16&&maxBlock>=minBlock&&(!minFrame||!maxFrame||maxFrame>=minFrame)&&
     rate>0&&rate<=655350&&bits>=4&&bits<=32;
+}
+
+
+/** Single-file ZIP end-of-central-directory bounds. Does not inflate,
+ * inspect entries, authenticate CRCs or claim Office content is harmless.
+ * ZIP64 with sentinel lengths requires a plausible preceding locator. */
+function matchesZipDirectoryEnd(bytes:Uint8Array,offset:number):boolean{
+  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  for(let at=bytes.length-22;at>=Math.max(0,bytes.length-65557);at--){
+    if(view.getUint32(at,true)!==0x06054b50||at+22+view.getUint16(at+20,true)!==bytes.length)continue;
+    if(view.getUint16(at+4,true)!==0||view.getUint16(at+6,true)!==0)continue;
+    const diskEntries=view.getUint16(at+8,true),entries=view.getUint16(at+10,true);
+    if(diskEntries!==entries)continue;
+    const length=view.getUint32(at+12,true),start=view.getUint32(at+16,true);
+    const end=offset+at;
+    if(length===0xffffffff||start===0xffffffff){
+      if(at<20||view.getUint32(at-20,true)!==0x07064b50||
+        view.getUint32(at-16,true)!==0||view.getUint32(at-4,true)!==1)continue;
+      const zip64=view.getUint32(at-12,true)+view.getUint32(at-8,true)*0x100000000;
+      if(!Number.isSafeInteger(zip64)||zip64<0||zip64+56>end-20)continue;
+      return true;
+    }
+    if(start+length>end||length<entries*46)continue;
+    if(entries===0&&(length!==0||start!==0))continue;
+    if(entries>0&&start<30)continue;
+    // If the first central-directory record is in our bounded tail,
+    // require its signature and minimum header, not just a fake EOCD.
+    const local=start-offset;
+    if(entries>0&&local>=0&&
+      (local+46>at||view.getUint32(local,true)!==0x02014b50))continue;
+    return true;
+  }
+  return false;
 }

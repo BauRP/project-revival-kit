@@ -1,7 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
-import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, directSpeechWavePcm, isLocalSpeechAudio, validateSpeechAudioShape,
+import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, directSpeechWaveFrames, mixStereoWavePcm, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
   awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, speechConfirmedSegment, appendSpeechPreview, type SpeechStage, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
@@ -69,7 +69,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);
     onStage("decoding");
-    const direct=directSpeechWavePcm(encoded);
+    const direct=directSpeechWaveFrames(encoded);
     let stereoChunks=false;
     if(!direct){
     // Decode at 16 kHz, avoiding an additional high-rate audio allocation.
@@ -108,12 +108,13 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     onStage("recognizing");
     const samples=mono?.getChannelData(0);
     const right=stereoChunks?mono!.getChannelData(1):null;
-    const frames=direct?direct.length/2:samples!.length;
+    const frames=direct?direct.pcm.length/(2*direct.channels):samples!.length;
     const step=STT_CHUNK_BYTES/2;
     for(let i=0;i<frames;i+=step){
       check(job.signal);
       const end=Math.min(i+step,frames);
-      const bytes=direct?direct.subarray(i*2,end*2):
+      const sourceBytes=direct?.pcm.subarray(i*2*direct.channels,end*2*direct.channels);
+      const bytes=sourceBytes?(direct!.channels===2?mixStereoWavePcm(sourceBytes):sourceBytes):
         right?encodeStereoSpeechPcmChunk(samples!.subarray(i,end),right.subarray(i,end)):
         encodeSpeechPcmChunk(samples!.subarray(i,end));
       let segment="";
@@ -121,7 +122,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
         const response=await awaitSpeechStep(bridge.append({jobId:id,pcm:base64(bytes)}),job.signal);
         check(job.signal);
         segment=speechConfirmedSegment(response);
-      } finally {bytes.fill(0);}
+      } finally {bytes.fill(0);sourceBytes?.fill(0);}
       check(job.signal);
       if(segment){preview=appendSpeechPreview(preview,segment);onPreview(preview);}
       onProgress(Math.min(0.99,(i+step)/frames));

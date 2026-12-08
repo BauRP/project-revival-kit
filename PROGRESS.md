@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-598](https://github.com/BauRP/project-revival-kit/actions/runs/48154849438) completed/success at `d96f09efee0839d103582a88d19b39f452baa02f`; confirms ID5 +0,8, ID15 +2,3, ID10 +0,8, ID16 +0,7. Build-599 cancelled, Build-600 pending; later gains remain preliminary. E/F package: direct mono/stereo PCM16 16 kHz WAV with bounded integer stereo mix and zeroing original chunks; ID7 +1,2 preliminary. Explicit ZIP/Office attachments verify bounded end-of-central-directory and locator/range/entry minimum, no decompression; ID9 +1,5 preliminary. No new dependency, permissions or protocol. Actual Kazakh fixture, closed-WebView outbound and full multi-store restore remain open. 80/20. Exact CI pending.
+
 - Build-598 in_progress / Build-599 pending at entry; previous gains remain preliminary. C package ID11: reaction hydration discovers candidate IDs from canonical indexed keys and legacy, authenticates parent and only two participant rows by canonical primary key, rechecks all in final read transaction; missing/corrupt/changed canonical rows suppress stale legacy actor. Failed local encrypted handoff wakes existing ready recovery loop immediately instead of waiting periodic scan, no second sender. ID11 +1,6 п.п. preliminary. D ID17: recorder chunks observe missed mute/disabled events through existing grace/cancellation; +0,8 preliminary. No new permissions or format; exact CI pending. Closed-WebView outbound and full multi-store transfer atomicity remain open. 80/20.
 
 - [Build-598](https://github.com/BauRP/project-revival-kit/actions/runs/48154849438) / `d96f09efee0839d103582a88d19b39f452baa02f` queued at entry; previous increments remain preliminary. B package: committed identity transfer now resumes from durable CAS ancillary stage (preferences, expiry, profile, organization, complete); compatible V1 checkpoint, each stage advances only after success. ID3 integration at 99,9%, no premature closure. Identity bootstrap blocks replacement if recovery checkpoint survives and rechecks before write, ID2 +0,9 preliminary. Blank consumed/retention-sensitive message rows now use existing authenticated body and migration predicate, ID6 +0,2 (99,9), ID20 +0,8, ID14 +0,5 preliminary. No new schema, queue or permissions; exact CI pending. Full cross-store atomicity and closed-WebView sender remain open. 80/20.
@@ -38,7 +40,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-596 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-598 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -53,7 +55,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (предыдущие +0,2% ожидают CI)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (предыдущие +0,8% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (Build-598 подтвердил +0,8%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 0 (предыдущие +0,8% ожидают CI)
@@ -62,7 +64,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 0 (Build-595 подтвердил +1,1%)
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,3%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,3%** · 0 (предыдущие +0,8% ожидают CI)
 
 **9. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 0 (Build-595 подтвердил +0,6%)
@@ -74,25 +76,25 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 0 (предыдущие +0,5% ожидают CI)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **65,1%** · 0
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,3%** · 🟩 +1,2% (предв.)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 🟩 +1,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 0 (предыдущие +1,6% ожидают CI)
 
-**14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (предыдущие +0,8% ожидают CI после Build-597)
+**14. Проверка файлов**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,8%** · 🟩 +1,5% (предв.)
 
-**15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 0 (предыдущие +2,3% ожидают CI)
+**15. Синхронизация профилей**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (Build-598 подтвердил +0,8%)
 
-**16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 0 (Build-596 подтвердил +0,9%)
+**16. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 0 (Build-598 подтвердил +2,3%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 0 (предыдущие +0,7% ожидают CI после Build-597)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 0 (Build-598 подтвердил +0,7%)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -100,9 +102,15 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID11 +1,6, ID17 +0,8 п.п. (предв.); previous gains pending. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-598) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID7 +1,2, ID9 +1,5 п.п. (предв.); later gains pending. Общий показатель не увеличен.
+
+## 2026-12-09 — прямая обработка стерео WAV и проверка ZIP
+
+- E ID7: canonical 16 kHz PCM16 stereo RIFF/WAVE now bypasses Web Audio float decode, mixes interleaved source in bounded chunks, clears source and output after bridge append. Existing mono compatibility, local-only and cancellation preserved. +1,2 preliminary. Actual KK recognition fixture remains open.
+- F ID9: explicit ZIP-family full Blob inspection requires end-of-central-directory bounded range (65577 bytes including maximal comment and ZIP64 locator), checks single-file disk/count/range and visible central header; ZIP64 sentinel lengths require plausible locator. No decompression or antivirus claim. +1,5 preliminary.
+- Two focused tests added. Build-598 success, 599 cancelled, 600 pending at entry; exact new CI pending. No personal-device tasks.
 
 ## 2026-12-09 — восстановление реакций и обнаружение отключения устройств записи
 

@@ -2,7 +2,7 @@
 // Layer 1: EXIF/metadata stripping (pre-upload)
 // Layer 2: Post-download threat simulation
 
-import { matchesDeclaredAttachmentFormat, attachmentChecksumRange, matchesAttachmentChecksum } from "./attachment-format-policy";
+import { matchesDeclaredAttachmentFormat, attachmentChecksumRange, matchesAttachmentChecksum, MAX_ATTACHMENT_INSPECTION_RANGE } from "./attachment-format-policy";
 
 function attachmentAbortError(): DOMException {
   return new DOMException("Attachment preparation cancelled", "AbortError");
@@ -291,7 +291,7 @@ async function readAttachmentRange(blob:Blob,offset:number,length:number,timeout
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 120_000)
     throw new Error("Invalid attachment inspection timeout");
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(length)||length<0||
-      length>65536||!Number.isSafeInteger(offset+length)||offset+length>blob.size)
+      length>MAX_ATTACHMENT_INSPECTION_RANGE||!Number.isSafeInteger(offset+length)||offset+length>blob.size)
     throw new Error("Invalid attachment inspection range");
   checkAttachmentAbort(signal);
   let timer: ReturnType<typeof setTimeout> | undefined;

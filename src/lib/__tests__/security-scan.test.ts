@@ -577,3 +577,24 @@ it("checks actual MPEG audio after a bounded large ID3 tag and rejects metadata-
   expect(await scan([tag.buffer,new Uint8Array([1,2,3,4]).buffer])).toBe(false);
   expect(await scan([good.buffer])).toBe(true);
 });
+
+
+it("requires a plausible ZIP directory end for explicit archive and office attachments",async()=>{
+  const local=new Uint8Array(30);local.set([80,75,3,4]);
+  const central=new Uint8Array(46);central.set([80,75,1,2]);
+  const end=new Uint8Array(22);const v=new DataView(end.buffer);
+  v.setUint32(0,0x06054b50,true);v.setUint16(8,1,true);v.setUint16(10,1,true);
+  v.setUint32(12,46,true);v.setUint32(16,30,true);
+  const safe=async(...parts:Uint8Array[])=>(await inspectAttachmentBlob("report.docx","application/octet-stream",
+    new Blob(parts.map(part=>part.slice().buffer as ArrayBuffer)))).safe;
+  expect(await safe(local,central,end)).toBe(true);
+  expect(await safe(local,central)).toBe(false);
+  expect(await safe(local,new Uint8Array(46),end)).toBe(false);
+  const corrupt=end.slice();new DataView(corrupt.buffer).setUint32(16,999,true);
+  expect(await safe(local,central,corrupt)).toBe(false);
+  v.setUint16(20,65535,true);
+  expect(await safe(local,central,end,new Uint8Array(65535))).toBe(true);
+  expect(await safe(local,central,end,new Uint8Array(65534))).toBe(false);
+  const empty=new Uint8Array(22);empty.set([80,75,5,6]);
+  expect((await inspectAttachmentBlob("empty.zip","application/zip",new Blob([empty]))).safe).toBe(true);
+});

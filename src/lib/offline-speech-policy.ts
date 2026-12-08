@@ -120,16 +120,15 @@ export function appendSpeechPreview(previous:string,segment:string):string {
   return next;
 }
 
-/** Direct, zero-copy PCM16 path for canonical mono 16 kHz RIFF/WAVE.
- * Nonmatching containers use the existing Web Audio decoder. Malformed or
- * oversized canonical WAV is rejected before any decoded buffer allocation. */
-export function directSpeechWavePcm(buffer:ArrayBuffer):Uint8Array|null{
+/** Direct PCM16 view for mono/stereo 16 kHz RIFF/WAVE. Nonmatching
+ * formats use Web Audio; malformed supported WAV fails before decoding. */
+export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;channels:1|2}|null{
   if(buffer.byteLength<12)return null;
   const view=new DataView(buffer);
   const four=(offset:number)=>view.getUint32(offset,false);
   if(four(0)!==0x52494646 || four(8)!==0x57415645)return null;
   if(view.getUint32(4,true)!==buffer.byteLength-8)throw new Error("Invalid WAV length");
-  let format=false,pcm:Uint8Array|undefined;
+  let channels:1|2|undefined,pcm:Uint8Array|undefined;
   let chunks=0,offset=12;
   while(offset<buffer.byteLength){
     if(++chunks>4096 || offset+8>buffer.byteLength)throw new Error("Invalid WAV chunk");
@@ -137,19 +136,35 @@ export function directSpeechWavePcm(buffer:ArrayBuffer):Uint8Array|null{
     const end=start+size,next=end+(size&1);
     if(next>buffer.byteLength)throw new Error("Truncated WAV chunk");
     if(kind===0x666d7420){
-      if(format||size<16)throw new Error("Invalid WAV format");
-      if(view.getUint16(start,true)!==1 || view.getUint16(start+2,true)!==1 ||
+      if(channels||size<16)throw new Error("Invalid WAV format");
+      const count=view.getUint16(start+2,true);
+      if(view.getUint16(start,true)!==1 || (count!==1&&count!==2) ||
          view.getUint32(start+4,true)!==STT_RATE || view.getUint16(start+14,true)!==16)return null;
-      if(view.getUint32(start+8,true)!==STT_RATE*2||view.getUint16(start+12,true)!==2)
+      if(view.getUint32(start+8,true)!==STT_RATE*2*count||view.getUint16(start+12,true)!==2*count)
         throw new Error("Invalid WAV PCM format");
-      format=true;
+      channels=count;
     }else if(kind===0x64617461){
-      if(!format||pcm||!size||(size&1)||size>STT_RATE*2*STT_MAX_SECONDS)
+      if(!channels||pcm||!size||size%(2*channels)!==0||size>STT_RATE*2*channels*STT_MAX_SECONDS)
         throw new Error("Invalid WAV PCM data");
       pcm=new Uint8Array(buffer,start,size);
     }
     offset=next;
   }
-  if(!format||!pcm)throw new Error("Missing WAV PCM data");
-  return pcm;
+  if(!channels||!pcm)throw new Error("Missing WAV PCM data");
+  return {pcm,channels};
+}
+/** Compatibility helper for callers that require mono bytes. */
+export function directSpeechWavePcm(buffer:ArrayBuffer):Uint8Array|null{
+  const wave=directSpeechWaveFrames(buffer);
+  return wave?.channels===1?wave.pcm:null;
+}
+/** Mix interleaved signed 16-bit stereo without float audio buffers. */
+export function mixStereoWavePcm(bytes:Uint8Array):Uint8Array{
+  if(!bytes.length||bytes.length%4!==0||bytes.length/2>STT_CHUNK_BYTES)
+    throw new Error("Invalid stereo WAV PCM chunk");
+  const source=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const out=new Uint8Array(bytes.length/2),dest=new DataView(out.buffer);
+  for(let i=0;i<bytes.length;i+=4)
+    dest.setInt16(i/2,Math.round((source.getInt16(i,true)+source.getInt16(i+2,true))/2),true);
+  return out;
 }

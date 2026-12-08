@@ -90,3 +90,19 @@ it("rejects truncated, empty and inconsistent canonical WAV before decode",()=>{
   const inconsistent=speechWave([1]);new DataView(inconsistent).setUint16(32,4,true);
   expect(()=>directSpeechWavePcm(inconsistent)).toThrow();
 });
+
+
+import { directSpeechWaveFrames, mixStereoWavePcm } from "../offline-speech-policy";
+it("mixes canonical stereo WAV directly in bounded PCM chunks",()=>{
+  const buffer=speechWave([-32768,32767,32767,32767,-32768,-32768,1000,-2000]);
+  const v=new DataView(buffer);
+  v.setUint16(22,2,true);v.setUint32(28,64000,true);v.setUint16(32,4,true);
+  const wave=directSpeechWaveFrames(buffer)!;
+  expect(wave.channels).toBe(2);expect(wave.pcm.buffer).toBe(buffer);
+  expect(directSpeechWavePcm(buffer)).toBeNull();
+  const mixed=mixStereoWavePcm(wave.pcm),out=new DataView(mixed.buffer);
+  expect(Array.from({length:4},(_,i)=>out.getInt16(i*2,true))).toEqual([0,32767,-32768,-500]);
+  expect(()=>mixStereoWavePcm(wave.pcm.subarray(1))).toThrow();
+  expect(()=>mixStereoWavePcm(new Uint8Array(65540))).toThrow();
+  v.setUint16(32,2,true);expect(()=>directSpeechWaveFrames(buffer)).toThrow();
+});
