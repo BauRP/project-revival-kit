@@ -278,3 +278,19 @@ it("does not release newer same-revision admissions after session or membership 
   readded.failed();
   expect(gate.claim("peer",5,1005)).not.toBeNull();
 });
+
+
+it("shares an active profile revision with duplicate and older callers but publishes a newer edit",async()=>{
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const publish=vi.fn(async(value:{userId:string;updatedAt:number})=>{if(value.updatedAt===5)await held;});
+  const queue=new ProfileBroadcastQueue(publish);
+  const active=queue.run({userId:"owner",updatedAt:5});
+  expect(queue.run({userId:"owner",updatedAt:5})).toBe(active);
+  expect(queue.run({userId:"owner",updatedAt:4})).toBe(active);
+  const next=queue.run({userId:"owner",updatedAt:6});
+  expect(next).not.toBe(active);
+  expect(queue.run({userId:"owner",updatedAt:5})).toBe(next);
+  release();await Promise.all([active,next]);
+  expect(publish.mock.calls.map(([value])=>value.updatedAt)).toEqual([5,6]);
+});

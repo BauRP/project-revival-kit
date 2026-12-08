@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-596](https://github.com/BauRP/project-revival-kit/actions/runs/47964126867) / `ba134c85c2ea9ff7abb2ee64a03586253922bff2` completed/success; ID5 +1,0 и ID9 +0,9 подтверждены. Новый A/C/F пакет: bounded single-flight native Tor status read (5 s, stale reply discarded), ID15 +1,4 п.п.; profile broadcast coalesces active/older duplicate revisions, ID10 +0,8 п.п.; optional cover traffic yields to clock-stranded real retry rows, ID16 +0,7 п.п. Все приросты preliminary, exact CI ожидается. Общая оценка 99,8% без повышения. Autonomous outbound with destroyed WebView remains open; no second durable owner.
+
 - [Build-595](https://github.com/BauRP/project-revival-kit/actions/runs/47958781094) / `9ab84fa93609190dc6f5760446d83c2be540d74b` completed/success; ID4 +1,1 и ID8 +0,6 подтверждены. Новый A/F пакет: bounded Tor retry recovery after backwards wall-clock shift, independent peer recovery without double occupation of worker slot; ID5 +1,0 п.п. preliminary. Actual MPEG audio signature after ID3 with bounded offset read, ID9 +0,9 п.п. preliminary. Exact CI нового пакета ожидается. Общая оценка 99,8% без повышения, 16 активных направлений. Полная автономная отправка при уничтоженном WebView остаётся открытой; единственный Dexie owner сохранён.
 
 - Build-594 / `ab80b40d5f6e5a23e916a75f6bdf92a38542a9a2` [success](https://github.com/BauRP/project-revival-kit/actions/runs/47934397931): audit, build, API29/33/35, publish success. Предыдущие ID6 +0,4, ID20 +0,9 и ID4 +1,4 подтверждены в потомке. Текущий A пакет: при явном снятии privacy block существующая очередь ускоряет только аутентифицированные due privacy-paused schedules, сохраняя обычные retry deadlines; ручной ранний повтор доступен после снятия блокировки. ID4 +1,1 п.п. предварительно. ID8: expiry notification clock correction bounded by elapsed deadline and periodic wall-clock recheck, +0,6 п.п. предварительно. Exact CI нового пакета ожидается. Автономный outbound при уничтоженном WebView не завершён; приоритет A сохраняется.
@@ -30,7 +32,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-595 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-596 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -45,7 +47,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-594 подтвердил +0,4%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,0%** · 🟩 +1,0% (предв.; 95,0% подтверждено)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,0%** · 0 (Build-596 подтвердил +1,0%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **93,9%** · 0 (Build-594 подтвердил +0,9%)
@@ -72,19 +74,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **57,3%** · 0
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,8%** · 0
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 🟩 +0,8% (предв.)
 
-**15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 🟩 +0,9% (предв.; 51,4% подтверждено)
+**15. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,6%** · 🟩 +1,4% (предв.)
 
-**16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **51,2%** · 0
+**16. Проверка файлов**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **52,3%** · 0 (Build-596 подтвердил +0,9%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,0%** · 0
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 🟩 +0,7% (предв.)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -92,9 +94,16 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-595) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +1,0 п.п., ID9 +0,9 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-596) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID15 +1,4 п.п., ID10 +0,8 п.п., ID16 +0,7 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-08 — статус Tor, приоритет реальной доставки и объединение профилей
+
+- A ID15: status lane bounds read-only bridge status at five seconds, invalidates readiness when current evidence is unavailable, retains one outstanding bridge request until settlement, discards late result, fresh poll recovers. Native event/revision and stop guards remain; timeout never proves service absence. +1,4 preliminary.
+- C ID10: existing profile broadcast coalesces same/older active revision callers, shares success/failure and retains only newer pending revision; existing authenticated peer admission unchanged. +0,8 preliminary.
+- F ID16: optional cover admission uses same anomalous retry predicate as real outbound, and yields to stranded real rows after backwards clock correction. No new traffic or permissions. +0,7 preliminary.
+- Three focused tests added; local dependency runner unavailable, exact full CI required. Build-596 success. 80/20. No personal-device tasks; full closed-WebView sender still open.
 
 ## 2026-12-08 — восстановление доставки Tor и проверка MPEG-вложений
 

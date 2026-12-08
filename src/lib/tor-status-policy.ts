@@ -60,6 +60,36 @@ export async function readCurrentTorStatus(
     ?status:unavailableTorStatus("Invalid native Tor status");
 }
 
+/** Keep at most one outstanding native status read. A stalled read loses
+ * authority after the deadline, but is not abandoned in favor of repeated
+ * bridge calls. A late result is discarded; a fresh poll can recover once
+ * the previous bridge request settles. This is read-only, never a stop/start. */
+export class BoundedTorStatusReader {
+  private flight: Promise<TorStatus> | undefined;
+  constructor(private readonly timeoutMs = 5_000) {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000)
+      throw new Error("Invalid Tor status read timeout");
+  }
+  async read(readNative: () => Promise<TorStatus>): Promise<TorStatus> {
+    if (this.flight) return unavailableTorStatus("Native Tor status read pending");
+    const flight = Promise.resolve().then(readNative);
+    this.flight = flight;
+    const release = () => { if (this.flight === flight) this.flight = undefined; };
+    void flight.then(release, release);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        flight,
+        new Promise<TorStatus>(resolve => {
+          timer = setTimeout(() => resolve(unavailableTorStatus("Native Tor status read timed out")), this.timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+}
+
 /** Older bridges may omit the token; malformed advertised tokens are not trusted. */
 export function validTorNetworkSession(value: unknown): boolean {
   return value === undefined || (typeof value === "string" &&

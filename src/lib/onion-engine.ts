@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, BoundedTorStatusReader, type TransportQueueDiagnostics } from "./tor-status-policy";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -124,6 +124,7 @@ let selfOnion: string | null = null;
 let signingSecret: string | null = null;
 let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
+const statusReader = new BoundedTorStatusReader();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let stopTransportResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
@@ -399,8 +400,15 @@ async function coverQueueIdle(): Promise<boolean> {
     if (!await inboundCoverIdle(()=>TorTransport.inboundCount(),
       ()=>dxdb.inbox_raw.limit(1).primaryKeys()) || !coverTransportIdle()) return false;
     // Read only a single indexed primary key, not queued ciphertext or chat history.
-    const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(Date.now()).limit(1).primaryKeys();
+    const now = Date.now();
+    const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).limit(1).primaryKeys();
     if (due.length !== 0 || !coverTransportIdle()) return false;
+    // Use the same recovery eligibility as the actual Tor retry selector.
+    // A wall-clock correction must not grant optional traffic priority over
+    // a stranded real message. The filter stops after the first match.
+    const stranded = await dxdb.outbox.where("nextAttemptAt").above(now+TOR_RETRY_MAX_MS)
+      .filter(row=>isTorRetryDue(row,now)).limit(1).primaryKeys();
+    if (stranded.length !== 0 || !coverTransportIdle()) return false;
     const { hasDueScheduledWork } = await import("./outbox");
     return !await hasDueScheduledWork() && coverTransportIdle();
   } catch { return false; }
@@ -2343,7 +2351,7 @@ function recoverMissingService(status: TorStatus): void {
 async function refreshTransportStatus(active:()=>boolean,recover=false):Promise<void>{
   const permitted=()=>active()&&!stopping&&!accountDeletionPending&&isTorNativeAvailable();
   const revision=torStatusRevision;
-  const status=await readCurrentTorStatus(()=>TorTransport.getStatus(),()=>torStatusRevision,permitted);
+  const status=await readCurrentTorStatus(()=>statusReader.read(()=>TorTransport.getStatus()),()=>torStatusRevision,permitted);
   // Recheck at publication, not only in the helper before its promise resolves.
   if(!status||!mayPublishTorStatus(revision,torStatusRevision,permitted))return;
   notifyStatus(status);

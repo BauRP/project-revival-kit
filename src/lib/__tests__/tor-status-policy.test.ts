@@ -211,3 +211,35 @@ it("rejects a native status revoked between read resolution and publication",asy
   active=false;
   expect(mayPublishTorStatus(revision,revision,()=>active)).toBe(false);
 });
+
+
+import { BoundedTorStatusReader } from "../tor-status-policy";
+it("expires stalled native status without accumulating bridge calls or accepting a late reply",async()=>{
+  vi.useFakeTimers();
+  try {
+    const reader=new BoundedTorStatusReader(100);
+    let resolve!:(status:TorStatus)=>void;
+    const read=vi.fn(()=>new Promise<TorStatus>(done=>{resolve=done;}));
+    const pending=reader.read(read);
+    await vi.advanceTimersByTimeAsync(100);
+    const timedOut=await pending;
+    expect(isTorServiceReady(timedOut)).toBe(false);
+    expect(isConfirmedMissingTorService(timedOut)).toBe(false);
+    expect(await reader.read(read)).toEqual(unavailableTorStatus("Native Tor status read pending"));
+    expect(read).toHaveBeenCalledOnce();
+    resolve(ready);await Promise.resolve();
+    expect(await reader.read(async()=>ready)).toEqual(ready);
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
+it("does not publish a timeout over a newer native status event",async()=>{
+  vi.useFakeTimers();
+  try{
+    const reader=new BoundedTorStatusReader(100);
+    let revision=1;
+    const task=readCurrentTorStatus(()=>reader.read(()=>new Promise<TorStatus>(()=>{})),()=>revision,()=>true);
+    revision++;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await task).toBeNull();
+  }finally{vi.useRealTimers();}
+});

@@ -84,6 +84,7 @@ type PendingBroadcast<T> = {
  * authorization and durable dispatch remain the responsibility of publish. */
 export class ProfileBroadcastQueue<T extends ProfileRevision> {
   private pending: PendingBroadcast<T> | undefined;
+  private current: PendingBroadcast<T> | undefined;
   private running = false;
   private owner: string | undefined;
   constructor(private readonly publish: (value: T) => Promise<void>) {}
@@ -93,9 +94,13 @@ export class ProfileBroadcastQueue<T extends ProfileRevision> {
     if (this.running && this.owner !== value.userId)
       return Promise.reject(new Error("Profile broadcast owner changed"));
     if (this.pending) {
-      if (value.updatedAt >= this.pending.value.updatedAt) this.pending.value = value;
+      if (value.updatedAt > this.pending.value.updatedAt) this.pending.value = value;
       return this.pending.promise;
     }
+    // An identical or older revision is already covered by the active pass.
+    // Share its outcome; do not queue another complete contact scan.
+    if (this.current && value.updatedAt <= this.current.value.updatedAt)
+      return this.current.promise;
     let resolve!: () => void;
     let reject!: (error: unknown) => void;
     const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
@@ -112,10 +117,12 @@ export class ProfileBroadcastQueue<T extends ProfileRevision> {
       while (this.pending) {
         const batch = this.pending;
         this.pending = undefined;
+        this.current = batch;
         try {
           await this.publish(batch.value);
           batch.resolve();
         } catch (error) { batch.reject(error); }
+        finally { this.current = undefined; }
       }
     } finally {
       this.running = false;
