@@ -20,12 +20,14 @@ export class OneTimeViewSession {
   private protection: Promise<void> | null = null;
   private released: Promise<void> | null = null;
   private deadline:number|undefined;
+  private elapsedDeadline:number|undefined;
   private expiryTimer:ReturnType<typeof setTimeout>|undefined;
   private stopPrivacy:(()=>void)|undefined;
   constructor(private readonly setSecure: (enabled: boolean) => Promise<void>,
     private readonly onRelease: () => void) {}
   assertActive(): void {
-    if (!this.active || (this.deadline!==undefined && Date.now()>=this.deadline))
+    if (!this.active || (this.deadline!==undefined && Date.now()>=this.deadline) ||
+        (this.elapsedDeadline!==undefined && performance.now()>=this.elapsedDeadline))
       throw new Error("One-time viewing cancelled or expired");
   }
   /** Use the authenticated stored deadline, not a possibly stale UI row. */
@@ -35,13 +37,15 @@ export class OneTimeViewSession {
     if(!Number.isSafeInteger(deadline)||deadline<=0)throw new Error("Invalid one-time viewing deadline");
     if(this.expiryTimer!==undefined)clearTimeout(this.expiryTimer);
     this.deadline=Math.min(this.deadline??deadline,deadline);
+    const elapsed=performance.now()+Math.max(0,this.deadline-Date.now());
+    this.elapsedDeadline=Math.min(this.elapsedDeadline??elapsed,elapsed);
     const tick=()=>{
       if(!this.active)return;
-      const remaining=this.deadline!-Date.now();
+      const remaining=Math.min(this.deadline!-Date.now(),this.elapsedDeadline!-performance.now());
       if(remaining<=0){
         this.cancel();
         onExpire();
-      }else this.expiryTimer=setTimeout(tick,Math.min(remaining,2_147_483_647));
+      }else this.expiryTimer=setTimeout(tick,Math.max(1,Math.min(Math.ceil(remaining),30_000)));
     };
     tick();
     this.assertActive();

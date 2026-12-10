@@ -108,3 +108,30 @@ it("revokes an already authorized view if privacy reads stall and removes the wa
     expect(check).toHaveBeenCalledTimes(2);expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+
+it("revokes the one-time view at the original elapsed deadline despite wall clock rollback",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  try{
+    vi.setSystemTime(1000);
+    const session=new OneTimeViewSession(async()=>{},()=>{}),close=vi.fn();
+    session.limitUntil(1500,close);
+    await vi.advanceTimersByTimeAsync(200);vi.setSystemTime(100);
+    session.limitUntil(1500,close);
+    await vi.advanceTimersByTimeAsync(299);expect(session.active).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.active).toBe(false);expect(close).toHaveBeenCalledOnce();
+    expect(()=>session.assertActive()).toThrow();await session.release();
+  }finally{vi.useRealTimers();}
+});
+it("checks forward clock changes within a bounded interval",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  try{
+    vi.setSystemTime(1000);
+    const session=new OneTimeViewSession(async()=>{},()=>{}),close=vi.fn();
+    session.limitUntil(100000,close);vi.setSystemTime(101000);
+    expect(()=>session.assertActive()).toThrow();
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(close).toHaveBeenCalledOnce();expect(session.signal.aborted).toBe(true);
+  }finally{vi.useRealTimers();}
+});

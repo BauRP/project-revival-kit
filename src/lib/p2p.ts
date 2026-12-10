@@ -7,7 +7,7 @@
 import { dbGetStrict, dbReadBatchStrict, dbPutStrict, dbClearStrict } from "./storage";
 import { saveStoredChatMeta, readStoredChatMeta, readAllStoredChatMetas, mutateStoredChatMeta } from "./protected-chat-meta";
 import { mergeIncomingChatSummary, mergeOutgoingChatSummary, mergeRecoveredScheduledSummary, isSummaryMessageId, summarySourceState, authenticateSummarySource, safeSummaryText, repairSummaryPreview, type IncomingChatSummary, type OutgoingChatSummary } from "./chat-meta-policy";
-import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
+import { prepareMessageBody, openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody, matchesAuthenticatedExpiry } from "./protected-message-body";
 import { migratedMessageBody, needsMessageBodyMigration } from "./history-body-migration-policy";
 import { sanitizeRestoredOneTimeMessage, consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { deletedMessageKey, isDeletedMessageRecord, hasStoredDeletedMessageMarker, LOCAL_DELETED_CHAT_KEY, messageMediaFileId, unreferencedFileIds, boundedRecordBatches, redactLocalMessage, deletedLifecycleShell, mayRedactLocalMessageForChat, isIndependentLifecycleRecord } from "./message-deletion-policy";
@@ -322,7 +322,33 @@ export async function deleteLocalMessage(id: string): Promise<void> {
 
 export async function purgeExpiredLocalMessages(): Promise<number> {
   const now = Date.now();
-  return eraseLocalMessages((m) => hasExpiredMessage(m.deleteAt, now));
+  // Only candidate keys and authenticated ciphertext snapshots are held;
+  // never decrypt the whole history or await crypto in a write transaction.
+  const candidates=await dxdb.messages.filter(row=>
+    hasProtectedMessageBody(row)&&hasExpiredMessage(row.deleteAt,now)).primaryKeys();
+  const protectedIds=new Set(candidates);
+  const verified=new Map<string,StoredMessage>();
+  let incomplete=false;
+  for(const batch of boundedRecordBatches(candidates,8)){
+    const rows=await dxdb.messages.bulkGet(batch);
+    await Promise.all(rows.map(async(row,index)=>{
+      if(!row)return;
+      if(!hasProtectedMessageBody(row)){incomplete=true;return;}
+      if(!hasExpiredMessage(row.deleteAt,now))return;
+      try{await openMessageBody(row);verified.set(batch[index],row);}
+      catch{incomplete=true;}
+    }));
+  }
+  const count=await eraseLocalMessages(row=>{
+    if(!hasExpiredMessage(row.deleteAt,now))return false;
+    const allowed=matchesAuthenticatedExpiry(row,verified.get(row.id),protectedIds.has(row.id));
+    if(!allowed)incomplete=true;
+    return allowed;
+  });
+  // Healthy rows commit independently of corrupt protected candidates.
+  // Do not claim a complete expiry sweep at the backup release boundary.
+  if(incomplete)throw new Error("Protected expiry verification incomplete; remaining records preserved");
+  return count;
 }
 
 export async function clearMessagesForChat(peer: string): Promise<void> {

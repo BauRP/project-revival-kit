@@ -204,3 +204,17 @@ it("never authorizes mutations of an authenticated attachment parent object",asy
   (next.media as {fileId:string}).fileId="late-change";release();
   expect(await work).toBe(false);expect(pending.matches(next)).toBe(false);
 });
+
+
+import { matchesAuthenticatedExpiry } from "../protected-message-body";
+it("requires the authenticated protected expiry snapshot at deletion commit",async()=>{
+  const k=await key(23),original={...msg,deleteAt:200};
+  const sealed=await prepareMessageBody(original,async()=>k);
+  await openMessageBody(sealed,async()=>k);
+  expect(matchesAuthenticatedExpiry(sealed,sealed,true)).toBe(true);
+  expect(matchesAuthenticatedExpiry({...sealed,status:"read"},sealed,true)).toBe(true);
+  expect(matchesAuthenticatedExpiry({...sealed,deleteAt:100},sealed,true)).toBe(false);
+  expect(matchesAuthenticatedExpiry(original,sealed,true)).toBe(false);
+  expect(matchesAuthenticatedExpiry(sealed,undefined,true)).toBe(false);
+  expect(matchesAuthenticatedExpiry(original,undefined,false)).toBe(true);
+});

@@ -221,6 +221,14 @@ export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
   return !!x && !!y && x.version === y.version && x.algorithm === y.algorithm &&
     x.nonce === y.nonce && x.ciphertext === y.ciphertext && x.bodyFormat === y.bodyFormat;
 }
+/** Expiry cleanup must not erase a protected record from a mutable index
+ * value alone. A previously protected ID cannot be downgraded during proof. */
+export function matchesAuthenticatedExpiry(current:StoredMessage,snapshot:StoredMessage|undefined,
+  wasProtected:boolean):boolean{
+  if(!wasProtected&&!hasProtectedMessageBody(current))return true;
+  return !!snapshot&&hasProtectedMessageBody(current)&&hasProtectedMessageBody(snapshot)&&
+    sameMessageBody(snapshot,current)&&sameMessageBody(current,snapshot);
+}
 export function useAuthenticatedBody(current: StoredMessage, snapshot: StoredMessage | undefined,
   opened: StoredMessage | undefined): StoredMessage {
   if (!hasProtectedMessageBody(current)) {

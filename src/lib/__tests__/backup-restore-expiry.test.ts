@@ -78,7 +78,7 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     })).resolves.toEqual({ identityChanged: true });
     expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function));
     expect(calls.importDump).not.toHaveBeenCalled();
-    expect(calls.purgeExpired).toHaveBeenCalledOnce();
+    expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
     expect(calls.transfer.mock.invocationCallOrder[0])
       .toBeLessThan(calls.purgeExpired.mock.invocationCallOrder[0]);
   });
@@ -132,7 +132,7 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     expect(hasPendingBackupTransfer()).toBe(false);
     expect(calls.transfer).toHaveBeenCalledOnce();
     expect(calls.importDump).not.toHaveBeenCalled();
-    expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
+    expect(calls.purgeExpired).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -265,4 +265,20 @@ it("does not turn a stale recovery-only screen into an ordinary import",async()=
   expect(calls.decrypt).not.toHaveBeenCalled();
   expect(calls.importDump).not.toHaveBeenCalled();
   expect(calls.transfer).not.toHaveBeenCalled();
+});
+
+
+it("keeps completed recovery closed until a fresh expiry sweep succeeds",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"committed",nextStep:"complete"};
+  calls.currentIdentity.mockResolvedValue(recovered);calls.assertMatching.mockImplementation(()=>undefined);
+  calls.purgeExpired.mockRejectedValueOnce(Error("Expiry storage unavailable"));
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toBeInstanceOf(BackupTransferIncompleteError);
+  expect(checkpoint).toMatchObject({nextStep:"complete"});
+  expect(calls.deleteCheckpoint).not.toHaveBeenCalled();
+  expect(calls.restorePreferences).not.toHaveBeenCalled();
+  expect(calls.importDump).not.toHaveBeenCalled();
+  await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
+  expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
+  expect(checkpoint).toBeUndefined();
 });

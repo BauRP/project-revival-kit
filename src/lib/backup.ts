@@ -288,6 +288,10 @@ async function readEncryptedBackup(
         profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
         organization:restoreOrganization,
       },persistTransferCheckpoint);
+      // A completed stage may be hours or days old after interruption.
+      // Before releasing the recovery-only workspace, enforce retention
+      // again. A failure leaves the complete checkpoint for a safe retry.
+      await purgeExpiredLocalMessages();
       await clearTransferCheckpoint();
     } catch (error) {
       throw new BackupTransferIncompleteError(error);
