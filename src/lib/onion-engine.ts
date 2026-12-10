@@ -464,9 +464,9 @@ async function seal(to: string, inner: InnerFrame): Promise<string> {
 }
 
 /** Push sealed bytes to the peer's hidden service. True = remote socket accepted. */
-async function ship(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean> {
-  if (accountDeletionPending || stopping) return false;
-  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return false;
+async function shipObserved(peer: string, sealed: string, id: string, kind = "dispatch"): Promise<boolean|null> {
+  if (accountDeletionPending || stopping) return null;
+  if (!isTorNativeAvailable() || !isTorServiceReady(torStatus) || !isValidOnion(peer)) return null;
   const current = observationEpoch.capture();
   const session=torStatus.networkSession;
   try {
@@ -476,15 +476,18 @@ async function ship(peer: string, sealed: string, id: string, kind = "dispatch")
       frame: sealed,
       ...(session===undefined?{}:{networkSession:session}),
     });
-    if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return false;
+    if (!current() || !isTorServiceReady(torStatus) || accountDeletionPending || stopping) return null;
     const delivered = nativeTorObservationFlag(res, "delivered",session);
     if (updatesPeerPresence(kind) && delivered !== null) markReachable(peer, delivered);
-    return delivered === true;
+    return delivered;
   } catch (e) {
-    console.warn("[onion] send failed", e);
-    if (current() && updatesPeerPresence(kind)) markReachable(peer, false);
-    return false;
+    // Bridge rejection does not prove a remote socket was even attempted.
+    console.warn("[onion] send observation unavailable", e);
+    return null;
   }
+}
+async function ship(peer:string,sealed:string,id:string,kind="dispatch"):Promise<boolean>{
+  return (await shipObserved(peer,sealed,id,kind))===true;
 }
 
 async function sendCommittedAck(peer: string, messageId: string): Promise<void> {
@@ -959,8 +962,10 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     return true;
   });
   if (!currentFrame || !networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
-  const ok = await ship(rec.peer, rec.frame, rec.id);
-  if (!networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
+  const ok = await shipObserved(rec.peer, rec.frame, rec.id);
+  // A locally refused or unverified attempt retains the durable retry
+  // state and peer evidence. No false socket failure or increased backoff.
+  if (ok===null || !networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
   // record that happens to reuse the same immutable event ID.
@@ -1078,7 +1083,7 @@ export async function onionProbe(peer: string): Promise<boolean> {
       if (reachable !== null) markReachable(peer, reachable);
       return reachable === true;
     } catch {
-      if (active()) markReachable(peer, false);
+      // A rejected bridge call has no trustworthy remote observation.
       return false;
     }
   });

@@ -294,3 +294,18 @@ it("shares an active profile revision with duplicate and older callers but publi
   release();await Promise.all([active,next]);
   expect(publish.mock.calls.map(([value])=>value.updatedAt)).toEqual([5,6]);
 });
+
+
+import { LocalProfileOperations } from "../profile-sync-policy";
+it("serializes profile load/migration, save and restore and recovers after a rejected operation",async()=>{
+  const queue=new LocalProfileOperations();
+  const seen:string[]=[];let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const load=queue.run(async()=>{seen.push("load");await held;seen.push("loaded");return 1;});
+  const edit=queue.run(async()=>{seen.push("edit");throw Error("CAS conflict");});
+  const failure=expect(edit).rejects.toThrow("CAS conflict");
+  const restore=queue.run(async()=>{seen.push("restore");return 3;});
+  await Promise.resolve();expect(seen).toEqual(["load"]);
+  release();expect(await load).toBe(1);await failure;expect(await restore).toBe(3);
+  expect(seen).toEqual(["load","loaded","edit","restore"]);
+});

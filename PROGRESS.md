@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-603](https://github.com/BauRP/project-revival-kit/actions/runs/48547019199) exact parent completed/success; confirms ID20 +0,7 and ID14 +0,9. A/C package: Android send/probe now distinguish local socket admission failure/revocation from observed remote failure, bridge exceptions produce no peer observation, durable outgoing retries retain existing attempt count/deadline on local unknown. ID5 +0,6, ID15 +1,1 preliminary. Local profile load/migration, edit and restore serialize together, edit reloads persisted profile rather than retrying permanently stale cache after a CAS conflict; ID10 +1,2 preliminary, ID2 +0,3 preliminary. No new permission, protocol, durable queue or schema. Closed-WebView sender and full cross-store transfer remain open. 80/20; exact CI pending.
+
 - [Build-602](https://github.com/BauRP/project-revival-kit/actions/runs/48544410838) exact parent completed/success; confirms ID4 +0,9, ID8 +1,0, ID16 +0,3. B package: recovery-only complete checkpoint now requires fresh retention purge before release, failed purge leaves same checkpoint; ID3 remains 99,9 (cross-store atomicity open). Protected expiry deletion authenticates candidate bodies outside write transaction and checks exact snapshots at commit, preserves unverified records and reports incomplete cleanup after healthy rows commit. ID20 +0,7 preliminary; ID6 remains 99,9, no blanket completion claim. One-time viewing deadline now uses earlier wall/elapsed time and bounded forward-clock wake, ID14 +0,9 preliminary. No new schema or protocol. 80/20; exact CI pending. Closed-WebView outbound remains open.
 
 - [Build-601](https://github.com/BauRP/project-revival-kit/actions/runs/48161295379) exact current parent completed/success; [Build-600](https://github.com/BauRP/project-revival-kit/actions/runs/48158627941) success. Confirms prior backup, message/history/keys/once, reaction/capture, speech/ZIP gains. A package: already observed expiry cleanup is eligible immediately after backwards clock change, even before original scheduledAt; failed rollback cleanup uses existing monotonic cooldown; cover admission sees such maintenance work. ID4 +0,9 and ID16 +0,3 preliminary. Initial post-display privacy/permission recheck on both platforms now has bounded five-second or shorter remaining expiry budget, late result cannot retain preview; ID8 +1,0 preliminary. No new durable queue, OS permission or format. Full closed-WebView outbound remains open. Exact CI pending; 80/20.
@@ -44,7 +46,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-602 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-603 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -59,10 +61,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (Build-598 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,4%** · 🟩 +0,6% (предв.)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,4%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,4%** · 0 (Build-603 подтвердил +0,7%)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,9%** · 0 (Build-602 подтвердил +0,9%)
@@ -74,10 +76,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,1%** · 0 (Build-602 подтвердил +1,0%)
 
 **10. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,6%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,6%** · 0 (Build-603 подтвердил +0,9%)
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 0 (Build-600/601 подтвердили +0,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,2%** · 🟩 +0,3% (предв.)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,3%** · 0 (Build-601 подтвердил +1,2%)
@@ -85,14 +87,14 @@
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 0 (Build-600/601 подтвердили +1,6%)
 
-**14. Проверка файлов**  
+**14. Синхронизация профилей**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,8%** · 🟩 +1,2% (предв.)
+
+**15. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,6%** · 🟩 +1,1% (предв.)
+
+**16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,8%** · 0 (Build-601 подтвердил +1,5%)
-
-**15. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (Build-598 подтвердил +0,8%)
-
-**16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,5%** · 0 (Build-598 подтвердил +2,3%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
@@ -106,9 +108,15 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-602) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,7, ID14 +0,9 п.п. (предв.); ID3/6 integration without increment. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-603) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,6, ID15 +1,1, ID10 +1,2, ID2 +0,3 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-10 — наблюдение Tor и согласованное сохранение профиля
+
+- A ID5/15: native observed socket operations return null on rejected capacity, invalid local admission or revoked readiness. Legacy native boolean wrappers preserved. Bridge reason local socket unavailable is not remote evidence; JS durable sender does not charge unknown attempts, mutate retry status/deadline or mark peer offline on bridge rejection. Actual observed false retains retry policy. +0,6/+1,1 preliminary.
+- C/B ID10/2: serialize local profile load/legacy migration with edit and restore; edits reload the persisted source before CAS, avoiding repeated conflicts against an old UI cache. Existing atomic protected writer and publication gates retained. +1,2/+0,3 preliminary.
+- Two focused regressions added; Build-603 success, exact new CI pending. No personal-device tasks. No autonomous outbound or complete cross-store restore claim.
 
 ## 2026-12-10 — защита срока просмотра и финальная очистка восстановления
 

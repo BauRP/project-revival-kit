@@ -259,3 +259,13 @@ it("does not treat a stale or rejected native session as remote presence evidenc
     expect(nativeTorObservationFlag({[key]:true,networkSession:null},key,session)).toBeNull();
   }
 });
+
+
+it("distinguishes native socket admission refusal from a verified remote failure",()=>{
+  const session="12345678-1234-1234-1234-123456789abc:3";
+  for(const key of ["reachable","delivered"] as const){
+    expect(nativeTorObservationFlag({[key]:false,reason:"local socket unavailable",networkSession:session},key,session)).toBeNull();
+    expect(nativeTorObservationFlag({[key]:false,reason:"peer offline",networkSession:session},key,session)).toBe(false);
+    expect(nativeTorObservationFlag({[key]:true,networkSession:session},key,session)).toBe(true);
+  }
+});

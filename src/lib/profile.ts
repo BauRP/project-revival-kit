@@ -18,7 +18,7 @@ import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights, LocalProfileOperations } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { watchTransportResume } from "./transport-startup";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
@@ -50,7 +50,7 @@ const subscriptions = new Map<string, { count: number; stop: () => void }>();
 
 let localProfile: UserProfile | null = null;
 let localLoaded = false;
-let profileMutationTail: Promise<void> = Promise.resolve();
+const localProfileOperations=new LocalProfileOperations();
 
 function emptyProfile(userId: string): UserProfile {
   return {
@@ -83,8 +83,11 @@ function normalize(raw: unknown, fallbackId: string): UserProfile | null {
 }
 
 /** Loads the local user's persisted profile (creates an empty one on first run). */
-export async function loadMyProfile(userId: string): Promise<UserProfile> {
-  if (localLoaded && localProfile && localProfile.userId === userId) return localProfile;
+export function loadMyProfile(userId:string):Promise<UserProfile>{
+  return localProfileOperations.run(()=>readMyProfile(userId,false));
+}
+async function readMyProfile(userId:string,refresh:boolean):Promise<UserProfile>{
+  if (!refresh && localLoaded && localProfile && localProfile.userId === userId) return localProfile;
   const { value: stored, migrateLegacy } = await readStoredLocalProfile(userId);
   // A malformed or foreign existing record is NOT a fresh install.
   // Never overwrite such a profile with a default state or another identity.
@@ -112,7 +115,7 @@ export async function exportMyProfileForBackup(userId: string): Promise<UserProf
 /** Restore after history and identity commit, through the existing protected
  * profile writer. A backup must not undo a newer live profile edit. */
 export function restoreMyProfileFromBackup(incoming: UserProfile): Promise<boolean> {
-  const work = profileMutationTail.then(async () => {
+  return localProfileOperations.run(async () => {
     const owner = onionFromPublicKey((await getOrCreateIdentity()).signing.publicKey);
     const next = validatePortableLocalProfile(incoming, owner);
     if (!next) throw new Error("Missing local profile in restore");
@@ -130,8 +133,6 @@ export function restoreMyProfileFromBackup(incoming: UserProfile): Promise<boole
     });
     return true;
   });
-  profileMutationTail = work.then(() => undefined, () => undefined);
-  return work;
 }
 
 /** Returns the in-memory copy of the local profile without touching IndexedDB. */
@@ -147,8 +148,10 @@ export function saveMyProfile(
   userId: string,
   patch: Partial<Omit<UserProfile, "userId" | "updatedAt">>,
 ): Promise<UserProfile> {
-  const work = profileMutationTail.then(async (): Promise<UserProfile> => {
-    const current = await loadMyProfile(userId);
+  return localProfileOperations.run(async (): Promise<UserProfile> => {
+    // Re-read durable state on every edit. An earlier failed CAS, another
+    // session or a restore must not strand subsequent valid user patches.
+    const current = await readMyProfile(userId,true);
     const next: UserProfile = {
       ...current,
       ...patch,
@@ -170,10 +173,7 @@ export function saveMyProfile(
     });
     return next;
   });
-  // Serialize rapid name/avatar/status edits, including the failed operation
-  // case. Each new patch starts from the previous committed state.
-  profileMutationTail = work.then(() => undefined, () => undefined);
-  return work;
+  // Reads, migrations, edits and restores share this serial owner.
 }
 
 function publishProfile(profile: UserProfile): void {

@@ -1013,13 +1013,20 @@ public class TorOnionService extends Service {
     }
 
     public boolean sendNow(String onion, String frame, long generation) {
+        return Boolean.TRUE.equals(sendNowObserved(onion, frame, generation));
+    }
+
+    /** Null is local admission/revocation, not evidence of a remote failure.
+     * Existing boolean callers (including durable ACK maintenance) retain
+     * their original semantics; the bridge can distinguish these outcomes. */
+    public Boolean sendNowObserved(String onion, String frame, long generation) {
         String host = peerHost(onion);
-        if (host == null || frame == null || frame.isEmpty()) return false;
+        if (host == null || frame == null || frame.isEmpty()) return null;
         Socket socket = outboundSockets.acquire(generation, this::networkReady);
-        if (socket == null) return false;
+        if (socket == null) return null;
         try {
             boolean accepted = Socks5Client.sendFrame(socket, socksPort, host, VIRTUAL_PORT, frame, DIAL_TIMEOUT_MS);
-            return accepted && outboundSockets.current(generation) && networkReady();
+            return outboundSockets.current(generation) && networkReady() ? Boolean.valueOf(accepted) : null;
         } finally { outboundSockets.release(socket); }
     }
 
@@ -1028,13 +1035,17 @@ public class TorOnionService extends Service {
     }
 
     public boolean probe(String onion, long generation) {
+        return Boolean.TRUE.equals(probeObserved(onion, generation));
+    }
+
+    public Boolean probeObserved(String onion, long generation) {
         String host = peerHost(onion);
-        if (host == null) return false;
+        if (host == null) return null;
         Socket socket = outboundSockets.acquire(generation, this::networkReady);
-        if (socket == null) return false;
+        if (socket == null) return null;
         try {
             boolean reachable = Socks5Client.probe(socket, socksPort, host, VIRTUAL_PORT, DIAL_TIMEOUT_MS);
-            return reachable && outboundSockets.current(generation) && networkReady();
+            return outboundSockets.current(generation) && networkReady() ? Boolean.valueOf(reachable) : null;
         } finally { outboundSockets.release(socket); }
     }
 

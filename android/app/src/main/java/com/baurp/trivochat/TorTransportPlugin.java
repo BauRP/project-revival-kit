@@ -294,11 +294,12 @@ public class TorTransportPlugin extends Plugin {
                 call.resolve(res);
                 return;
             }
-            boolean ok = svc.sendNow(onion, frame, generation);
+            Boolean observed = svc.sendNowObserved(onion, frame, generation);
             boolean current = svc == TorOnionService.get() && session.equals(svc.networkSession());
-            res.put("delivered", ok && current);
+            res.put("delivered", Boolean.TRUE.equals(observed) && current);
             if (!current) res.put("reason", "network session changed");
-            else if (!ok) res.put("reason", svc.bootstrapped ? "peer offline" : "tor not bootstrapped");
+            else if (observed == null) res.put("reason", "local socket unavailable");
+            else if (!observed) res.put("reason", svc.bootstrapped ? "peer offline" : "tor not bootstrapped");
             call.resolve(res);
         });
     }
@@ -332,12 +333,13 @@ public class TorTransportPlugin extends Plugin {
             boolean admitted = svc != null && svc == TorOnionService.get() &&
                     session.equals(svc.networkSession()) &&
                     (expectedSession == null || expectedSession.equals(session));
-            boolean reachable = admitted && onion != null && svc.probe(onion, generation);
+            Boolean observed = admitted && onion != null ? svc.probeObserved(onion, generation) : null;
             boolean current = admitted && svc == TorOnionService.get() && session.equals(svc.networkSession());
-            res.put("reachable", reachable && current);
+            res.put("reachable", Boolean.TRUE.equals(observed) && current);
             if (svc == null) res.put("reason", "transport not started");
             else if (!current) res.put("reason", "network session changed");
-            else if (!reachable && !svc.bootstrapped) res.put("reason", "tor not bootstrapped");
+            else if (observed == null) res.put("reason", "local socket unavailable");
+            else if (!observed && !svc.bootstrapped) res.put("reason", "tor not bootstrapped");
             res.put("rttMs", android.os.SystemClock.elapsedRealtime() - started);
             call.resolve(res);
         });

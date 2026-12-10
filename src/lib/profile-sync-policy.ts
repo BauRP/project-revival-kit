@@ -71,6 +71,18 @@ export function profileRetryDecision(queuedRevision: unknown, currentRevision: u
 }
 
 
+/** A local profile read may migrate legacy plaintext. Serialize that
+ * read with edits and restore, not just the writes. A failed operation
+ * never poisons future reads or updates. */
+export class LocalProfileOperations {
+  private tail:Promise<void>=Promise.resolve();
+  run<T>(work:()=>Promise<T>):Promise<T>{
+    const result=this.tail.then(work,work);
+    this.tail=result.then(()=>undefined,()=>undefined);
+    return result;
+  }
+}
+
 type ProfileRevision = { userId: string; updatedAt: number };
 type PendingBroadcast<T> = {
   value: T;

@@ -156,7 +156,7 @@ export function nativeTorObservationFlag(result:unknown,key:"delivered"|"reachab
   if(!result||typeof result!=="object"||Array.isArray(result))return null;
   const row=result as Record<string,unknown>;
   if(row.reason==="network session changed" || row.reason==="transport not started" ||
-      row.reason==="tor not bootstrapped")return null;
+      row.reason==="tor not bootstrapped" || row.reason==="local socket unavailable")return null;
   if(row.networkSession!==undefined &&
       (!validTorNetworkSession(row.networkSession) ||
         (expectedSession!==undefined && row.networkSession!==expectedSession)))return null;
