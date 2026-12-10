@@ -133,11 +133,15 @@ export function mergePortableChatPreferenceState(
   };
 }
 
-/** Process distinct chat IDs in bounded groups. Wait for all admitted
- * writes even after a failure; no next group may start after a rejection. */
+/** Confirm the first write before admitting independent groups. Preserve
+ * the no-partial-write guarantee when initial storage admission fails.
+ * Wait for every admitted write before reporting any later group failure. */
 export async function restorePreferenceGroups<T>(rows:readonly T[],write:(row:T)=>Promise<unknown>,
   onCommitted:()=>void):Promise<void>{
-  for(let start=0;start<rows.length;start+=4){
+  if(!rows.length)return;
+  await write(rows[0]);
+  onCommitted();
+  for(let start=1;start<rows.length;start+=4){
     const results=await Promise.allSettled(rows.slice(start,start+4).map(async row=>{
       await write(row);
       onCommitted();

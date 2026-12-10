@@ -349,7 +349,8 @@ export async function notifyIncomingMessage(
     try {
       if (typeof window === "undefined" || !("Notification" in window) ||
           Notification.permission !== "granted") return;
-      if (!await allowedNow() || !stillCurrent() || Notification.permission !== "granted") return;
+      if (!await checkPostedNotificationPrivacy(allowedNow,policy.expiresAt) ||
+          !stillCurrent() || Notification.permission !== "granted") return;
       const hidePreview = preference("trivo-hide-content", true);
       const { title: safeTitle, body: safeBody } =
         safeNotificationText(title, body, hidePreview, currentNotificationLanguage());
@@ -397,12 +398,14 @@ export async function notifyIncomingMessage(
   }
 
   try {
-    const permission = await LocalNotifications.checkPermissions();
-    if (permission.display !== "granted") return; // Permission requested in Settings, not per message.
-    // Native permission checks yield to Settings/UI. The user may have
-    // disabled alerts or hidden previews while the permission call ran.
-    // Recheck both preferences immediately before scheduling private content.
-    if (!await allowedNow() || !stillCurrent()) return;
+    // Both permission and durable policy are read-only. A stalled bridge
+    // must not retain incoming alert work indefinitely or admit a late
+    // notification. No timeout is applied to the actual OS schedule write.
+    const admitted=await checkPostedNotificationPrivacy(async()=>{
+      const permission=await LocalNotifications.checkPermissions();
+      return permission.display==="granted" && stillCurrent() && await allowedNow();
+    },policy.expiresAt);
+    if (!admitted || !stillCurrent()) return;
     const hidePreview = preference("trivo-hide-content", true);
     const { title: safeTitle, body: safeBody } =
       safeNotificationText(title, body, hidePreview, currentNotificationLanguage());

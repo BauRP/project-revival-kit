@@ -419,6 +419,18 @@ it("withdraws a newly posted alert when its final permission read stalls",async(
   }finally{vi.useRealTimers();}
 });
 
+it("does not schedule after the initial Android permission read times out",async()=>{
+  vi.useFakeTimers();
+  try{
+    let release!:(value:{display:string})=>void;
+    calls.checkPermissions.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+    const pending=notifyIncomingMessage("Peer","Private");
+    await vi.advanceTimersByTimeAsync(5000);await pending;
+    release({display:"granted"});await vi.advanceTimersByTimeAsync(0);
+    expect(calls.schedule).not.toHaveBeenCalled();
+  }finally{vi.useRealTimers();}
+});
+
 it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);

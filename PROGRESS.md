@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-612](https://github.com/BauRP/project-revival-kit/actions/runs/48646195901) exact parent `9d97f72c4f4cb361f7fab3d5c1dadb7abeff12d4` failure: audit success, 1137/1138 unit tests passed; first failed privacy restore write incorrectly admitted a second write via the new parallel grouping. Corrected implementation: first write serial and successful before remaining groups of four, all admitted writes settle; existing test retained unchanged. A/B package additionally bounds pre-post browser privacy and native permission/privacy admission using the existing read-only five-second/earlier expiry guard; late success cannot schedule an alert. OS writes remain awaited. ID8 +0,8 preliminary; prior ID2 +1,0 remains preliminary, not counted again. ID3/6 99,9 unchanged. Exact new CI pending, 80/20. Autonomous closed-WebView outbound, full cross-store transfer and actual KK fixture open.
+
 - [Build-611](https://github.com/BauRP/project-revival-kit/actions/runs/48638384788) exact parent `2aafa83c1745ed7a56651c021fce61be151a7e4f` completed/success; confirms ID4 +0,7, ID5 +0,5, ID9 +0,9. B package: revalidate exact durable transfer checkpoint after archive authentication and before each recovery stage / final purge, including prepared retry and ordinary import admission. Recovery-only screen shows six localized durable stages (RU/KK/EN), not a fabricated time estimate. Distinct chat privacy preferences restore in groups of four, wait all admitted CAS writes before reporting failure, no further group after error; no change to restrictive merge. ID2 +1,0 preliminary; ID3/6 remain 99,9 (full cross-store atomicity not proven). No new format/schema/permissions; cross-WebView admission guard is not an exclusive lock. Exact CI pending, 80/20. Autonomous closed-WebView outbound and real KK fixture remain open.
 
 - [Build-610](https://github.com/BauRP/project-revival-kit/actions/runs/48631194790) exact parent `84f8efcfce4904bb5a6bb467c634a532c11d24b8` completed/success (audit/build/API29/33/35/publish); confirms prior ID2 +1,5, ID19 +1,8 and ID5/15/10 prior cumulative gains. A/F package: scheduled timer planning serializes read-only scans and retains only latest pending request, stale generations cannot install a timer; transfer drops queued reads. Tor retry selection avoids cooled-down peers before scans and refreshes time when acquiring peer lane; no change to durable attempts or ACK. Explicit TAR Blob verification requires standard two zero end records and 512-byte alignment; no entry extraction or antivirus claim. ID4 +0,7, ID5 +0,5, ID9 +0,9 preliminary. Exact new CI pending. Autonomous closed-WebView outbound, full cross-store transfer and real KK fixture remain open. 80/20.
@@ -89,13 +91,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,1%** · 0 (Build-606 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,9%** · 🟩 +0,8% (предв.)
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (Build-608 подтвердил +1,4%)
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 🟩 +1,0% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (предыдущие +1,0% ожидают CI; подтверждённая база 69,7%)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
@@ -126,7 +128,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-611) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +1,0 п.п. (предв.); ID3/6 без изменения оценки. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-611) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,8 п.п. (предв.); предыдущий ID2 +1,0 ожидает CI. ID3/6 без изменения оценки. Общий показатель не увеличен.
+
+## 2026-12-11 — первичная запись приватности и ограничение ожидания уведомлений
+
+- Build-612 audit passed, one existing unit test failed (1137/1138 passed). First preference write now serial; only after its success admit bounded groups. No existing test disabled or altered. Previous new group test adapted to the corrected admission contract; explicit first-write failure regression added.
+- ID8: pre-post browser authorization and native permission/authorization use bounded existing read-only deadline; a late allowed result cannot post. No abandonment of OS writes or new permission. +0,8 preliminary. Two focused integration cases added.
+- Build-611 remains last successful baseline. Prior ID2 +1,0 remains provisional, exact new CI pending. Local dependency runner unavailable; personal devices excluded.
 
 ## 2026-12-11 — подтверждение этапов восстановления и параллельные настройки приватности
 

@@ -8,6 +8,11 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Первичная запись приватности и ограничение ожидания уведомлений (2026-12-11)
+
+- Restore preference batching first completes a single existing authenticated CAS before admitting any other distinct ID; subsequent groups of four await all admitted writes and stop after failure. This corrects Build-612 first-write failure regression; no merge or format change.
+- Browser initial privacy check and Android initial permission plus privacy read use the existing bounded read-only deadline before constructing any system notification. A late success cannot authorize posting; actual OS writes/withdrawals retain their existing ownership and are never timed out.
+
 ### Подтверждение этапов восстановления и параллельные настройки приватности (2026-12-11)
 
 - Exact existing V1 transfer checkpoint is reread after authenticated archive parsing, before each committed recovery stage, final expiry cleanup, prepared history retry and ordinary history admission. CAS still advances after success; no exclusive cross-WebView lock or cross-store transaction claim.

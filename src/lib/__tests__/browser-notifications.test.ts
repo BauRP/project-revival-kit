@@ -199,3 +199,22 @@ it("closes an expired browser alert even while its privacy sweep is stalled",asy
     await vi.advanceTimersByTimeAsync(5000);expect(close).toHaveBeenCalledOnce();
   }finally{stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
+
+it("does not post a browser alert after its initial durable privacy read times out",async()=>{
+  vi.useFakeTimers();
+  try{
+    const shown=vi.fn();
+    vi.stubGlobal("window",{Notification:true});
+    class AllowedNotification {
+      static permission="granted";
+      constructor(){shown();}
+    }
+    vi.stubGlobal("Notification",AllowedNotification);
+    vi.stubGlobal("localStorage",{getItem:()=>null});
+    let release!:(value:{})=>void;
+    const pending=notifyIncomingMessage("Peer","Private",{},()=>new Promise(resolve=>{release=resolve;}));
+    await vi.advanceTimersByTimeAsync(5000);await pending;
+    release({});await vi.advanceTimersByTimeAsync(0);
+    expect(shown).not.toHaveBeenCalled();
+  }finally{vi.useRealTimers();}
+});

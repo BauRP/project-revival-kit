@@ -98,16 +98,24 @@ it("restores independent preferences in bounded groups and waits for admitted wr
   let release!:()=>void;
   const held=new Promise<void>(resolve=>{release=resolve;});
   const started:number[]=[],committed:number[]=[];
-  const task=restorePreferenceGroups([0,1,2,3,4,5],async value=>{
+  const task=restorePreferenceGroups([0,1,2,3,4,5,6],async value=>{
     started.push(value);
-    if(value===0)await held;
-    if(value===1)throw Error("storage");
+    if(value===1)await held;
+    if(value===2)throw Error("storage");
     committed.push(value);
   },()=>{});
   const rejected=expect(task).rejects.toThrow("storage");
   await Promise.resolve();
-  expect(started).toEqual([0,1,2,3]);
+  expect(started).toEqual([0,1,2,3,4]);
   release();await rejected;
-  expect(started).toEqual([0,1,2,3]);
-  expect(committed.sort()).toEqual([0,2,3]);
+  expect(started).toEqual([0,1,2,3,4]);
+  expect(committed.sort()).toEqual([0,1,3,4]);
+});
+
+it("does not admit another preference write when the initial storage write fails",async()=>{
+  const attempted:number[]=[],committed:number[]=[];
+  await expect(restorePreferenceGroups([0,1,2],async value=>{
+    attempted.push(value);throw Error("initial storage");
+  },()=>{committed.push(1);})).rejects.toThrow("initial storage");
+  expect(attempted).toEqual([0]);expect(committed).toEqual([]);
 });
