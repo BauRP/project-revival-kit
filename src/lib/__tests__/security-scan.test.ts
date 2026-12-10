@@ -614,3 +614,19 @@ it("checks the final PDF revision even outside the initial header and rejects tr
   const next=revision+end+"12 0 obj\n<< /Type /XRef >>\nendobj\n";
   expect(await scan(next+"startxref\n"+(revision.length+end.length)+"\n%%EOF\r\n")).toBe(true);
 });
+
+it("checks the bounded final records of explicit TAR files without extracting entries",async()=>{
+  const header=new Uint8Array(512);
+  header.set(new TextEncoder().encode("report.txt"));
+  header.set(new TextEncoder().encode("00000000000\0"),124);
+  header.fill(32,148,156);
+  const sum=header.reduce((total,byte)=>total+byte,0);
+  header.set(new TextEncoder().encode(sum.toString(8).padStart(6,"0")+"\0 "),148);
+  const scan=async(parts:BlobPart[])=>(await inspectAttachmentBlob("report.tar","application/x-tar",new Blob(parts))).safe;
+  expect(await scan([header,new Uint8Array(1024)])).toBe(true);
+  expect(await scan([new Uint8Array(1024)])).toBe(true);
+  expect(await scan([header,new Uint8Array(512)])).toBe(false);
+  expect(await scan([header,new Uint8Array(1025)])).toBe(false);
+  const corrupt=new Uint8Array(1024);corrupt[1023]=1;
+  expect(await scan([header,corrupt])).toBe(false);
+});

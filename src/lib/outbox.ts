@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState, resumePrivacyPausedSchedule, scheduledSelectionWakeAt } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState, resumePrivacyPausedSchedule, scheduledSelectionWakeAt, LatestScheduledWakeRead } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -47,6 +47,7 @@ let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
 let wakeGeneration = 0;
+const wakeReader = new LatestScheduledWakeRead();
 let closed = false;
 let migrationRunning = false;
 let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -702,18 +703,23 @@ function scheduleNextWake() {
     clearTimeout(timer);
     timer = null;
   }
-  void nextScheduledWake().then((wake) => {
-    if (generation !== wakeGeneration || closed || !runtime.active || firingDue || batchHold.held || wake === null) return;
-    const delay = Math.max(0, wake - Date.now());
-    // Cap at 60s so we re-evaluate periodically (handles registerSender races).
-    timer = setTimeout(() => void fireDue().catch((error) => {
-      console.error("[outbox] scheduled delivery failed", error);
-      scheduleNextWake();
-    }), Math.min(delay, 60_000));
-  }).catch((error) => {
-    if (generation !== wakeGeneration || closed || !runtime.active || firingDue || batchHold.held) return;
-    console.error("[outbox] unable to read pending messages", error);
-    timer = setTimeout(scheduleNextWake, 30_000);
+  const current = () => generation === wakeGeneration && !closed && runtime.active && !firingDue && !batchHold.held;
+  void wakeReader.request(async () => {
+    if (!current()) return;
+    try {
+      const wake = await nextScheduledWake();
+      if (!current() || wake === null) return;
+      const delay = Math.max(0, wake - Date.now());
+      // Periodically re-evaluate wall-clock changes while this runtime lives.
+      timer = setTimeout(() => void fireDue().catch((error) => {
+        console.error("[outbox] scheduled delivery failed", error);
+        scheduleNextWake();
+      }), Math.min(delay, 60_000));
+    } catch (error) {
+      if (!current()) return;
+      console.error("[outbox] unable to read pending messages", error);
+      timer = setTimeout(scheduleNextWake, 30_000);
+    }
   });
 }
 
@@ -726,6 +732,7 @@ export async function suspendScheduledOutboxForTransfer():Promise<void>{
   stopPermissionWake?.(); stopPermissionWake = null;
   permissionWakePending = false;
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
+  wakeReader.clearPending();
   if (timer) { clearTimeout(timer); timer = null; }
   if (migrationRetryTimer) { clearTimeout(migrationRetryTimer); migrationRetryTimer = null; }
   stopResume?.();stopResume=null;

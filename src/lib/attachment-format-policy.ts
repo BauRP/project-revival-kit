@@ -245,7 +245,7 @@ export type AttachmentChecksumRange=
   | {offset:number;length:number;kind:"gzip";fileSize:number}
   | {offset:number;length:number;kind:"flac"}
   | {offset:number;length:number;kind:"mpeg"}
-  | {offset:number;length:number;kind:"zip"|"pdf"};
+  | {offset:number;length:number;kind:"zip"|"pdf"|"tar"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -274,6 +274,12 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     if(start+4>size)return {offset:size,length:0,kind:"mpeg"};
     return {offset:start,length:4,kind:"mpeg"};
   }
+  if(family==="tar" && matchesFamily("tar",header,size)){
+    // A complete standard TAR ends in two 512-byte zero records. The
+    // bounded tail read does not extract entries or trust their paths.
+    const length=Math.min(size,1024);
+    return {offset:size-length,length,kind:"tar"};
+  }
   if(family==="pdf" && matchesFamily("pdf",header,size)){
     const length=Math.min(size,65536);
     return {offset:size-length,length,kind:"pdf"};
@@ -299,6 +305,8 @@ export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Ui
   if(bytes.length!==range.length || bytes.length>(range.kind==="zip"?MAX_ATTACHMENT_INSPECTION_RANGE:65536))return false;
   if(range.kind==="zip")return matchesZipDirectoryEnd(bytes,range.offset);
   if(range.kind==="pdf")return matchesPdfFileEnd(bytes,range.offset);
+  if(range.kind==="tar")return bytes.length===1024 &&
+    (range.offset+bytes.length)%512===0 && bytes.every(byte=>byte===0);
   if(range.kind==="flac")return matchesFlacStreamInfo(bytes);
   if(range.kind==="mpeg")return bytes.length===4&&matchesFamily("mpeg",bytes);
   if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);

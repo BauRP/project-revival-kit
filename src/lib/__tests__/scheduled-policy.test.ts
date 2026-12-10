@@ -628,3 +628,32 @@ it("selects an observed-expired row after rollback even before its original sche
   expect(scheduledExpiryObserved(future,now)).toBe(false);
   expect(scheduledWakeAt(expired,now)).toBe(expired.scheduledAt);
 });
+
+import { LatestScheduledWakeRead } from "../scheduled-policy";
+it("coalesces schedule timer reads into the newest request without overlapping scans",async()=>{
+  const reader=new LatestScheduledWakeRead(), order:string[]=[];
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const first=reader.request(async()=>{order.push("first");await wait;order.push("settled");});
+  await Promise.resolve();
+  const old=reader.request(async()=>{order.push("obsolete");});
+  const latest=reader.request(async()=>{order.push("latest");});
+  expect(old).toBe(first);
+  expect(latest).toBe(first);
+  expect(order).toEqual(["first"]);
+  release();await first;
+  expect(order).toEqual(["first","settled","latest"]);
+  await reader.request(async()=>{order.push("fresh");});
+  expect(order.at(-1)).toBe("fresh");
+});
+it("discards pending schedule reads when identity ownership is revoked",async()=>{
+  const reader=new LatestScheduledWakeRead();
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve;});
+  const first=reader.request(()=>wait);
+  await Promise.resolve();
+  const pending=vi.fn(async()=>{});
+  reader.request(pending);
+  reader.clearPending();release();await first;
+  expect(pending).not.toHaveBeenCalled();
+});

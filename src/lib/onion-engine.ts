@@ -1042,7 +1042,9 @@ async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
 async function drainOutboxFor(peer: string): Promise<void> {
   const current = observationEpoch.capture();
   const active = () => current() && mayDrainPeerOutbox();
+  if (!active() || !localOutboxAdmission.allowed(peer,performance.now())) return;
   await peerOutboxDrain.run(peer, async () => {
+    if (!active() || !localOutboxAdmission.allowed(peer,performance.now())) return;
     const selection=peerRetryWindow.select(peer);
     await dxdb.outbox.where("peer").equals(peer).each(row=>{
       if(active())selection.offer(row);
@@ -1061,7 +1063,7 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
   // after obtaining the peer lane, so a reconnect cannot stale its cursor.
   const byPeer=new Map<string,number>();
   const collect=(row:OutboxRecord)=>{
-    if(!allowed()||!isTorRetryDue(row,now))return;
+    if(!allowed()||!isTorRetryDue(row,now)||!localOutboxAdmission.allowed(row.peer,performance.now()))return;
     const prior=byPeer.get(row.peer);
     if(prior===undefined||row.createdAt<prior)byPeer.set(row.peer,row.createdAt);
   };
@@ -1073,9 +1075,11 @@ export async function drainOutbox(active: () => boolean = () => true): Promise<v
   if(!allowed())return;
   const peers=[...byPeer.keys()].sort((a,b)=>byPeer.get(a)!-byPeer.get(b)!);
   await peerOutboxDrain.drain(peers, async peer=>{
+    if (!allowed() || !localOutboxAdmission.allowed(peer,performance.now())) return;
     const selection=peerRetryWindow.select(peer);
+    const peerNow=Date.now();
     await dxdb.outbox.where("peer").equals(peer).each(row=>{
-      if(allowed()&&isTorRetryDue(row,now))selection.offer(row);
+      if(allowed()&&isTorRetryDue(row,peerNow))selection.offer(row);
     });
     if(allowed())await retryPeerItems(peer,selection.items(),allowed,true);
   },

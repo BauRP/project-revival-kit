@@ -564,3 +564,27 @@ export async function readScheduledRecipientState(check:()=>Promise<boolean>):Pr
   try{return await check()===true?"available":"paused";}
   catch{return "unknown";}
 }
+
+/** Serialize read-only timer planning. Bursts of edits, registration and
+ * resume signals retain only the latest request, never a backlog of full
+ * IndexedDB scans. The caller still fences timer publication by generation. */
+export class LatestScheduledWakeRead {
+  private pending: (()=>Promise<void>) | null = null;
+  private flight: Promise<void> | null = null;
+  request(work:()=>Promise<void>):Promise<void>{
+    this.pending=work;
+    if(this.flight)return this.flight;
+    const task=Promise.resolve().then(async()=>{
+      try{
+        while(this.pending){
+          const next=this.pending;
+          this.pending=null;
+          await next();
+        }
+      }finally{this.flight=null;}
+    });
+    this.flight=task;
+    return task;
+  }
+  clearPending():void{this.pending=null;}
+}
