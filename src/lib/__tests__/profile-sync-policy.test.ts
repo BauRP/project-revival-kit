@@ -309,3 +309,20 @@ it("serializes profile load/migration, save and restore and recovers after a rej
   release();expect(await load).toBe(1);await failure;expect(await restore).toBe(3);
   expect(seen).toEqual(["load","loaded","edit","restore"]);
 });
+
+import { ProfileHydrationRetry } from "../profile-sync-policy";
+it("repairs a failed remote profile summary from fresh storage and cancels removed peers",async()=>{
+  vi.useFakeTimers();
+  try{
+    const recover=vi.fn(async(_peer:string)=>{});
+    const retry=new ProfileHydrationRetry(recover);
+    retry.failed("a");retry.failed("a");retry.failed("b");
+    retry.forget("b");
+    await vi.advanceTimersByTimeAsync(4999);expect(recover).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);expect(recover.mock.calls).toEqual([["a"]]);
+    retry.failed("a");await vi.advanceTimersByTimeAsync(9999);
+    expect(recover).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);expect(recover).toHaveBeenCalledTimes(2);
+    retry.forget("a");expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

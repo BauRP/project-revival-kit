@@ -110,3 +110,16 @@ it("recovers plausible stranded Tor retries after a large backwards clock correc
   expect(isTorRetryDue({updatedAt:now,nextAttemptAt:NaN},now)).toBe(false);
   expect(isTorRetryDue({updatedAt:now-100,nextAttemptAt:now},now)).toBe(true);
 });
+
+import { LocalOutboxAdmission } from "../outbox-attempt-policy";
+it("defers local socket refusal for one peer without changing other peers or the durable retry clock",()=>{
+  const admission=new LocalOutboxAdmission();
+  expect(admission.allowed("a",0)).toBe(true);
+  admission.defer("a",100);
+  expect(admission.allowed("a",2099)).toBe(false);
+  expect(admission.allowed("b",101)).toBe(true);
+  expect(admission.allowed("a",2100)).toBe(true);
+  admission.defer("a",2200);admission.clear();
+  expect(admission.allowed("a",2201)).toBe(true);
+  expect(admission.allowed("a",NaN)).toBe(false);
+});

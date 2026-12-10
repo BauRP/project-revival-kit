@@ -45,7 +45,7 @@ import { updateLegacySetting } from "./legacy-setting-cas";
 import { removedContactKey, hasStoredContactRevocation, revokedContactDispatchShouldWait } from "./contact-removal-policy";
 import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
-import { textOutboxDisposition, PeerRetryWindow, isTorRetryDue, TOR_RETRY_MAX_MS, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
+import { textOutboxDisposition, PeerRetryWindow, isTorRetryDue, TOR_RETRY_MAX_MS, LocalOutboxAdmission, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
 import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle, inboundCoverIdle, CoverIdleReader } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
@@ -134,6 +134,7 @@ const startup = new TransportStartup();
 const recoveryTasks = new TransportRecoveryTasks();
 const foregroundRestart = new ForegroundTorRestart();
 const observationEpoch = new TransportObservationEpoch();
+const localOutboxAdmission=new LocalOutboxAdmission();
 let stopping: Promise<void> | null = null;
 // A destructive account operation cannot be followed by a late auto-start
 // in the same WebView. A failed wipe requires an explicit application restart.
@@ -222,6 +223,7 @@ function notifyStatus(status: TorStatus): void {
     // A locally disconnected Tor cannot certify a reachable peer. Delayed
     // socket/probe results from the previous connection must not revive it.
     observationEpoch.invalidate();
+    localOutboxAdmission.clear();
     const peers = [...reachability.keys()];
     reachability.clear();
     for (const peer of peers) safeEach(connectionListeners, peer, false);
@@ -807,7 +809,7 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     }
     return queued;
   });
-  if (!rec) return "skipped";
+  if (!rec || !localOutboxAdmission.allowed(rec.peer,performance.now())) return "skipped";
   // The contact might have been blocked AFTER this frame was sealed. Never
   // ship queued user text/profile/reactions against the latest block choice.
   // Keep ciphertext durable and retryable; control events remain eligible.
@@ -969,11 +971,16 @@ async function sendOutboxOnce(id: string): Promise<OutboxAttemptOutcome> {
     }
     return true;
   });
-  if (!currentFrame || !networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
+  if (!currentFrame || !networkCurrent() || !mayDrainPeerOutbox() ||
+      !localOutboxAdmission.allowed(rec.peer,performance.now())) return "skipped";
   const ok = await shipObserved(rec.peer, rec.frame, rec.id);
   // A locally refused or unverified attempt retains the durable retry
   // state and peer evidence. No false socket failure or increased backoff.
-  if (ok===null || !networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
+  if (!networkCurrent() || !mayDrainPeerOutbox()) return "skipped";
+  if(ok===null){
+    localOutboxAdmission.defer(rec.peer,performance.now());
+    return "skipped";
+  }
   // The record can be deleted or replaced with a different sealed event
   // while network I/O is in progress. Never apply an old result to a new
   // record that happens to reuse the same immutable event ID.
@@ -1018,14 +1025,16 @@ async function retryPeerItems(peer: string, queue: readonly QueuedPeerItem[],
   active: () => boolean, dueOnly: boolean): Promise<void> {
   // Removed private frames must not consume the retry budget ahead of
   // deletion/control frames. Final socket admission reads the marker again.
+  const admitted=()=>active()&&localOutboxAdmission.allowed(peer,performance.now());
+  if(!admitted())return;
   const revocation = await dxdb.lifecycle.get(removedContactKey(peer));
-  await peerRetryWindow.run(peer, queue, active, async item => {
+  await peerRetryWindow.run(peer, queue, admitted, async item => {
     const current = await dxdb.outbox.get(item.id);
     if (!current || current.peer !== peer ||
         (dueOnly && !isTorRetryDue(current, Date.now()))) return "skipped";
     if (revokedContactDispatchShouldWait(current.kind, revocation) ||
         await shouldPauseBlockedUserDispatch(peer, current.kind)) return "skipped";
-    if (!active()) return "skipped";
+    if (!admitted()) return "skipped";
     return attemptOutboxOutcome(item.id);
   }, () => console.warn("[onion] individual queued frame deferred"));
 }
@@ -2499,6 +2508,7 @@ export function stopPolling(): void {
   rawInboxRecovery.reset();
   lastRawRecoveryAt = Number.NEGATIVE_INFINITY;
   peerRetryWindow.clear();
+  localOutboxAdmission.clear();
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   stopPrivacyWake?.(); stopPrivacyWake = null;

@@ -130,3 +130,28 @@ export class PeerRetryWindow {
     if (active()) this.cursors.delete(peer);
   }
 }
+
+/** Local bridge/socket refusal is not remote failure. Briefly defer only
+ * that peer in this process, leaving durable retry time and attempts intact.
+ * An epoch reset clears all hints; no second persistent queue. */
+export class LocalOutboxAdmission {
+  private readonly until=new Map<string,number>();
+  allowed(peer:string,now:number):boolean{
+    if(!Number.isFinite(now)||now<0)return false;
+    const deadline=this.until.get(peer);
+    if(deadline===undefined)return true;
+    if(now<deadline)return false;
+    this.until.delete(peer);
+    return true;
+  }
+  defer(peer:string,now:number):void{
+    if(!peer||!Number.isFinite(now)||now<0)return;
+    this.until.delete(peer);
+    this.until.set(peer,now+2_000);
+    if(this.until.size>1024){
+      const first=this.until.keys().next().value;
+      if(first!==undefined)this.until.delete(first);
+    }
+  }
+  clear():void{this.until.clear();}
+}

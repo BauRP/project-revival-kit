@@ -261,3 +261,32 @@ export class ProfileMembershipFlights {
     set.clear();
   }
 }
+
+/** Repair the derived chat summary from the latest authenticated profile.
+ * Only peer IDs/timers are retained, never a stale profile or avatar.
+ * External successful hydration/removal cancels the retry. */
+export class ProfileHydrationRetry {
+  private readonly entries=new Map<string,{attempts:number;timer?:ReturnType<typeof setTimeout>}>();
+  constructor(private readonly recover:(peer:string)=>Promise<void>){}
+  failed(peer:string):void{
+    let entry=this.entries.get(peer);
+    if(entry?.timer!==undefined)return;
+    if(!entry){
+      if(this.entries.size>=128)return;
+      entry={attempts:0};this.entries.set(peer,entry);
+    }
+    if(entry.attempts>=6){this.entries.delete(peer);return;}
+    const owned=entry;
+    const delay=Math.min(60_000,5_000*2**entry.attempts++);
+    entry.timer=setTimeout(()=>{
+      if(this.entries.get(peer)!==owned)return;
+      owned.timer=undefined;
+      void this.recover(peer).catch(()=>{});
+    },delay);
+  }
+  forget(peer:string):void{
+    const entry=this.entries.get(peer);
+    if(entry?.timer!==undefined)clearTimeout(entry.timer);
+    this.entries.delete(peer);
+  }
+}
