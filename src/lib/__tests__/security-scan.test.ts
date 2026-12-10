@@ -200,7 +200,7 @@ describe("offline PDF and media container verification", () => {
   it("preserves generic attachments and checks downloaded files before preview", async () => {
     expect(check("archive.bin", "application/octet-stream", [1,2,3]).safe).toBe(true);
     expect((await inspectAttachmentBlob("video.mp4", "video/mp4", new Blob(["wrong format"]))).safe).toBe(false);
-    expect((await inspectAttachmentBlob("doc.pdf", "application/pdf", new Blob(["%PDF-1.7\n"]))).safe).toBe(true);
+    expect((await inspectAttachmentBlob("doc.pdf", "application/pdf", new Blob(["%PDF-1.7\nxref\n0 1\n0000000000 65535 f\ntrailer\n<< /Size 1 >>\nstartxref\n9\n%%EOF\n"]))).safe).toBe(true);
   });
 });
 
@@ -597,4 +597,20 @@ it("requires a plausible ZIP directory end for explicit archive and office attac
   expect(await safe(local,central,end,new Uint8Array(65534))).toBe(false);
   const empty=new Uint8Array(22);empty.set([80,75,5,6]);
   expect((await inspectAttachmentBlob("empty.zip","application/zip",new Blob([empty]))).safe).toBe(true);
+});
+
+
+it("checks the final PDF revision even outside the initial header and rejects truncated or impossible trailers",async()=>{
+  const scan=async(text:string)=>(await inspectAttachmentBlob("doc.pdf","application/octet-stream",new Blob([text]))).safe;
+  const head="%PDF-1.7\n", body="x".repeat(70000)+"\n", xref=head.length+body.length;
+  const revision=head+body+"xref\n0 1\n0000000000 65535 f\ntrailer\n<< /Size 1 >>\n";
+  const end="startxref\n"+xref+"\n%%EOF\n";
+  expect(await scan(revision+end)).toBe(true);
+  expect(await scan(revision+"startxref\n999999999\n%%EOF")).toBe(false);
+  expect(await scan(revision+"startxref\n0\n%%EOF")).toBe(false);
+  expect(await scan(revision+end+"not a PDF trailer")).toBe(false);
+  expect(await scan(head)).toBe(false);
+  // Incremental revisions have more than one EOF; validate the last one.
+  const next=revision+end+"12 0 obj\n<< /Type /XRef >>\nendobj\n";
+  expect(await scan(next+"startxref\n"+(revision.length+end.length)+"\n%%EOF\r\n")).toBe(true);
 });

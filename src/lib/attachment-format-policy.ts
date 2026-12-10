@@ -245,7 +245,7 @@ export type AttachmentChecksumRange=
   | {offset:number;length:number;kind:"gzip";fileSize:number}
   | {offset:number;length:number;kind:"flac"}
   | {offset:number;length:number;kind:"mpeg"}
-  | {offset:number;length:number;kind:"zip"};
+  | {offset:number;length:number;kind:"zip"|"pdf"};
 export function attachmentChecksumRange(name:string,mime:string,header:Uint8Array,
   size:number):AttachmentChecksumRange|null {
   const family=lookup(MIME,mime)??lookup(EXTENSION,name.match(/\.([a-z0-9]+)$/)?.[1]??"");
@@ -274,6 +274,10 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
     if(start+4>size)return {offset:size,length:0,kind:"mpeg"};
     return {offset:start,length:4,kind:"mpeg"};
   }
+  if(family==="pdf" && matchesFamily("pdf",header,size)){
+    const length=Math.min(size,65536);
+    return {offset:size-length,length,kind:"pdf"};
+  }
   if(family==="zip" && matchesFamily("zip",header,size)){
     const length=Math.min(size,MAX_ATTACHMENT_INSPECTION_RANGE);
     return {offset:size-length,length,kind:"zip"};
@@ -294,6 +298,7 @@ export function attachmentChecksumRange(name:string,mime:string,header:Uint8Arra
 export function matchesAttachmentChecksum(range:AttachmentChecksumRange,bytes:Uint8Array):boolean {
   if(bytes.length!==range.length || bytes.length>(range.kind==="zip"?MAX_ATTACHMENT_INSPECTION_RANGE:65536))return false;
   if(range.kind==="zip")return matchesZipDirectoryEnd(bytes,range.offset);
+  if(range.kind==="pdf")return matchesPdfFileEnd(bytes,range.offset);
   if(range.kind==="flac")return matchesFlacStreamInfo(bytes);
   if(range.kind==="mpeg")return bytes.length===4&&matchesFamily("mpeg",bytes);
   if(range.kind==="gzip")return matchesGzipMemberHeader(bytes,range.fileSize);
@@ -423,4 +428,16 @@ function matchesZipDirectoryEnd(bytes:Uint8Array,offset:number):boolean{
     return true;
   }
   return false;
+}
+
+
+/** Final PDF revision must have a bounded, plausible startxref/EOF pair.
+ * Supports both classic xref tables and xref streams; does not resolve
+ * objects, inspect embedded scripts or assert full PDF validity. */
+function matchesPdfFileEnd(bytes:Uint8Array,offset:number):boolean{
+  const tail=new TextDecoder("latin1").decode(bytes);
+  const match=/(?:^|[\r\n])startxref[\x00\t\n\f\r ]+([0-9]{1,16})[\x00\t\n\f\r ]+%%EOF[\x00\t\n\f\r ]*$/.exec(tail);
+  if(!match)return false;
+  const xref=Number(match[1]);
+  return Number.isSafeInteger(xref)&&xref>=9&&xref<offset+match.index;
 }

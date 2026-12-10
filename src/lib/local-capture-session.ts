@@ -4,6 +4,7 @@ export const MAX_CAPTURE_BYTES = 1024 * 1024 * 1024; // existing attachment limi
 export const CAPTURE_STOP_TIMEOUT_MS = 15_000;
 export const CAPTURE_PERMISSION_TIMEOUT_MS = 60_000;
 export const CAPTURE_MUTE_GRACE_MS = 3_000;
+export const CAPTURE_DEVICE_WATCH_MS = 1_000;
 export type CaptureFailureReason = "denied" | "unavailable" | "busy" | "timeout" | "disconnected" | "limit" | "recording";
 export class CaptureFailure extends Error {
   constructor(readonly reason: CaptureFailureReason, message: string) {
@@ -58,6 +59,11 @@ export function watchCapturePageExit(doc: EventTarget & {readonly hidden:boolean
 }
 export interface CapturedMedia { blob: Blob; durationMs: number }
 
+// The voice and round-video controls share the microphone. A second
+// control must not open its own permission request or live capture while
+// the first owns the local session. This is process-local, not OS state.
+let captureOwner:LocalCaptureSession|null=null;
+
 export class LocalCaptureSession {
   private live = true;
   private stream: MediaStream | null = null;
@@ -71,6 +77,15 @@ export class LocalCaptureSession {
   private cancelPermission: (() => void) | null = null;
   private requiredTracks: readonly ("audio"|"video")[] = [];
   private muteTimer:ReturnType<typeof setTimeout>|undefined;
+  private deviceWatch:ReturnType<typeof setInterval>|undefined;
+  private claimDevice():boolean{
+    if(captureOwner!==null&&captureOwner!==this)return false;
+    captureOwner=this;
+    return true;
+  }
+  private releaseDevice():void{
+    if(captureOwner===this)captureOwner=null;
+  }
   constructor(private readonly onFailure: (error: Error) => void,
     private readonly maxBytes = MAX_CAPTURE_BYTES) {}
   get active(): boolean { return this.live; }
@@ -105,6 +120,7 @@ export class LocalCaptureSession {
     if (!this.live || this.stream || this.cancelPermission) return Promise.resolve(null);
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 300_000)
       return Promise.reject(new Error("Invalid capture permission timeout"));
+    if(!this.claimDevice())return Promise.reject(new CaptureFailure("busy","Another capture session is active"));
     return new Promise((resolve,reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout>;
@@ -113,6 +129,7 @@ export class LocalCaptureSession {
         settled = true;
         clearTimeout(timer);
         if (this.cancelPermission === cancel) this.cancelPermission = null;
+        if(!stream&&!this.stream)this.releaseDevice();
         if (error !== undefined) reject(error);
         else resolve(stream);
       };
@@ -138,7 +155,7 @@ export class LocalCaptureSession {
     });
   }
   attach(stream: MediaStream): boolean {
-    if (!this.live || this.stream) { stopCaptureTracks(stream); return false; }
+    if (!this.live || this.stream || !this.claimDevice()) { stopCaptureTracks(stream); return false; }
     this.stream = stream;
     for (const track of stream.getTracks()){
       track.addEventListener("ended",this.ended);
@@ -146,6 +163,11 @@ export class LocalCaptureSession {
       track.addEventListener("unmute",this.trackAvailabilityChanged);
     }
     this.trackAvailabilityChanged();
+    // A disconnected device may stop producing recorder chunks AND omit
+    // track events. Observe availability during preview and live recording
+    // as well; no additional permission or capture is requested.
+    if(this.requiredTracks.length)
+      this.deviceWatch=setInterval(this.trackAvailabilityChanged,CAPTURE_DEVICE_WATCH_MS);
     return true;
   }
   begin(options: MediaRecorderOptions = {}): boolean {
@@ -222,6 +244,8 @@ export class LocalCaptureSession {
     this.timer = undefined;
     if(this.muteTimer!==undefined)clearTimeout(this.muteTimer);
     this.muteTimer=undefined;
+    if(this.deviceWatch!==undefined)clearInterval(this.deviceWatch);
+    this.deviceWatch=undefined;
     const recorder = this.recorder;
     this.recorder = null;
     if (recorder) {
@@ -240,6 +264,7 @@ export class LocalCaptureSession {
     }
     this.chunks = [];
     this.bytes = 0;
+    this.releaseDevice();
     const resolve = this.pending;
     this.pending = null;
     resolve?.(result);

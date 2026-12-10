@@ -183,3 +183,36 @@ it("detects silently disabled required tracks during capture and permits a brief
   expect(session.active).toBe(false);expect(track.stop).toHaveBeenCalledOnce();
   expect(failure).toHaveBeenCalledWith(expect.objectContaining({reason:"disconnected"}));
 });
+
+
+import { CAPTURE_DEVICE_WATCH_MS } from "../local-capture-session";
+it("detects silent camera loss even when no recorder chunks or track events arrive",async()=>{
+  vi.useFakeTimers();vi.stubGlobal("MediaRecorder",FakeRecorder);
+  const track=Object.assign(new EventTarget(),{kind:"video",readyState:"live",enabled:true,muted:false,stop:vi.fn()});
+  const session=new LocalCaptureSession(vi.fn());
+  await session.acquire(async()=>({getTracks:()=>[track]} as unknown as MediaStream),["video"]);
+  expect(session.begin()).toBe(true);
+  track.readyState="ended";
+  await vi.advanceTimersByTimeAsync(CAPTURE_DEVICE_WATCH_MS+CAPTURE_MUTE_GRACE_MS);
+  expect(session.active).toBe(false);expect(track.stop).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it("serializes microphone and round-video permission ownership and releases on cancellation",async()=>{
+  const first=new LocalCaptureSession(vi.fn()),second=new LocalCaptureSession(vi.fn());
+  const track=Object.assign(new EventTarget(),{kind:"audio",readyState:"live",enabled:true,muted:false,stop:vi.fn()});
+  const stream={getTracks:()=>[track]} as unknown as MediaStream;
+  let grant!:(value:MediaStream)=>void;
+  const waiting=first.acquire(()=>new Promise(resolve=>{grant=resolve;}),["audio"]);
+  await Promise.resolve();
+  const request=vi.fn(async()=>stream);
+  await expect(second.acquire(request,["audio"])).rejects.toMatchObject({reason:"busy"});
+  expect(request).not.toHaveBeenCalled();
+  first.cancel();expect(await waiting).toBeNull();
+  grant(stream);await Promise.resolve();await Promise.resolve();await Promise.resolve();
+  expect(track.stop).toHaveBeenCalledOnce();
+  const freshTrack=Object.assign(new EventTarget(),{kind:"audio",readyState:"live",stop:vi.fn()});
+  const fresh={getTracks:()=>[freshTrack]} as unknown as MediaStream;
+  try{expect(await second.acquire(async()=>fresh,["audio"])).toBe(fresh);}
+  finally{second.cancel();}
+  expect(freshTrack.stop).toHaveBeenCalledOnce();
+});
