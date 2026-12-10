@@ -183,3 +183,30 @@ it("bounds the initial posted check by the shorter remaining retention",async()=
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+import { visitPostedAlerts } from "../notification-policy";
+it("checks unrelated posted alerts while one read is stalled and waits for all owned work",async()=>{
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const seen:number[]=[];
+  let finished=false;
+  const task=visitPostedAlerts([1,2,3,4,5,6],()=>true,async id=>{
+    if(id===1)await held;
+    seen.push(id);
+  }).then(()=>{finished=true;});
+  for(let i=0;i<12;i++)await Promise.resolve();
+  expect(seen).toContain(6);expect(seen).not.toContain(1);expect(finished).toBe(false);
+  release();await task;expect(seen).toHaveLength(6);
+});
+it("does not release a sweep with live withdrawals after another worker fails",async()=>{
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  let done=false;
+  const task=visitPostedAlerts([1,2],()=>true,async id=>{
+    if(id===1)throw Error("OS failure");
+    await held;done=true;
+  });
+  const failure=expect(task).rejects.toThrow("recovery incomplete");
+  await Promise.resolve();expect(done).toBe(false);
+  release();await failure;expect(done).toBe(true);
+});

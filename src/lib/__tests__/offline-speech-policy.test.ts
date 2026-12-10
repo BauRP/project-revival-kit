@@ -106,3 +106,21 @@ it("mixes canonical stereo WAV directly in bounded PCM chunks",()=>{
   expect(()=>mixStereoWavePcm(new Uint8Array(65540))).toThrow();
   v.setUint16(32,2,true);expect(()=>directSpeechWaveFrames(buffer)).toThrow();
 });
+
+import { downsampleSpeechWaveChunk } from "../offline-speech-policy";
+it("resamples common 32/48 kHz local WAV without a full decoded allocation",()=>{
+  const first=directSpeechWaveFrames(speechWave([100,300,-300,-100,500],32000))!;
+  expect(first.rate).toBe(32000);expect(first.channels).toBe(1);
+  expect(directSpeechWavePcm(speechWave([1],32000))).toBeNull();
+  const pcm=downsampleSpeechWaveChunk(first.pcm,1,2);
+  const v=new DataView(pcm.buffer);
+  expect(Array.from({length:3},(_,i)=>v.getInt16(i*2,true))).toEqual([200,-200,500]);
+  const raw=speechWave([1000,-1000,3000,-1000,2000,2000,-32768,-32768],48000);
+  const h=new DataView(raw);h.setUint16(22,2,true);h.setUint16(32,4,true);h.setUint32(28,192000,true);
+  const second=directSpeechWaveFrames(raw)!;
+  const stereo=downsampleSpeechWaveChunk(second.pcm,2,3),s=new DataView(stereo.buffer);
+  expect([s.getInt16(0,true),s.getInt16(2,true)]).toEqual([1000,-32768]);
+  expect(()=>downsampleSpeechWaveChunk(new Uint8Array(98310),1,3)).toThrow();
+  expect(()=>downsampleSpeechWaveChunk(new Uint8Array(3),1,2)).toThrow();
+  h.setUint32(28,96000,true);expect(()=>directSpeechWaveFrames(raw)).toThrow();
+});

@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, visitPostedAlerts, type NotificationPolicyInput } from "./notification-policy";
 
 import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
 
@@ -175,19 +175,18 @@ async function sweepNativePrivacy(): Promise<void> {
     ]);
     if (!active()) return;
     const existing = new Set([...pending.notifications,...delivered.notifications].map(row=>row.id));
-    for (const [id,check] of entries) {
-      if (!active() || trayCleanupRequired()) break;
-      if (nativePrivacyChecks.get(id) !== check) continue;
-      if (!existing.has(id)) { nativePrivacyChecks.delete(id); forgetExpiry(id); continue; }
+    await visitPostedAlerts(entries,()=>active()&&!trayCleanupRequired(),async ([id,check])=>{
+      if (!active() || nativePrivacyChecks.get(id) !== check) return;
+      if (!existing.has(id)) { nativePrivacyChecks.delete(id); forgetExpiry(id); return; }
       let allowed = false;
       try { allowed = permission.display === "granted" && await checkPostedNotificationPrivacy(check); } catch { /* fail closed */ }
-      if (!active() || nativePrivacyChecks.get(id) !== check) continue;
+      if (!active() || nativePrivacyChecks.get(id) !== check) return;
       if (!allowed) {
         nativePrivacyChecks.delete(id);
         forgetExpiry(id);
         await withdrawNativeNotification(id);
       }
-    }
+    });
   } catch {
     if (active()) requireNativeTrayCleanup();
     console.warn("[notifications] posted-alert privacy recovery deferred");
@@ -207,19 +206,21 @@ async function sweepBrowserPrivacy(): Promise<void> {
   sweepingBrowserPrivacy = true;
   const revision = notificationRevision;
   try {
-    for (const [notification, check] of [...browserPrivacyChecks]) {
-      if (!browserPrivacyOwners || revision !== notificationRevision || clearingNotifications) break;
-      if (browserPrivacyChecks.get(notification) !== check) continue;
+    const active=()=>browserPrivacyOwners>0&&revision===notificationRevision&&!clearingNotifications;
+    await visitPostedAlerts([...browserPrivacyChecks],active,async ([notification,check])=>{
+      if (!active() || browserPrivacyChecks.get(notification) !== check) return;
       let allowed = false;
       try { allowed = Notification.permission === "granted" && await checkPostedNotificationPrivacy(check); } catch { /* fail closed */ }
-      if (revision !== notificationRevision || browserPrivacyChecks.get(notification) !== check) continue;
+      if (!active() || browserPrivacyChecks.get(notification) !== check) return;
       if (!allowed) {
         browserPrivacyChecks.delete(notification);
         forgetExpiry(notification);
         browserNotifications.delete(notification);
         try { notification.close(); } catch { /* already closed */ }
       }
-    }
+    });
+  } catch {
+    console.warn("[notifications] browser privacy recovery deferred");
   } finally {
     sweepingBrowserPrivacy = false;
     if (browserSweepRequested) {

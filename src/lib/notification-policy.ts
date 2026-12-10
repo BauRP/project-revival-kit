@@ -133,3 +133,20 @@ export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>,
     ]);
   }finally{if(timer!==undefined)clearTimeout(timer);}
 }
+
+/** Bounded independent posted-alert checks. One stalled private DB read
+ * cannot serialize every other alert behind its five-second timeout. */
+export async function visitPostedAlerts<T>(entries:readonly T[],active:()=>boolean,
+  visit:(entry:T)=>Promise<void>):Promise<void>{
+  let next=0;
+  const worker=async()=>{
+    while(active()&&next<entries.length){
+      const entry=entries[next++];
+      await visit(entry);
+    }
+  };
+  // Wait for all owned workers, even when one withdrawal fails. The caller
+  // must not release the sweep generation while another OS write is live.
+  const results=await Promise.allSettled(Array.from({length:Math.min(4,entries.length)},worker));
+  if(results.some(result=>result.status==="rejected"))throw new Error("Posted alert recovery incomplete");
+}

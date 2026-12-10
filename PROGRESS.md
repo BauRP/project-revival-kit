@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-604](https://github.com/BauRP/project-revival-kit/actions/runs/48620544606) completed/success; confirms ID5/15/10/2. [Build-605](https://github.com/BauRP/project-revival-kit/actions/runs/48621757741) in progress at entry, ID17/9 still preliminary. E/A package: direct PCM16 WAV recognizes 32/48 kHz mono/stereo via bounded integer-rate averaging chunks, retaining 16 kHz fast path and general Web Audio fallback; ID7 +1,3 preliminary. Posted browser/native alert sweeps use four independent bounded workers; unrelated revocations advance while another privacy read stalls, wait all owned writes before releasing sweep; ID8 +1,0 preliminary. No new permissions, network or storage format. Real KK audio fixture, closed-WebView outbound and cross-store transfer remain open. Exact new CI pending, 80/20.
+
 - Build-604 [queued at cycle entry](https://github.com/BauRP/project-revival-kit/actions/runs/48620544606), parent gains still preliminary; Build-603 success. D/F package: shared local capture owner prevents overlapping voice/round-video permission requests and recordings; cancellation/failure release owner, late grant disposed; 1s device availability watchdog covers preview and silent missing chunk/event interruption, existing 3s grace retained. ID17 +1,4 preliminary. PDF blob inspection now checks bounded final startxref/EOF and plausible offset, supports incremental revisions and xref streams structurally, rejects truncated/damaged trailers; not full parse or antivirus. ID9 +1,2 preliminary. No new Android permissions, schema or protocol. Closed-WebView outbound and cross-store transfer remain open. 80/20; exact new CI pending.
 
 - [Build-603](https://github.com/BauRP/project-revival-kit/actions/runs/48547019199) exact parent completed/success; confirms ID20 +0,7 and ID14 +0,9. A/C package: Android send/probe now distinguish local socket admission failure/revocation from observed remote failure, bridge exceptions produce no peer observation, durable outgoing retries retain existing attempt count/deadline on local unknown. ID5 +0,6, ID15 +1,1 preliminary. Local profile load/migration, edit and restore serialize together, edit reloads persisted profile rather than retrying permanently stale cache after a CAS conflict; ID10 +1,2 preliminary, ID2 +0,3 preliminary. No new permission, protocol, durable queue or schema. Closed-WebView sender and full cross-store transfer remain open. 80/20; exact CI pending.
@@ -48,7 +50,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-603 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-604 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -63,7 +65,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,4%** · 0 (предыдущие +0,6% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,4%** · 0 (Build-604 подтвердил +0,6%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,4%** · 0 (Build-603 подтвердил +0,7%)
@@ -72,31 +74,31 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,9%** · 0 (Build-602 подтвердил +0,9%)
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 🟩 +1,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (предыдущие +1,4% ожидают CI)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,1%** · 0 (Build-602 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,1%** · 🟩 +1,0% (предв.)
 
 **10. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,6%** · 0 (Build-603 подтвердил +0,9%)
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,2%** · 0 (предыдущие +0,3% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,2%** · 0 (Build-604 подтвердил +0,3%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,3%** · 0 (Build-601 подтвердил +1,2%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 🟩 +1,3% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 0 (Build-600/601 подтвердили +1,6%)
 
 **14. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 🟩 +1,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 0 (предыдущие +1,2% ожидают CI)
 
 **15. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,8%** · 0 (предыдущие +1,2% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,8%** · 0 (Build-604 подтвердил +1,2%)
 
 **16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,6%** · 0 (предыдущие +1,1% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **54,6%** · 0 (Build-604 подтвердил +1,1%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
@@ -112,7 +114,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-603) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID17 +1,4, ID9 +1,2 п.п. (предв.); предыдущие ID5/15/10/2 ожидают CI. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-604) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID7 +1,3, ID8 +1,0 п.п. (предв.); предыдущие ID17/9 ожидают CI. Общий показатель не увеличен.
+
+## 2026-12-11 — локальная обработка WAV и независимые отзывы уведомлений
+
+- E ID7: integer 32/48 kHz PCM16 mono/stereo WAV directly mixes/downsamples in bounded chunks; no full float decode, zeroing existing source slices and output, other rates retain Web Audio fallback. Short averaging filter is not a high-fidelity general resampler; real KK recognition fixture remains open. +1,3 preliminary.
+- A ID8: native/browser posted-alert sweeps use up to four independent checks, retain existing fail-closed timeout, track exact closure/revision and await all owned withdrawals on failure. Native initial tray snapshot still depends on bridge completion. +1,0 preliminary.
+- Three focused tests added; Build-604 success, Build-605 running at entry, exact new CI pending. No device tasks, schema or protocol changes.
 
 ## 2026-12-10 — единая сессия записи и проверка завершения PDF
 

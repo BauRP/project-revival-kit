@@ -120,15 +120,15 @@ export function appendSpeechPreview(previous:string,segment:string):string {
   return next;
 }
 
-/** Direct PCM16 view for mono/stereo 16 kHz RIFF/WAVE. Nonmatching
- * formats use Web Audio; malformed supported WAV fails before decoding. */
-export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;channels:1|2}|null{
+/** Direct PCM16 view for mono/stereo RIFF/WAVE at an integer multiple
+ * of the recognizer rate. Nonmatching formats retain Web Audio fallback. */
+export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;channels:1|2;rate:16000|32000|48000}|null{
   if(buffer.byteLength<12)return null;
   const view=new DataView(buffer);
   const four=(offset:number)=>view.getUint32(offset,false);
   if(four(0)!==0x52494646 || four(8)!==0x57415645)return null;
   if(view.getUint32(4,true)!==buffer.byteLength-8)throw new Error("Invalid WAV length");
-  let channels:1|2|undefined,pcm:Uint8Array|undefined;
+  let channels:1|2|undefined,rate:16000|32000|48000|undefined,pcm:Uint8Array|undefined;
   let chunks=0,offset=12;
   while(offset<buffer.byteLength){
     if(++chunks>4096 || offset+8>buffer.byteLength)throw new Error("Invalid WAV chunk");
@@ -137,26 +137,26 @@ export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;chann
     if(next>buffer.byteLength)throw new Error("Truncated WAV chunk");
     if(kind===0x666d7420){
       if(channels||size<16)throw new Error("Invalid WAV format");
-      const count=view.getUint16(start+2,true);
+      const count=view.getUint16(start+2,true),sampleRate=view.getUint32(start+4,true);
       if(view.getUint16(start,true)!==1 || (count!==1&&count!==2) ||
-         view.getUint32(start+4,true)!==STT_RATE || view.getUint16(start+14,true)!==16)return null;
-      if(view.getUint32(start+8,true)!==STT_RATE*2*count||view.getUint16(start+12,true)!==2*count)
+         (sampleRate!==16000&&sampleRate!==32000&&sampleRate!==48000) || view.getUint16(start+14,true)!==16)return null;
+      if(view.getUint32(start+8,true)!==sampleRate*2*count||view.getUint16(start+12,true)!==2*count)
         throw new Error("Invalid WAV PCM format");
-      channels=count;
+      channels=count;rate=sampleRate;
     }else if(kind===0x64617461){
-      if(!channels||pcm||!size||size%(2*channels)!==0||size>STT_RATE*2*channels*STT_MAX_SECONDS)
+      if(!channels||!rate||pcm||!size||size%(2*channels)!==0||size>rate*2*channels*STT_MAX_SECONDS)
         throw new Error("Invalid WAV PCM data");
       pcm=new Uint8Array(buffer,start,size);
     }
     offset=next;
   }
-  if(!channels||!pcm)throw new Error("Missing WAV PCM data");
-  return {pcm,channels};
+  if(!channels||!rate||!pcm)throw new Error("Missing WAV PCM data");
+  return {pcm,channels,rate};
 }
 /** Compatibility helper for callers that require mono bytes. */
 export function directSpeechWavePcm(buffer:ArrayBuffer):Uint8Array|null{
   const wave=directSpeechWaveFrames(buffer);
-  return wave?.channels===1?wave.pcm:null;
+  return wave?.channels===1&&wave.rate===STT_RATE?wave.pcm:null;
 }
 /** Mix interleaved signed 16-bit stereo without float audio buffers. */
 export function mixStereoWavePcm(bytes:Uint8Array):Uint8Array{
@@ -166,5 +166,25 @@ export function mixStereoWavePcm(bytes:Uint8Array):Uint8Array{
   const out=new Uint8Array(bytes.length/2),dest=new DataView(out.buffer);
   for(let i=0;i<bytes.length;i+=4)
     dest.setInt16(i/2,Math.round((source.getInt16(i,true)+source.getInt16(i+2,true))/2),true);
+  return out;
+}
+
+/** Integer-rate PCM downsampling with a short averaging low-pass filter.
+ * Each output sample averages one complete source group (or final partial
+ * group). No second full-size PCM or float buffer; caller owns source wipe.
+ * General-rate inputs still use Web Audio's resampler. */
+export function downsampleSpeechWaveChunk(bytes:Uint8Array,channels:1|2,ratio:2|3):Uint8Array{
+  if((channels!==1&&channels!==2)||(ratio!==2&&ratio!==3)||
+      !bytes.length||bytes.length%(channels*2)!==0)throw new Error("Invalid speech source PCM");
+  const frames=bytes.length/(channels*2),count=Math.ceil(frames/ratio);
+  if(count*2>STT_CHUNK_BYTES)throw new Error("Speech output chunk too large");
+  const source=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const out=new Uint8Array(count*2),dest=new DataView(out.buffer);
+  for(let i=0;i<count;i++){
+    const start=i*ratio,end=Math.min(frames,start+ratio);
+    let sum=0;
+    for(let j=start*channels;j<end*channels;j++)sum+=source.getInt16(j*2,true);
+    dest.setInt16(i*2,Math.round(sum/((end-start)*channels)),true);
+  }
   return out;
 }

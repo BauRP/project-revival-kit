@@ -8,6 +8,11 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Локальная обработка WAV и независимые отзывы уведомлений (2026-12-11)
+
+- Direct PCM16 WAV recognition admits 16/32/48 kHz mono/stereo. Integer 2x/3x downsample averages source sample groups including final partial group; bounded output, source/output buffers cleared by current owner; other rates retain Web Audio fallback. No change to recognizer rate or model/language inventory.
+- Posted notification sweeps use four independent workers for privacy checks/withdrawals after existing tray snapshot, exact revision/closure gates and all-settled ownership. No abandoning OS writes or adding alert storage.
+
 ### Единая сессия записи и проверка завершения PDF (2026-12-10)
 
 - Voice and round-video share process-local capture ownership from permission request through capture/finalization. Failed/cancelled request releases owner; late stream grants still stop without releasing a newer owner. Required track watchdog uses 1s interval plus existing mute grace during preview/recording, independent of chunk arrival; all timers and tracks released on finish.
