@@ -282,3 +282,24 @@ it("keeps completed recovery closed until a fresh expiry sweep succeeds",async()
   expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
   expect(checkpoint).toBeUndefined();
 });
+
+it("rejects a checkpoint installed while the archive is being decrypted before any restore writes",async()=>{
+  calls.assertMatching.mockImplementation(()=>undefined);
+  calls.decrypt.mockImplementationOnce(async()=>{
+    checkpoint={version:1,archive:encryptedArchiveFingerprint("another archive"),
+      original:transferIdentityFingerprint(original),phase:"prepared"};
+    return "{}";
+  });
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("checkpoint changed");
+  expect(calls.restorePreferences).not.toHaveBeenCalled();
+  expect(calls.importDump).not.toHaveBeenCalled();
+});
+it("reports the current durable recovery stages without exposing archive or identity fingerprints",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"committed",nextStep:"profile"};
+  calls.currentIdentity.mockResolvedValue(recovered);calls.assertMatching.mockImplementation(()=>undefined);
+  const stages:string[]=[];
+  await expect(importBackup("password","TrivoBackup.tvc",{onRecoveryStage:stage=>stages.push(stage)}))
+    .resolves.toEqual({identityChanged:true});
+  expect(stages).toEqual(["profile","organization","complete"]);
+});

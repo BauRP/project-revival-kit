@@ -1,7 +1,8 @@
 import { useEffect,useRef,useState,type ReactNode } from "react";
 import { useLanguage } from "@/contexts/LanguageContext";
-import { importBackup,listAvailableBackups,preparePendingBackupRecovery } from "@/lib/backup";
+import { importBackup,listAvailableBackups,preparePendingBackupRecovery,pendingBackupRecoveryStage } from "@/lib/backup";
 import type { LocalBackupEntry } from "@/lib/backup-files";
+import type { TransferRecoveryStage } from "@/lib/backup-transfer-retry";
 import BootSplash from "./BootSplash";
 
 /** Do not mount identity, Tor or auto-backup monitors during recovery. */
@@ -12,6 +13,7 @@ export default function BackupRecoveryGate({children}:{children:ReactNode}){
   const [selected,setSelected]=useState("");
   const [password,setPassword]=useState("");
   const [busy,setBusy]=useState(false);
+  const [stage,setStage]=useState<TransferRecoveryStage|undefined>();
   const [error,setError]=useState(false);
   const flight=useRef(false);
   const copy=language==="kk"?{
@@ -24,12 +26,20 @@ export default function BackupRecoveryGate({children}:{children:ReactNode}){
     title:"Перенос аккаунта не завершён",description:"Выберите ту же зашифрованную резервную копию и введите пароль. Переписка будет доступна после завершения восстановления.",
     select:"Выберите копию",password:"Пароль",resume:"Продолжить восстановление",picker:"Выбрать файл",busy:"Восстановление…",error:"Не удалось завершить восстановление. Проверьте файл и пароль, затем повторите.",blocked:"Не удалось проверить состояние восстановления.",retry:"Повторить"
   };
+  const stageCopy:Record<TransferRecoveryStage,string>=language==="kk"?{
+    history:"1/6 · Аккаунт пен хаттар",preferences:"2/6 · Құпиялылық баптаулары",expiry:"3/6 · Мерзімі өткен хаттар",profile:"4/6 · Профиль",organization:"5/6 · Чат қалталары",complete:"6/6 · Аяқтау"
+  }:language==="en"?{
+    history:"1/6 · Account and history",preferences:"2/6 · Privacy settings",expiry:"3/6 · Expired messages",profile:"4/6 · Profile",organization:"5/6 · Chat folders",complete:"6/6 · Finalizing"
+  }:{
+    history:"1/6 · Аккаунт и переписка",preferences:"2/6 · Настройки приватности",expiry:"3/6 · Просроченные сообщения",profile:"4/6 · Профиль",organization:"5/6 · Папки чатов",complete:"6/6 · Завершение"
+  };
   useEffect(()=>{
     let active=true;
     void preparePendingBackupRecovery().then(async pending=>{
       if(!active)return;
       setState(pending?"recovery":"ready");
       if(pending){
+        setStage(pendingBackupRecoveryStage());
         try{const rows=await listAvailableBackups();if(active)setEntries(rows);}catch{/* picker remains available */}
       }
     }).catch(()=>{if(active)setState("blocked");});
@@ -41,10 +51,10 @@ export default function BackupRecoveryGate({children}:{children:ReactNode}){
     if(source==="documents"&&!selection)return;
     flight.current=true;setBusy(true);setError(false);
     try{
-      const result=await importBackup(password,selection?.filename,{source,selection,requirePendingTransfer:true});
+      const result=await importBackup(password,selection?.filename,{source,selection,requirePendingTransfer:true,onRecoveryStage:setStage});
       if(!result.identityChanged)throw new Error("Recovery checkpoint changed");
       window.location.reload();
-    }catch{setError(true);}
+    }catch{setStage(pendingBackupRecoveryStage());setError(true);}
     finally{setPassword("");flight.current=false;setBusy(false);}
   };
   if(state==="checking")return <BootSplash/>;
@@ -54,6 +64,7 @@ export default function BackupRecoveryGate({children}:{children:ReactNode}){
       <h1 className="text-lg font-semibold">{copy.title}</h1>
       {state==="blocked"?<><p role="alert">{copy.blocked}</p><button type="button" className="border rounded p-2" onClick={()=>window.location.reload()}>{copy.retry}</button></>:<>
         <p className="text-sm">{copy.description}</p>
+        {stage&&<p role="status" className="text-sm text-muted-foreground">{stageCopy[stage]}</p>}
         {entries.length>0&&<select aria-label={copy.select} value={selected} disabled={busy} onChange={event=>setSelected(event.target.value)} className="w-full rounded border bg-background p-2 text-sm">
           <option value="">{copy.select}</option>{entries.map(row=><option key={row.filename} value={row.filename}>{row.filename}</option>)}
         </select>}

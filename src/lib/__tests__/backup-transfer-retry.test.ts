@@ -52,3 +52,20 @@ it("rejects recovery stages on uncommitted or damaged checkpoints",()=>{
   for(const value of [{...row,phase:"prepared",nextStep:"complete"},{...row,nextStep:"unknown"},{...row,nextStep:null},{...row,nextStep:undefined}])
     expect(()=>readTransferCheckpoint(value)).toThrow();
 });
+
+import { assertCurrentTransferCheckpoint, transferRecoveryStage } from "../backup-transfer-retry";
+it("does not begin the next recovery stage after its durable checkpoint is revoked",async()=>{
+  const row:TransferCheckpoint={version:1,archive:encryptedArchiveFingerprint("archive"),original:encryptedArchiveFingerprint("identity"),phase:"committed"};
+  let durable:TransferCheckpoint|undefined=row;
+  const seen:string[]=[];
+  const actions={preferences:async()=>{seen.push("preferences");},expiry:async()=>{seen.push("expiry");},
+    profile:async()=>{seen.push("profile");},organization:async()=>{seen.push("organization");}};
+  await expect(resumeCommittedTransfer(row,actions,async(_expected,next)=>{
+    durable=next.nextStep==="expiry"?undefined:next;
+  },async expected=>assertCurrentTransferCheckpoint(expected,durable))).rejects.toThrow("checkpoint changed");
+  expect(seen).toEqual(["preferences"]);
+  expect(transferRecoveryStage({...row,phase:"prepared"})).toBe("history");
+  expect(transferRecoveryStage(row)).toBe("preferences");
+  expect(transferRecoveryStage({...row,nextStep:"complete"})).toBe("complete");
+  expect(transferRecoveryStage(undefined)).toBeUndefined();
+});

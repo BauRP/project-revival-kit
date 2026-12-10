@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-611](https://github.com/BauRP/project-revival-kit/actions/runs/48638384788) exact parent `2aafa83c1745ed7a56651c021fce61be151a7e4f` completed/success; confirms ID4 +0,7, ID5 +0,5, ID9 +0,9. B package: revalidate exact durable transfer checkpoint after archive authentication and before each recovery stage / final purge, including prepared retry and ordinary import admission. Recovery-only screen shows six localized durable stages (RU/KK/EN), not a fabricated time estimate. Distinct chat privacy preferences restore in groups of four, wait all admitted CAS writes before reporting failure, no further group after error; no change to restrictive merge. ID2 +1,0 preliminary; ID3/6 remain 99,9 (full cross-store atomicity not proven). No new format/schema/permissions; cross-WebView admission guard is not an exclusive lock. Exact CI pending, 80/20. Autonomous closed-WebView outbound and real KK fixture remain open.
+
 - [Build-610](https://github.com/BauRP/project-revival-kit/actions/runs/48631194790) exact parent `84f8efcfce4904bb5a6bb467c634a532c11d24b8` completed/success (audit/build/API29/33/35/publish); confirms prior ID2 +1,5, ID19 +1,8 and ID5/15/10 prior cumulative gains. A/F package: scheduled timer planning serializes read-only scans and retains only latest pending request, stale generations cannot install a timer; transfer drops queued reads. Tor retry selection avoids cooled-down peers before scans and refreshes time when acquiring peer lane; no change to durable attempts or ACK. Explicit TAR Blob verification requires standard two zero end records and 512-byte alignment; no entry extraction or antivirus claim. ID4 +0,7, ID5 +0,5, ID9 +0,9 preliminary. Exact new CI pending. Autonomous closed-WebView outbound, full cross-store transfer and real KK fixture remain open. 80/20.
 
 - [Build-608](https://github.com/BauRP/project-revival-kit/actions/runs/48625981072) success; cumulative code confirms ID4/11/20/14/16 despite cancelled 607. [Build-609](https://github.com/BauRP/project-revival-kit/actions/runs/48628627943) queued at entry. B/D package: identity reads (including native copy repair) now share a serial owner with recovery install/erase, later readers cannot join pre-install flight; recovery verifies both exact durable wrappers before history import. ID2 +1,5 preliminary; ID3 remains 99,9, cross-store atomicity and cross-WebView coordination not fully closed. Native WebView uses all-edge system bar/cutout/IME union with compatible inset animation and avoids unchanged padding writes; old WebView viewport-unit fallback for splash, error shell and existing full-height utility classes. ID19 +1,8 preliminary; no SDK/permission changes. Exact new CI pending, 80/20. Autonomous closed-WebView outbound and actual KK fixture remain open.
@@ -60,7 +62,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-610 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-611 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -69,19 +71,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (new ancillary-stage recovery; full integration not closed)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (durable-stage admission and localized recovery UI; full cross-store integration not closed)
 
 **4. Защита сообщений**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 🟩 +0,5% (предв.; предыдущие +0,4 подтверждены)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 0 (Build-611 подтвердил +0,5%)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,9%** · 0 (Build-608 подтвердил +0,5%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,7%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,7%** · 0 (Build-611 подтвердил +0,7%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -93,7 +95,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (Build-608 подтвердил +1,4%)
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **69,7%** · 0 (Build-610 подтвердил +1,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 🟩 +1,0% (предв.)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
@@ -105,7 +107,7 @@
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,4%** · 0 (Build-610 подтвердил +1,6%)
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,9%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,9%** · 0 (Build-611 подтвердил +0,9%)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 0 (Build-610 подтвердил +0,4%)
@@ -124,7 +126,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-610) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,7, ID5 +0,5, ID9 +0,9 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-611) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +1,0 п.п. (предв.); ID3/6 без изменения оценки. Общий показатель не увеличен.
+
+## 2026-12-11 — подтверждение этапов восстановления и параллельные настройки приватности
+
+- B: exact durable transfer checkpoint re-read after decrypt and before each ancillary stage, final cleanup and prepared retry/ordinary import writes. Metadata-only six-stage recovery UI in three languages, stage notification after CAS. ID2 +1,0 preliminary; ID3/6 unchanged, cross-store atomicity and exclusive cross-WebView coordination remain open.
+- B: restore distinct privacy preferences with up to four CAS operations per group; all admitted writes settle, failed group stops following groups; restrictive merge and notification on partial success retained.
+- Four focused regression cases added. Local dependency runner unavailable. Build-611 success; exact new CI pending. No personal-device tasks.
 
 ## 2026-12-11 — ограничение планирования отправки и проверка TAR
 

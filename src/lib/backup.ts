@@ -12,7 +12,7 @@ import { Filesystem, Directory, Encoding } from "@capacitor/filesystem";
 import { exportDexieDump, importDexieDump, type DexieDump } from "./dexie-db";
 import { isNative } from "./platform";
 import { encryptBackupV2, decryptBackupV2, type BackupEnvelopeV2 } from "./backup-crypto";
-import { encryptedArchiveFingerprint, readTransferCheckpoint, transferIdentityFingerprint, resumeCommittedTransfer, TRANSFER_CHECKPOINT_KEY, type TransferCheckpoint } from "./backup-transfer-retry";
+import { encryptedArchiveFingerprint, readTransferCheckpoint, transferIdentityFingerprint, resumeCommittedTransfer, assertCurrentTransferCheckpoint, transferRecoveryStage, TRANSFER_CHECKPOINT_KEY, type TransferCheckpoint, type TransferRecoveryStage } from "./backup-transfer-retry";
 import { dbGetStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedStrict } from "./storage";
 import { getOrCreateIdentity, validateIdentityKeys } from "./crypto";
 import { restoreIdentityOnFreshDevice, stopIdentityTransferTransport } from "./identity-transfer";
@@ -80,6 +80,10 @@ function decryptDump(env: EncryptedEnvelope, password: string): DexieDump {
 /** Durable crash intent before identity install, advanced after history merge. */
 let pendingTransfer:TransferCheckpoint|undefined;
 export function hasPendingBackupTransfer():boolean{return pendingTransfer!==undefined;}
+export function pendingBackupRecoveryStage():TransferRecoveryStage|undefined{return transferRecoveryStage(pendingTransfer);}
+async function verifyTransferCheckpoint(expected:TransferCheckpoint|undefined):Promise<void>{
+  assertCurrentTransferCheckpoint(expected,await dbGetStrict("settings",TRANSFER_CHECKPOINT_KEY));
+}
 async function loadTransferCheckpoint():Promise<TransferCheckpoint|undefined>{
   pendingTransfer=readTransferCheckpoint(await dbGetStrict("settings",TRANSFER_CHECKPOINT_KEY));
   return pendingTransfer;
@@ -204,6 +208,8 @@ interface BackupRestoreOptions {
   source?: "documents" | "picker";
   /** Snapshot of the specific entry displayed to the user. */
   selection?: LocalBackupEntry;
+  /** Metadata-only progress after verified durable checkpoints. */
+  onRecoveryStage?: (stage:TransferRecoveryStage)=>void;
 }
 
 export async function importBackup(
@@ -271,6 +277,14 @@ async function readEncryptedBackup(
     ? JSON.parse(await decryptBackupV2(envelope as BackupEnvelopeV2, password)) as unknown
     : decryptDump(envelope as EncryptedEnvelope, password);
   const { dump, identity: backedUpIdentity, chatPreferences, localProfile, organization } = readPortableBackupPayload(parsed);
+  // The encrypted archive may have taken a long time to open. Never start
+  // restore with a checkpoint that another window replaced meanwhile.
+  await verifyTransferCheckpoint(retry);
+  const reportStage=(checkpoint:TransferCheckpoint|undefined)=>{
+    const stage=transferRecoveryStage(checkpoint);
+    if(stage)try{options.onRecoveryStage?.(stage);}catch{/* UI observer is not commit authority */}
+  };
+  reportStage(retry);
   const restoreOrganization = async () => {
     if (organization === undefined) return;
     const { restorePortableOrganization } = await import("./backup-organization");
@@ -287,10 +301,14 @@ async function readEncryptedBackup(
         expiry:()=>purgeExpiredLocalMessages(),
         profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
         organization:restoreOrganization,
-      },persistTransferCheckpoint);
+      },async(expected,next)=>{
+        await persistTransferCheckpoint(expected,next);
+        reportStage(next);
+      },verifyTransferCheckpoint);
       // A completed stage may be hours or days old after interruption.
       // Before releasing the recovery-only workspace, enforce retention
       // again. A failure leaves the complete checkpoint for a safe retry.
+      await verifyTransferCheckpoint(pendingTransfer);
       await purgeExpiredLocalMessages();
       await clearTransferCheckpoint();
     } catch (error) {
@@ -300,6 +318,7 @@ async function readEncryptedBackup(
   };
   const commitTransferHistory=async(expected:TransferCheckpoint)=>{
     await persistTransferCheckpoint(expected,{...expected,phase:"committed",nextStep:"preferences"});
+    reportStage(pendingTransfer);
   };
   if (retry) {
     if (!backedUpIdentity) throw new Error("Pending recovery archive has no identity");
@@ -312,14 +331,17 @@ async function readEncryptedBackup(
       if(retry.phase!=="prepared"||transferIdentityFingerprint(current)!==retry.original)throw error;
     }
     if(retry.phase==="prepared"){
+      await verifyTransferCheckpoint(retry);
       if(matches){
         // A crash may precede or follow history commit; the merge is monotonic.
         await restorePortableChatPreferences(chatPreferences);
+        await verifyTransferCheckpoint(retry);
         await importDexieDump(dump);
       }else{
         await restoreIdentityOnFreshDevice(target,dump,async original=>{
           if(transferIdentityFingerprint(original)!==retry.original)
             throw new Error("Recovery identity changed");
+          await verifyTransferCheckpoint(retry);
         });
       }
       await commitTransferHistory(retry);
@@ -339,6 +361,7 @@ async function readEncryptedBackup(
         if(transferIdentityFingerprint(original)!==checkpoint.original)
           throw new Error("Recovery identity changed");
         await persistTransferCheckpoint(undefined,checkpoint);
+        reportStage(checkpoint);
       });
       await commitTransferHistory(checkpoint);
       return finishCommittedTransfer();
@@ -349,7 +372,9 @@ async function readEncryptedBackup(
   // preference cannot be protected, do not import the history yet.
   // Cross-database transactions are unavailable; already committed
   // stricter settings remain in place if a later history import fails.
+  await verifyTransferCheckpoint(undefined);
   await restorePortableChatPreferences(chatPreferences);
+  await verifyTransferCheckpoint(undefined);
   await importDexieDump(dump);
   // An older archive must not make already-expired disappearing messages
   // visible again, even briefly after restore.

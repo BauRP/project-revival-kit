@@ -8,6 +8,12 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Подтверждение этапов восстановления и параллельные настройки приватности (2026-12-11)
+
+- Exact existing V1 transfer checkpoint is reread after authenticated archive parsing, before each committed recovery stage, final expiry cleanup, prepared history retry and ordinary history admission. CAS still advances after success; no exclusive cross-WebView lock or cross-store transaction claim.
+- Recovery gate displays metadata-only six-stage labels from current checkpoint, updated after durable advancement; no key, archive hash or content passed to the UI.
+- Portable chat preference restoration admits four independent distinct chat IDs per group using the existing per-key authenticated CAS; waits for all group writes to settle, stops further groups on failure, publishes privacy invalidation for committed rows. No change to merge precedence or storage format.
+
 ### Ограничение планирования отправки и проверка TAR (2026-12-11)
 
 - Existing scheduled wake timer has one serial read-only planner, retaining only newest pending request; existing generation, runtime and batch gates remain authoritative. Transfer revokes pending planning; no second timer or durable queue.

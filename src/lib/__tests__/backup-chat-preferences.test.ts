@@ -92,3 +92,22 @@ describe("password-encrypted portable chat preferences", () => {
     })).toThrow();
   });
 });
+
+import { restorePreferenceGroups } from "../backup-chat-preferences";
+it("restores independent preferences in bounded groups and waits for admitted writes on failure",async()=>{
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const started:number[]=[],committed:number[]=[];
+  const task=restorePreferenceGroups([0,1,2,3,4,5],async value=>{
+    started.push(value);
+    if(value===0)await held;
+    if(value===1)throw Error("storage");
+    committed.push(value);
+  },()=>{});
+  const rejected=expect(task).rejects.toThrow("storage");
+  await Promise.resolve();
+  expect(started).toEqual([0,1,2,3]);
+  release();await rejected;
+  expect(started).toEqual([0,1,2,3]);
+  expect(committed.sort()).toEqual([0,2,3]);
+});

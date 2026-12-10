@@ -133,13 +133,26 @@ export function mergePortableChatPreferenceState(
   };
 }
 
+/** Process distinct chat IDs in bounded groups. Wait for all admitted
+ * writes even after a failure; no next group may start after a rejection. */
+export async function restorePreferenceGroups<T>(rows:readonly T[],write:(row:T)=>Promise<unknown>,
+  onCommitted:()=>void):Promise<void>{
+  for(let start=0;start<rows.length;start+=4){
+    const results=await Promise.allSettled(rows.slice(start,start+4).map(async row=>{
+      await write(row);
+      onCommitted();
+    }));
+    const failure=results.find(result=>result.status==="rejected");
+    if(failure?.status==="rejected")throw failure.reason;
+  }
+}
 export async function restorePortableChatPreferences(
   items: unknown,
 ): Promise<number> {
   const rows = validatePortableChatPreferences(items);
   let committed=0;
   try {
-  for (const { chatId, state } of rows) {
+  await restorePreferenceGroups(rows,async ({chatId,state})=>{
     // Every retry merges the incoming privacy state against the LATEST
     // committed value, not an old snapshot from another open WebView.
     if (platform() === "android") {
@@ -151,8 +164,7 @@ export async function restorePortableChatPreferences(
         mergePortableChatPreferenceState(
           validateChatPreferenceState(current), state));
     }
-    committed++;
-  }
+  },()=>{committed++;});
   return committed;
   } finally {
     // Restrictive settings may have committed before a later row failed.

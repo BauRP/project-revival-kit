@@ -34,6 +34,7 @@ export function encryptedArchiveFingerprint(archive: string): string {
 export const TRANSFER_CHECKPOINT_KEY="backup-transfer-checkpoint-v1";
 export const TRANSFER_FINISH_STEPS=["preferences","expiry","profile","organization","complete"] as const;
 export type TransferFinishStep=typeof TRANSFER_FINISH_STEPS[number];
+export type TransferRecoveryStage="history"|TransferFinishStep;
 export interface TransferCheckpoint{
   version:1;
   archive:string;
@@ -57,6 +58,16 @@ export function readTransferCheckpoint(value:unknown):TransferCheckpoint|undefin
     throw new Error("Invalid account recovery checkpoint");
   return row as unknown as TransferCheckpoint;
 }
+/** Metadata-only recovery progress; no archive identifier or key is exposed. */
+export function transferRecoveryStage(checkpoint:TransferCheckpoint|undefined):TransferRecoveryStage|undefined{
+  if(!checkpoint)return undefined;
+  return checkpoint.phase==="prepared"?"history":checkpoint.nextStep??"preferences";
+}
+export function assertCurrentTransferCheckpoint(expected:TransferCheckpoint|undefined,actual:unknown):void{
+  const current=readTransferCheckpoint(actual);
+  if(JSON.stringify(expected)!==JSON.stringify(current))
+    throw new Error("Account recovery checkpoint changed; restart the app");
+}
 /** Resume only the next unfinished stage. Advance the durable checkpoint
  * after successful work, never before it. If a write fails, the caller may
  * safely replay that same idempotent stage on the next recovery attempt. */
@@ -64,10 +75,12 @@ export async function resumeCommittedTransfer(
   initial:TransferCheckpoint,
   actions:Record<Exclude<TransferFinishStep,"complete">,()=>Promise<unknown>>,
   persist:(expected:TransferCheckpoint,next:TransferCheckpoint)=>Promise<void>,
+  verify:(expected:TransferCheckpoint)=>Promise<void>=async()=>{},
 ):Promise<TransferCheckpoint>{
   let current=readTransferCheckpoint(initial);
   if(!current||current.phase!=="committed")throw new Error("History recovery not committed");
   for(;;){
+    await verify(current);
     const step=current.nextStep??"preferences";
     if(step==="complete")return current;
     await actions[step]();
