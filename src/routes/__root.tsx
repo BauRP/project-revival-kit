@@ -62,7 +62,7 @@ function RootErrorComponent({
   return (
     <div
       style={{
-        minHeight: "100dvh",
+        minHeight: "var(--trivo-viewport-height, 100vh)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

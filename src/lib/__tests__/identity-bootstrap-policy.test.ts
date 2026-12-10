@@ -32,3 +32,28 @@ it("never generates a replacement identity while any account recovery checkpoint
     expect(()=>assertNoPriorIdentityEvidence(undefined,[],false,checkpoint)).toThrow("NOT generated");
   expect(()=>assertNoPriorIdentityEvidence(undefined,[],false,undefined)).not.toThrow();
 });
+
+import { IdentityAccessGate, assertInstalledIdentityCopies } from "../identity-bootstrap-policy";
+it("finishes old native-copy repair before recovery install and gives subsequent readers the new identity",async()=>{
+  const gate=new IdentityAccessGate<string>();
+  let finish!:()=>void;
+  const held=new Promise<void>(resolve=>{finish=resolve;});
+  let identity="original";
+  const first=gate.read(async()=>{await held;return identity;});
+  expect(gate.read(async()=>{throw Error("duplicate");})).toBe(first);
+  const install=gate.write(async()=>{identity="recovered";});
+  const latest=gate.read(async()=>identity);
+  expect(latest).not.toBe(first);
+  finish();expect(await first).toBe("original");
+  await install;expect(await latest).toBe("recovered");
+  await expect(gate.write(async()=>{throw Error("vault unavailable");})).rejects.toThrow();
+  expect(await gate.read(async()=>identity)).toBe("recovered");
+});
+it("does not accept a recovered identity until both exact durable copies are present",()=>{
+  const wrapped={sealed:"verified"};
+  expect(()=>assertInstalledIdentityCopies("verified",wrapped,wrapped)).not.toThrow();
+  for(const wrong of [undefined,null,{sealed:"old"},{sealed:null},{}]){
+    expect(()=>assertInstalledIdentityCopies("verified",wrong,wrapped)).toThrow("could not be verified");
+    expect(()=>assertInstalledIdentityCopies("verified",wrapped,wrong)).toThrow("could not be verified");
+  }
+});

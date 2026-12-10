@@ -314,3 +314,14 @@
   padding: 4px !important;
 }
 
+
+/* Android WebView 87 and other older engines do not understand dvh. */
+@supports not (height: 100dvh) {
+  .trivo-dynamic-min-height, [class~="min-h-[100dvh]"] { min-height: 100vh; }
+  [class~="h-[100dvh]"] { height: 100vh; }
+  [class~="max-h-[100dvh]"] { max-height: 100vh; }
+}
+.trivo-dynamic-min-height { min-height: 100vh; min-height: 100dvh; }
+
+:root { --trivo-viewport-height: 100vh; }
+@supports (height: 100dvh) { :root { --trivo-viewport-height: 100dvh; } }

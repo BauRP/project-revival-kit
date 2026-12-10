@@ -2,7 +2,7 @@
 import nacl from "tweetnacl";
 import { encodeBase64, decodeBase64, encodeUTF8, decodeUTF8 } from "tweetnacl-util";
 import { dbGetStrict, dbPutStrict, dbCountStrict, dbHasKeyPrefixStrict } from "./storage";
-import { assertCanGenerateNewIdentity, assertNoPriorIdentityEvidence } from "./identity-bootstrap-policy";
+import { assertCanGenerateNewIdentity, assertNoPriorIdentityEvidence, IdentityAccessGate, assertInstalledIdentityCopies } from "./identity-bootstrap-policy";
 import { TRANSFER_CHECKPOINT_KEY } from "./backup-transfer-retry";
 import { registerPlugin } from "@capacitor/core";
 import { isNative } from "./platform";
@@ -35,20 +35,31 @@ async function wrapIdentity(identity:IdentityKeys):Promise<{sealed:string}> {
  * crash-recovery locations as normal first-run identity initialization.
  * Call only after explicit empty-device confirmation.
  */
-export async function installRecoveredIdentity(value: IdentityKeys): Promise<void> {
-  const identity = validateIdentityKeys(value);
-  if (isNative()) {
-    const wrapped = await wrapIdentity(identity);
-    await vault.saveIdentity({ sealed: wrapped.sealed });
-    await dbPutStrict("identity", "keys", wrapped);
-  } else {
-    await dbPutStrict("identity", "keys", identity);
-  }
+export function installRecoveredIdentity(value: IdentityKeys): Promise<void> {
+  return identityAccess.write(async()=>{
+    const identity = validateIdentityKeys(value);
+    if (isNative()) {
+      const wrapped = await wrapIdentity(identity);
+      await vault.saveIdentity({ sealed: wrapped.sealed });
+      await dbPutStrict("identity", "keys", wrapped);
+      const [primary,native]=await Promise.all([
+        dbGetStrict("identity","keys"),vault.loadIdentity(),
+      ]);
+      assertInstalledIdentityCopies(wrapped.sealed,primary,native);
+    } else {
+      await dbPutStrict("identity", "keys", identity);
+      const saved=validateIdentityKeys(await dbGetStrict<IdentityKeys>("identity","keys") as IdentityKeys);
+      if(saved.signing.publicKey!==identity.signing.publicKey||
+         saved.signing.secretKey!==identity.signing.secretKey||
+         saved.exchange.publicKey!==identity.exchange.publicKey||
+         saved.exchange.secretKey!==identity.exchange.secretKey||saved.createdAt!==identity.createdAt)
+        throw new Error("Recovered identity could not be verified");
+    }
+  });
 }
 
-export async function eraseIdentityVault(): Promise<void> {
-  if (isNative()) await vault.clearIdentity();
-  loadingIdentity = null;
+export function eraseIdentityVault(): Promise<void> {
+  return identityAccess.write(async()=>{if(isNative())await vault.clearIdentity();});
 }
 
 
@@ -135,13 +146,9 @@ export function validateIdentityKeys(value: IdentityKeys): IdentityKeys {
  */
 // Single flight prevents two simultaneous first-launch callers from generating
 // different identities and overwriting one another.
-let loadingIdentity: Promise<IdentityKeys> | null = null;
+const identityAccess=new IdentityAccessGate<IdentityKeys>();
 export function getOrCreateIdentity(): Promise<IdentityKeys> {
-  if (loadingIdentity) return loadingIdentity;
-  const task = loadOrCreateIdentity();
-  loadingIdentity = task;
-  void task.finally(() => { if (loadingIdentity === task) loadingIdentity = null; }).catch(() => undefined);
-  return task;
+  return identityAccess.read(loadOrCreateIdentity);
 }
 
 async function loadOrCreateIdentity(): Promise<IdentityKeys> {

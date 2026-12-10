@@ -14,6 +14,9 @@ import android.widget.TextView;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsAnimationCompat;
+import androidx.annotation.NonNull;
+import java.util.List;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Plugin;
@@ -163,20 +166,41 @@ public class MainActivity extends BridgeActivity {
             if (webView == null) return;
             WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
             ViewCompat.setOnApplyWindowInsetsListener(webView, (view, insets) -> {
-                androidx.core.graphics.Insets bars = insets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-                // Android's IME inset is distinct from the gesture/three-button
-                // navigation bar. With edge-to-edge decor disabled, use the
-                // larger bottom inset so the chat composer stays above the
-                // keyboard on Android 7+ and on rotated/folded layouts.
-                androidx.core.graphics.Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-                int bottom = Math.max(bars.bottom, ime.bottom);
-                view.setPadding(bars.left, bars.top, bars.right, bottom);
+                applyWebViewInsets(webView, insets);
                 return insets;
             });
+            // Track the actual IME/system-bar animation, not just its final
+            // state. On older Android, AndroidX supplies its compatible
+            // animation dispatch. Never sum overlapping bar/IME insets.
+            ViewCompat.setWindowInsetsAnimationCallback(webView,
+                new WindowInsetsAnimationCompat.Callback(
+                    WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                    @NonNull
+                    @Override public WindowInsetsCompat onProgress(
+                        @NonNull WindowInsetsCompat insets,
+                        @NonNull List<WindowInsetsAnimationCompat> runningAnimations) {
+                        applyWebViewInsets(webView, insets);
+                        return insets;
+                    }
+                    @Override public void onEnd(@NonNull WindowInsetsAnimationCompat animation) {
+                        ViewCompat.requestApplyInsets(webView);
+                    }
+                });
             ViewCompat.requestApplyInsets(webView);
         } catch (Throwable t) {
             Log.e(TAG, "System bar inset handling unavailable", t);
+        }
+    }
+
+    /** Union all four edges, including side IME in landscape/multiwindow.
+     * Avoid layout invalidation when the effective safe area is unchanged. */
+    private static void applyWebViewInsets(WebView view, WindowInsetsCompat insets) {
+        androidx.core.graphics.Insets safe = insets.getInsets(
+            WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                | WindowInsetsCompat.Type.ime());
+        if (view.getPaddingLeft() != safe.left || view.getPaddingTop() != safe.top
+                || view.getPaddingRight() != safe.right || view.getPaddingBottom() != safe.bottom) {
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
         }
     }
 

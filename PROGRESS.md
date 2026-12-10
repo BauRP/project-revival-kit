@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-608](https://github.com/BauRP/project-revival-kit/actions/runs/48625981072) success; cumulative code confirms ID4/11/20/14/16 despite cancelled 607. [Build-609](https://github.com/BauRP/project-revival-kit/actions/runs/48628627943) queued at entry. B/D package: identity reads (including native copy repair) now share a serial owner with recovery install/erase, later readers cannot join pre-install flight; recovery verifies both exact durable wrappers before history import. ID2 +1,5 preliminary; ID3 remains 99,9, cross-store atomicity and cross-WebView coordination not fully closed. Native WebView uses all-edge system bar/cutout/IME union with compatible inset animation and avoids unchanged padding writes; old WebView viewport-unit fallback for splash, error shell and existing full-height utility classes. ID19 +1,8 preliminary; no SDK/permission changes. Exact new CI pending, 80/20. Autonomous closed-WebView outbound and actual KK fixture remain open.
+
 - [Build-606](https://github.com/BauRP/project-revival-kit/actions/runs/48623515440) completed/success confirms ID7/8; Build-607 cancelled, [Build-608](https://github.com/BauRP/project-revival-kit/actions/runs/48625981072) queued at entry. A/C package: local unknown Tor socket result now pauses only that peer for 2s monotonic time, prevents repeated same-peer local admission attempts during one drain, clears on network replacement/stop; durable attempts/deadlines unchanged. ID5 +0,4, ID15 +0,4 preliminary. Remote profile hydration serializes per peer, retries failed derived summary writes from fresh authenticated storage with bounded 5–60s backoff, equal revision can repair summary without duplicate notification; obsolete revision re-read, membership removal cancels retries. ID10 +1,6 preliminary. No new persistent queue, protocol, permissions or schema. Closed-WebView autonomous outbound remains blocked by sole Dexie owner contract; full cross-store transfer and actual KK fixture remain open. Exact new CI pending; 80/20.
 
 - [Build-605](https://github.com/BauRP/project-revival-kit/actions/runs/48621757741) completed/success, confirms ID17/9. Build-606 queued and 607 pending at entry; remaining recent gains provisional. B/F package: one-time native protection UI wait cancellable and bounded without abandoning actual flag owner; periodic durable privacy recheck catches missed cross-context invalidation; explicit audio/video decoder pause/source removal/reset at view teardown. ID14 +1,4 preliminary. Cover idle read has bounded single-flight timeout and late result denial, existing queue priority and opt-in preserved; ID16 +0,7 preliminary. No additional native permission, storage format or queue. Closed-WebView outbound, cross-store recovery and real KK fixture remain open. Exact new CI pending; 80/20.
@@ -56,7 +58,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-606 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-608 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -71,13 +73,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,8%** · 🟩 +0,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **97,8%** · 0 (предыдущие +0,4% ожидают CI)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,9%** · 0 (предыдущие +0,5% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,9%** · 0 (Build-608 подтвердил +0,5%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,0%** · 0 (предыдущие +1,1% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,0%** · 0 (Build-608 подтвердил +1,1%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -86,31 +88,31 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,1%** · 0 (Build-606 подтвердил +1,0%)
 
 **10. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (предыдущие +1,4% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (Build-608 подтвердил +1,4%)
 
 **11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,2%** · 0 (Build-604 подтвердил +0,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **69,7%** · 🟩 +1,5% (предв.)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,9%** · 0 (предыдущие +1,0% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,9%** · 0 (Build-608 подтвердил +1,0%)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,4%** · 🟩 +1,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,4%** · 0 (предыдущие +1,6% ожидают CI)
 
 **15. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 0 (Build-605 подтвердил +1,2%)
 
 **16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 🟩 +0,4% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 0 (предыдущие +0,4% ожидают CI)
 
 **17. Android 7–17**  
-`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
+`▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 🟩 +1,8% (предв.)
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **25,7%** · 0 (предыдущие +0,7% ожидают CI)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **25,7%** · 0 (Build-608 подтвердил +0,7%)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -120,7 +122,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-606) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,4, ID15 +0,4, ID10 +1,6 п.п. (предв.); предыдущие ID4/11/20/14/16 ожидают CI. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-608) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +1,5, ID19 +1,8 п.п. (предв.); предыдущие ID5/15/10 ожидают CI. Общий показатель не увеличен.
+
+## 2026-12-11 — согласованное восстановление ключей и адаптация экранных отступов
+
+- B ID2/3: serialized identity reads, native repair, install and erase; verify both exact persisted wrappers after install (browser verifies recovered keypair), before import. ID2 +1,5 preliminary, ID3 unchanged; not a cross-database transaction or cross-WebView lock.
+- D ID19: native union of all safe-area/IME edges, animation-aware updates and deduped padding; CSS 100vh fallback for older WebView without dvh, retaining modern dvh. +1,8 preliminary, no claim of full Android 7–17 coverage.
+- Two focused tests added; Build-608 success, 609 queued at entry, new CI pending. No personal-device tasks.
 
 ## 2026-12-11 — локальный повтор Tor и восстановление зеркала профиля
 

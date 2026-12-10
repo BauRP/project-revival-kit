@@ -4,7 +4,7 @@ export default function BootSplash() {
       role="status"
       aria-label="Starting Trivo Chat Elite"
       style={{
-        minHeight: "100dvh",
+        minHeight: "var(--trivo-viewport-height, 100vh)",
         display: "grid",
         placeItems: "center",
         background: "#08090d",

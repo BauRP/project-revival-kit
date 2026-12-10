@@ -8,6 +8,11 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Согласованное восстановление ключей и адаптация экранных отступов (2026-12-11)
+
+- One WebView-local serial identity access gate coalesces reads only before a pending exclusive install/erase; no old native-copy repair can cross a recovery write. Exact primary/native wrapper readback after install before history merge, browser keypair readback. Existing recovery checkpoint retained; no cross-store/cross-WebView atomicity claim.
+- Native WebView applies union of system bars/cutout/IME on all edges and animation progress via AndroidX, unchanged padding skipped; CSS full viewport sizing falls back to vh when dvh unsupported. No SDK/permission changes.
+
 ### Локальный повтор Tor и восстановление зеркала профиля (2026-12-11)
 
 - Native unobserved outbound attempt defers only current peer for 2s monotonic process-local cooldown; durable queue, retry deadline and ACK semantics unchanged. Network epoch replacement/stop clears hints.
