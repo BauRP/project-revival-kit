@@ -218,3 +218,15 @@ it("requires the authenticated protected expiry snapshot at deletion commit",asy
   expect(matchesAuthenticatedExpiry(sealed,undefined,true)).toBe(false);
   expect(matchesAuthenticatedExpiry(original,undefined,false)).toBe(true);
 });
+
+import { matchesRestoredReactionParent } from "../protected-message-body";
+it("requires exact authenticated parent for restored reaction and permits delivery advancement",async()=>{
+  const k=await key(24),source={...msg,deleteAt:500};
+  const sealed=await prepareMessageBody(source,async()=>k);
+  await openMessageBody(sealed,async()=>k);
+  expect(matchesRestoredReactionParent({...sealed,status:"read"},sealed)).toBe(true);
+  expect(matchesRestoredReactionParent({...sealed,deleteAt:700},sealed)).toBe(false);
+  expect(matchesRestoredReactionParent({...sealed,to:"different"},sealed)).toBe(false);
+  expect(matchesRestoredReactionParent(source,sealed)).toBe(false);
+  expect(matchesRestoredReactionParent(sealed,undefined)).toBe(false);
+});

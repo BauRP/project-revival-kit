@@ -19,7 +19,7 @@ import { assertPortableBackupFits } from "./backup-budget";
 import { assertExportSnapshotSafe } from "./backup-snapshot-policy";
 import { sanitizePortableExportPrivacy, withExpiredBackupMarkers, withConsumedBackupMarkers, filterPrivateBackupOutbox } from "./backup-export-privacy";
 import { decodePortableHistory } from "./backup-protected-history";
-import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs } from "./protected-message-body";
+import { prepareMessageBody, hasProtectedMessageBody, needsProtectedBodyUpgrade, protectedBodyMigrationCost, prepareProtectedBodyUpgrade, AttachmentParentProofs, openMessageBody, matchesRestoredReactionParent } from "./protected-message-body";
 import { isMessageWithinRetention } from "./message-retention";
 import { needsMessageBodyMigration, migratedMessageBody, migratedProtectedBody, needsEditMigration, migratedEdit, authenticateHistoryMigrationParent, sameHistoryMigrationParent, editMigrationParentMatches, mayExposeLifecycleSnapshot } from "./history-body-migration-policy";
 import { encodeStoredPortableMedia, decodePortableMedia } from "./backup-media-codec";
@@ -1241,6 +1241,21 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
     }));
     importedLifecycle.push(...batch);
   }
+  // Authenticate existing reaction parents outside the merge transaction.
+  // Archive parents have already been validated and round-trip sealed by
+  // prepareMessageBody. Never substitute an archive parent for a live row.
+  const reactionParentIds=new Set(importedLifecycle.filter(isPortableReactionNamespace).map(row=>row.messageId));
+  const reactionParentProofs=new Map<string,StoredMessage>();
+  for(const batch of boundedRecordBatches([...reactionParentIds],8)){
+    const parents=await dxdb.messages.bulkGet(batch);
+    await Promise.all(parents.map(async row=>{
+      if(!row)return;
+      try{
+        await openMessageBody(row);
+        reactionParentProofs.set(row.id,row);
+      }catch{/* A needed but unverified parent will abort the atomic merge. */}
+    }));
+  }
   const restoredEffects = await dxdb.transaction(
     "rw",
     [dxdb.contacts, dxdb.messages, dxdb.outbox, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks],
@@ -1323,9 +1338,12 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
         const rows = await dxdb.lifecycle.bulkGet(batch.map(deletedMessageKey));
         batch.forEach((id, i) => { if (hasStoredDeletedMessageMarker(rows[i])) deletedIds.add(id); });
       }
-      await dxdb.messages.bulkPut(importedMessages.filter((m) =>
+      const newMessages=importedMessages.filter((m) =>
         !presentIds.has(m.id) && !deletedIds.has(m.id))
-        .map((m) => sanitizeRestoredOneTimeMessage(m, revoked)));
+        .map((m) => sanitizeRestoredOneTimeMessage(m, revoked));
+      await dxdb.messages.bulkPut(newMessages);
+      for(const row of newMessages)
+        if(reactionParentIds.has(row.id))reactionParentProofs.set(row.id,row);
       // Do NOT re-activate encrypted frames from an older backup. Those
       // ciphertexts may belong to a deleted identity, and automatically
       // resending them could replay an old message or privacy-sensitive edit.
@@ -1351,8 +1369,13 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
           dxdb.lifecycle.bulkGet(batch.map(row => deletedMessageKey(row.messageId))),
         ]);
         const now = Date.now();
-        const valid = batch.filter((row, index) =>
-          portableReactionHasLiveParent(row, parents[index], markers[index] !== undefined, now));
+        const valid = batch.filter((row, index) => {
+          const parent=parents[index];
+          if(!portableReactionHasLiveParent(row,parent,markers[index]!==undefined,now))return false;
+          if(!matchesRestoredReactionParent(parent,reactionParentProofs.get(row.messageId)))
+            throw new Error("Restored reaction parent changed or failed authentication");
+          return true;
+        });
         if (valid.length) await dxdb.lifecycle.bulkPut(valid);
       }
 

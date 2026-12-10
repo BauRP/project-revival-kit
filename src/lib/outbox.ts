@@ -665,6 +665,9 @@ async function fireDue() {
           await updateScheduledIfCurrent(item, (store, current) => {
             const retryNow = Date.now();
             const expired=authenticatedExpiry || scheduledExpiryObserved(current,retryNow);
+            // A clock rollback is not a failed dispatch. Keep the original
+            // schedule and retry state; the timer will wake at its true due time.
+            if(!expired&&retryNow<current.scheduledAt)return;
             store.put(expired
               ? nextScheduledExpiryRetry(current, retryNow, authenticatedExpiry)
               : nextScheduledRetry(current, retryNow));

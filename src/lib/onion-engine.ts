@@ -86,6 +86,7 @@ import { duplicateMessageMatches, deletedRetryMatchesKnownParticipants } from ".
 import { prepareMessageBody, openMessageBody, useAuthenticatedBody, sameMessageBody, hasProtectedMessageBody, AttachmentParentProofs } from "./protected-message-body";
 import { consumedMediaKey, hasStoredConsumedMediaMarker, preserveConsumedMediaOnWrite } from "./one-time-policy";
 import { shouldAckDispatch, shouldNotifyDispatch, isValidDispatchId, sameOutgoingDispatchRoute, planOutgoingTextCommit, finishCommittedTextDispatch, assertTextHandoffAllowed, type DispatchCommitResult } from "./dispatch-commit";
+import { assertScheduledCommitDue } from "./dispatch-commit";
 import { advanceDeliveryStatus, shouldEmitDeliveryEvent, shouldNotifyMessageAcknowledgement, planTextMessageAcknowledgement, sameOutboxFrameForResult, type DeliveryEvent } from "./delivery-status-policy";
 import { canApplyRemoteLifecycle, acceptsLifecycleTimestamp, canMutateDeletedMessage, isDuplicateRemoteDeletion, canQueueLifecycleAfterLocalDeletionRow } from "./lifecycle-auth";
 
@@ -563,6 +564,8 @@ export async function onionSendTextMessage(
       const authenticated = current ? useAuthenticatedBody(current, snapshot, opened) : undefined;
       const decision = planOutgoingTextCommit(message, authenticated, queued, deleted);
       if (decision === "delivered") return true;
+      if (beforeCommit && (decision==="insert-both"||decision==="insert-frame"))
+        assertScheduledCommitDue(message.timestamp);
       if (decision === "insert-both") await dxdb.messages.add(prepared);
       if (decision === "insert-both" || decision === "insert-frame") {
         await dxdb.outbox.add({

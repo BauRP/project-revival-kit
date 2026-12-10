@@ -8,6 +8,7 @@ import { prepareMessageBody, openMessageBody, sameMessageBody } from "./protecte
 import { deletedMessageKey, hasStoredDeletedMessageMarker } from "./message-deletion-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { planLocalScheduledTextCommit, assertTextHandoffAllowed } from "./dispatch-commit";
+import { assertScheduledCommitDue } from "./dispatch-commit";
 import { isLocalSupportPeer } from "./local-only-peer-policy";
 import { scheduledSupportReplyId, scheduledSupportReplyMatches, validateScheduledItem, boundedScheduledSupportReply } from "./scheduled-policy";
 import { recordScheduledChatSummary, type P2PMessage } from "./p2p";
@@ -84,6 +85,8 @@ export async function finishScheduledSupport(
     if (!latest.user && !preparedUser) throw new Error("Scheduled support missing user");
     if (latest.user && latest.user.status!=="delivered" && latest.user.status!=="read")
       throw new Error("Unexpected local support delivery status");
+    if ((!latest.user && preparedUser) || (preparedReply && !latest.reply && !latest.replyDeleted))
+      assertScheduledCommitDue(item.scheduledAt);
     if (!latest.user && preparedUser) await dxdb.messages.add(preparedUser);
     if (preparedReply && !latest.reply && !latest.replyDeleted) await dxdb.messages.add(preparedReply);
     const result=[{...user,status:latest.user?.status??user.status}];

@@ -93,3 +93,13 @@ it("preserves authenticated scheduled local history on retries without overwriti
   expect(()=>planLocalScheduledTextCommit(msg,msg,true,200)).toThrow("removed");
   expect(()=>planLocalScheduledTextCommit(msg,msg,false,500)).toThrow("expired");
 });
+
+import { assertScheduledCommitDue } from "../dispatch-commit";
+it("blocks a new scheduled commit after a clock rollback but reconciles existing local history",()=>{
+  const msg={id:"scheduled",from:"self",to:"support",timestamp:100,text:"private"};
+  expect(()=>assertScheduledCommitDue(100,99)).toThrow("not due");
+  expect(()=>assertScheduledCommitDue(100,100)).not.toThrow();
+  expect(()=>assertScheduledCommitDue(100,NaN)).toThrow();
+  expect(()=>planLocalScheduledTextCommit(msg,undefined,false,99)).toThrow("not due");
+  expect(planLocalScheduledTextCommit(msg,msg,false,99)).toBe("existing");
+});

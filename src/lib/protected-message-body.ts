@@ -221,6 +221,12 @@ export function sameMessageBody(a: StoredMessage, b: StoredMessage): boolean {
   return !!x && !!y && x.version === y.version && x.algorithm === y.algorithm &&
     x.nonce === y.nonce && x.ciphertext === y.ciphertext && x.bodyFormat === y.bodyFormat;
 }
+/** Backup reaction import must use an authenticated exact parent, not a
+ * mutable routing/index snapshot. Delivery status may advance as before. */
+export function matchesRestoredReactionParent(current:StoredMessage|undefined,
+  authenticated:StoredMessage|undefined):boolean{
+  return !!current&&!!authenticated&&sameMessageBody(current,authenticated)&&sameMessageBody(authenticated,current);
+}
 /** Expiry cleanup must not erase a protected record from a mutable index
  * value alone. A previously protected ID cannot be downgraded during proof. */
 export function matchesAuthenticatedExpiry(current:StoredMessage,snapshot:StoredMessage|undefined,

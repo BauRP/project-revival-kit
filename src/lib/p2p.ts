@@ -16,6 +16,7 @@ import { publishPrivacyChange } from "./privacy-change-signal";
 import { dxdb, upsertContact, type StoredMessage } from "./dexie-db";
 import { advanceDeliveryStatus } from "./delivery-status-policy";
 import { assertTextHandoffAllowed, planLocalScheduledTextCommit } from "./dispatch-commit";
+import { assertScheduledCommitDue } from "./dispatch-commit";
 import { queuedReactionEventIds } from "./reaction-deletion-policy";
 import { mergeConversationRows } from "./conversation-index-policy";
 import {
@@ -173,8 +174,11 @@ export async function saveLocalMessage(msg: P2PMessage, beforeCommit?: () => Pro
     const fileId=messageMediaFileId(prepared);
     const marker=fileId ? await dxdb.lifecycle.get(consumedMediaKey(fileId)) : undefined;
     const safe=preserveConsumedMediaOnWrite(prepared,previous,marker);
-    if (beforeCommit && !isMessageWithinRetention(msg))
-      throw new Error("Scheduled message expired before local commit");
+    if (beforeCommit) {
+      assertScheduledCommitDue(msg.timestamp);
+      if (!isMessageWithinRetention(msg))
+        throw new Error("Scheduled message expired before local commit");
+    }
     await dxdb.messages.put(previous
       ? {...safe,status:advanceDeliveryStatus(previous.status,msg.status)}
       : safe);
