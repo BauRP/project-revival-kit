@@ -166,3 +166,20 @@ it("notices forward clock correction within bounded expiry recheck",async()=>{
     expect(wake).toHaveBeenCalledOnce();
   }finally{vi.useRealTimers();}
 });
+
+
+it("bounds the initial posted check by the shorter remaining retention",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  try{
+    vi.setSystemTime(1000);
+    let release!:(value:boolean)=>void;
+    const pending=checkPostedNotificationPrivacy(()=>new Promise(resolve=>{release=resolve;}),1200);
+    await vi.advanceTimersByTimeAsync(199);
+    vi.setSystemTime(500);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pending).toBe(false);release(true);
+    expect(await checkPostedNotificationPrivacy(async()=>true,499)).toBe(false);
+    expect(await checkPostedNotificationPrivacy(async()=>true,2000)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

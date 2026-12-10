@@ -467,7 +467,10 @@ export async function hasDueScheduledWork(): Promise<boolean> {
   return new Promise<boolean>((resolve, reject) => {
     let due = false;
     const tx = db.transaction(STORE, "readonly");
-    const req = tx.objectStore(STORE).index("byScheduledAt").openCursor(IDBKeyRange.upperBound(now));
+    // Expiry already observed before a clock rollback may belong to a row
+    // whose original scheduledAt is now in the future. Include that row
+    // without copying the whole queue; optional cover traffic must yield.
+    const req = tx.objectStore(STORE).openCursor();
     req.onsuccess = () => {
       const cursor = req.result;
       if (!cursor) return;
@@ -661,9 +664,15 @@ async function fireDue() {
           if (closed || !runtime.active) return;
           await updateScheduledIfCurrent(item, (store, current) => {
             const retryNow = Date.now();
-            store.put(authenticatedExpiry || scheduledExpiryObserved(current, retryNow)
+            const expired=authenticatedExpiry || scheduledExpiryObserved(current,retryNow);
+            store.put(expired
               ? nextScheduledExpiryRetry(current, retryNow, authenticatedExpiry)
               : nextScheduledRetry(current, retryNow));
+            // A rolled-back clock makes recorded expiry immediately due.
+            // Preserve bounded retry even if the persisted wall deadline
+            // remains far ahead; no hot loop after a vault/storage failure.
+            if(expired && current.deleteAt!==undefined && retryNow<current.deleteAt)
+              writeCooldown.defer(current,performance.now());
           });
         });
       } catch {

@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-601](https://github.com/BauRP/project-revival-kit/actions/runs/48161295379) exact current parent completed/success; [Build-600](https://github.com/BauRP/project-revival-kit/actions/runs/48158627941) success. Confirms prior backup, message/history/keys/once, reaction/capture, speech/ZIP gains. A package: already observed expiry cleanup is eligible immediately after backwards clock change, even before original scheduledAt; failed rollback cleanup uses existing monotonic cooldown; cover admission sees such maintenance work. ID4 +0,9 and ID16 +0,3 preliminary. Initial post-display privacy/permission recheck on both platforms now has bounded five-second or shorter remaining expiry budget, late result cannot retain preview; ID8 +1,0 preliminary. No new durable queue, OS permission or format. Full closed-WebView outbound remains open. Exact CI pending; 80/20.
+
 - [Build-598](https://github.com/BauRP/project-revival-kit/actions/runs/48154849438) completed/success at `d96f09efee0839d103582a88d19b39f452baa02f`; confirms ID5 +0,8, ID15 +2,3, ID10 +0,8, ID16 +0,7. Build-599 cancelled, Build-600 pending; later gains remain preliminary. E/F package: direct mono/stereo PCM16 16 kHz WAV with bounded integer stereo mix and zeroing original chunks; ID7 +1,2 preliminary. Explicit ZIP/Office attachments verify bounded end-of-central-directory and locator/range/entry minimum, no decompression; ID9 +1,5 preliminary. No new dependency, permissions or protocol. Actual Kazakh fixture, closed-WebView outbound and full multi-store restore remain open. 80/20. Exact CI pending.
 
 - Build-598 in_progress / Build-599 pending at entry; previous gains remain preliminary. C package ID11: reaction hydration discovers candidate IDs from canonical indexed keys and legacy, authenticates parent and only two participant rows by canonical primary key, rechecks all in final read transaction; missing/corrupt/changed canonical rows suppress stale legacy actor. Failed local encrypted handoff wakes existing ready recovery loop immediately instead of waiting periodic scan, no second sender. ID11 +1,6 п.п. preliminary. D ID17: recorder chunks observe missed mute/disabled events through existing grace/cancellation; +0,8 preliminary. No new permissions or format; exact CI pending. Closed-WebView outbound and full multi-store transfer atomicity remain open. 80/20.
@@ -40,7 +42,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-598 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-601 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -52,37 +54,37 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (new ancillary-stage recovery; full integration not closed)
 
 **4. Защита сообщений**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (предыдущие +0,2% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **96,8%** · 0 (Build-598 подтвердил +0,8%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 0 (предыдущие +0,8% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **94,7%** · 0 (Build-600/601 подтвердили +0,8%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,0%** · 0 (Build-595 подтвердил +1,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **83,9%** · 🟩 +0,9% (предв.)
 
 **8. Разрешения Android**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,3%** · 0 (предыдущие +0,8% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,3%** · 0 (Build-600/601 подтвердили +0,8%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **71,1%** · 0 (Build-595 подтвердил +0,6%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **72,1%** · 🟩 +1,0% (предв.)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 0 (предыдущие +0,9% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,9%** · 0 (Build-600/601 подтвердили +0,9%)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 0 (предыдущие +0,5% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,7%** · 0 (Build-600/601 подтвердили +0,5%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,3%** · 🟩 +1,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **66,3%** · 0 (Build-601 подтвердил +1,2%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 0 (предыдущие +1,6% ожидают CI)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **58,9%** · 0 (Build-600/601 подтвердили +1,6%)
 
 **14. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,8%** · 🟩 +1,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,8%** · 0 (Build-601 подтвердил +1,5%)
 
 **15. Синхронизация профилей**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **53,6%** · 0 (Build-598 подтвердил +0,8%)
@@ -94,7 +96,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **30,7%** · 0
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **24,7%** · 0 (Build-598 подтвердил +0,7%)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **25,0%** · 🟩 +0,3% (предв.)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -104,7 +106,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-598) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID7 +1,2, ID9 +1,5 п.п. (предв.); later gains pending. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-601) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,9, ID8 +1,0, ID16 +0,3 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-10 — восстановление просроченных расписаний и приватность уведомлений
+
+- A ID4/16: existing authenticated-expiry maintenance marker remains immediately eligible after wall rollback, including before scheduledAt; failed cleanup under rollback uses monotonic write cooldown. Optional cover checks all scheduled rows via cursor rather than missing future-index rows with recorded expiry. No earlier delivery of future messages. +0,9 / +0,3 preliminary.
+- A ID8: initial post-display verification of native permission/DB or browser privacy is bounded by existing five-second timeout and shorter expiry, late approval ignored, existing withdrawal path retains ownership. No abandoning OS writes. +1,0 preliminary.
+- Three targeted tests added, two prior expiry assertions updated to reflect earlier cleanup only. Build-600/601 success; new exact CI pending. No personal-device tasks. Full autonomous sender and cross-store restore remain open.
 
 ## 2026-12-09 — прямая обработка стерео WAV и проверка ZIP
 

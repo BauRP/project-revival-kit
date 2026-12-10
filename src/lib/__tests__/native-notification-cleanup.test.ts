@@ -401,6 +401,24 @@ it("withdraws expiry without waiting for a stalled native tray snapshot",async()
   }finally{stop();await clearPrivateNotifications();vi.useRealTimers();}
 });
 
+it("withdraws a newly posted alert when its final permission read stalls",async()=>{
+  vi.useFakeTimers();
+  try{
+    calls.checkPermissions.mockResolvedValueOnce({display:"granted"})
+      .mockImplementationOnce(()=>new Promise(()=>{}));
+    calls.schedule.mockResolvedValue(undefined);
+    calls.cancel.mockResolvedValue(undefined);
+    calls.getDeliveredNotifications.mockResolvedValue({notifications:[]});
+    const pending=notifyIncomingMessage("Peer","Private",{},async()=>({}));
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(calls.schedule).toHaveBeenCalledOnce();
+    expect(calls.cancel).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(calls.cancel).toHaveBeenCalledExactlyOnceWith({notifications:[{id:calls.schedule.mock.calls[0][0].notifications[0].id}]});
+  }finally{vi.useRealTimers();}
+});
+
 it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);

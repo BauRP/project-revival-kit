@@ -373,8 +373,9 @@ export async function notifyIncomingMessage(
       if (stillCurrent()) {
         let allowed = false;
         try {
-          allowed = await allowedNow() && Notification.permission === "granted" &&
-            (hidePreview || !preference("trivo-hide-content", true));
+          allowed = await checkPostedNotificationPrivacy(async()=>await allowedNow() &&
+            Notification.permission === "granted" &&
+            (hidePreview || !preference("trivo-hide-content", true)),policy.expiresAt);
         } catch { /* fail closed */ }
         if (!allowed && stillCurrent() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
@@ -433,9 +434,11 @@ export async function notifyIncomingMessage(
     if (ownsWithdrawal()) {
       let allowed = false;
       try {
-        const permission = await LocalNotifications.checkPermissions();
-        allowed = permission.display === "granted" && await allowedNow() &&
-          (hidePreview || !preference("trivo-hide-content", true));
+        allowed = await checkPostedNotificationPrivacy(async()=>{
+          const permission = await LocalNotifications.checkPermissions();
+          return permission.display === "granted" && await allowedNow() &&
+            (hidePreview || !preference("trivo-hide-content", true));
+        },policy.expiresAt);
       } catch { /* fail closed */ }
       if ((!allowed || !stillCurrent()) && ownsWithdrawal()) await withdrawNativeNotification(id);
       else if (allowed && stillCurrent() && recheck && nativePrivacyOwners > 0) {

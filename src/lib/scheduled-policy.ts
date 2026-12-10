@@ -38,7 +38,10 @@ export function scheduledMaintenanceWakeAt(item: ScheduledRetryState, now = Date
   if (item.deleteAt === undefined || !Number.isSafeInteger(item.deleteAt) ||
       item.deleteAt <= item.scheduledAt) return delivery;
   if (item.expiryRetryAt !== undefined) {
-    if (now < item.deleteAt) return item.deleteAt;
+    // This marker records an expiry already observed. A clock rollback
+    // cannot postpone its authenticated cleanup until the old wall deadline.
+    // The caller uses a monotonic cooldown on failed cleanup attempts.
+    if (now < item.deleteAt) return now;
     return item.expiryRetryAt > now + 60_000 ? now : Math.max(item.deleteAt, item.expiryRetryAt);
   }
   return Math.min(delivery, item.deleteAt);

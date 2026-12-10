@@ -332,7 +332,7 @@ describe("scheduled expiry maintenance independent of delivery retries", () => {
   it("recovers a stale cleanup retry after a clock correction without early expiry", () => {
     const retry = {...row,expiryRetryAt:10000000};
     expect(scheduledMaintenanceWakeAt(retry,200)).toBe(200);
-    expect(scheduledMaintenanceWakeAt({...retry,nextAttemptAt:100},150)).toBe(200);
+    expect(scheduledMaintenanceWakeAt({...retry,nextAttemptAt:100},150)).toBe(150);
     expect(scheduledMaintenanceWakeAt({...row,deleteAt:undefined},199)).toBe(scheduledWakeAt(row,199));
   });
 });
@@ -423,7 +423,7 @@ it("retains authenticated expiry across a clock rollback during a failed cleanup
   const retry=nextScheduledExpiryRetry(row,150,true);
   expect(retry.expiryRetryAt).toBe(60150);
   expect(scheduledExpiryObserved(retry,150)).toBe(true);
-  expect(scheduledMaintenanceWakeAt(retry,150)).toBe(200);
+  expect(scheduledMaintenanceWakeAt(retry,150)).toBe(150);
   expect(retry.attempts).toBe(2);
   expect(()=>nextScheduledExpiryRetry(row,150)).toThrow();
 });
@@ -613,4 +613,18 @@ describe("scheduled privacy pause recovery",()=>{
     expect(()=>validateStoredScheduledItem(row,false)).not.toThrow();
     expect(()=>validateStoredScheduledItem({...row,nextAttemptAt:undefined},false)).toThrow();
   });
+});
+
+
+it("selects an observed-expired row after rollback even before its original scheduled time",()=>{
+  const now=1000;
+  const expired={id:"old",scheduledAt:100000,deleteAt:200000,expiryRetryAt:260000};
+  const future={id:"future",scheduledAt:100000,deleteAt:200000};
+  const due:Array<typeof future>=[];
+  retainDueScheduled(due,future,now);
+  retainDueScheduled(due,expired,now);
+  expect(due).toEqual([expired]);
+  expect(scheduledExpiryObserved(expired,now)).toBe(true);
+  expect(scheduledExpiryObserved(future,now)).toBe(false);
+  expect(scheduledWakeAt(expired,now)).toBe(expired.scheduledAt);
 });

@@ -118,12 +118,18 @@ export function watchNotificationExpiry(deadline:number, wake:()=>void):()=>void
 /** An unavailable or stalled read is not permission to retain a preview.
  * This bounds read-only privacy checks, never abandons an OS write. */
 export const POSTED_NOTIFICATION_CHECK_MS=5_000;
-export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>):Promise<boolean>{
+export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>,deadline?:number):Promise<boolean>{
   let timer:ReturnType<typeof setTimeout>|undefined;
+  if(deadline!==undefined&&(!Number.isSafeInteger(deadline)||deadline<=Date.now()))return false;
+  const elapsedDeadline=performance.now()+Math.min(POSTED_NOTIFICATION_CHECK_MS,
+    deadline===undefined?POSTED_NOTIFICATION_CHECK_MS:Math.max(0,deadline-Date.now()));
+  const current=()=>performance.now()<elapsedDeadline&&
+    (deadline===undefined||Date.now()<deadline);
+  const wait=Math.max(0,elapsedDeadline-performance.now());
   try{
     return await Promise.race([
-      Promise.resolve().then(check).then(result=>result===true,()=>false),
-      new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),POSTED_NOTIFICATION_CHECK_MS);}),
+      Promise.resolve().then(check).then(result=>result===true&&current(),()=>false),
+      new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),wait);}),
     ]);
   }finally{if(timer!==undefined)clearTimeout(timer);}
 }
