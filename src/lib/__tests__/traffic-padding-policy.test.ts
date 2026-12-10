@@ -164,3 +164,21 @@ it("reads budget without spending allowance and reports the longer of the hourly
   expect(budget.snapshot(3_600_000)).toEqual({used:1,limit:2,nextInMs:0});
   expect(budget.reserve(3_600_000)).toBe(true);
 });
+
+import { vi } from "vitest";
+import { CoverIdleReader } from "../traffic-padding-policy";
+it("bounds cover-only reads without creating duplicate native work or admitting late permission",async()=>{
+  vi.useFakeTimers();
+  try{
+    const reader=new CoverIdleReader(100);
+    let finish!:(value:boolean)=>void,active:()=>boolean=()=>false;
+    const work=vi.fn((guard:()=>boolean)=>{active=guard;return new Promise<boolean>(resolve=>{finish=resolve;});});
+    const first=reader.read(work);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await first).toBe(false);expect(active()).toBe(false);
+    expect(await reader.read(work)).toBe(false);expect(work).toHaveBeenCalledOnce();
+    finish(true);await vi.advanceTimersByTimeAsync(0);
+    expect(await reader.read(async()=>true)).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

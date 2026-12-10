@@ -8,7 +8,8 @@
 // must be wired natively on Android, see legacy/android/ TODO stubs).
 
 import { Eye, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { stopOneTimePlayback } from "@/lib/one-time-view-session";
 import { useLanguage } from "@/contexts/LanguageContext";
 
 interface OneTimeViewerProps {
@@ -24,6 +25,15 @@ const OneTimeViewer = ({ open, pending = false, url, mediaType, onClose }: OneTi
   const { language } = useLanguage();
   const copy = language === "kk" ? {title:"Бір рет көру",close:"Жабу",cancel:"Бас тарту",loading:"Қауіпсіз ашу…",hint:"Жапқаннан кейін қайта ашылмайды",wait:"Көру алдында жүктеуді тоқтатуға болады",unsupported:"Бұл тіркеме түріне қолдау жоқ"} : language === "en" ? {title:"View once",close:"Close",cancel:"Cancel",loading:"Opening securely…",hint:"Cannot be opened again after closing",wait:"You can cancel before viewing",unsupported:"Unsupported one-time media"} : {title:"Одноразовый просмотр",close:"Закрыть",cancel:"Отмена",loading:"Безопасное открытие…",hint:"После закрытия повторный просмотр невозможен",wait:"До просмотра можно отменить открытие",unsupported:"Этот тип вложения не поддерживается"};
   const dismissed = useRef(false);
+  const playback=useRef<HTMLMediaElement|null>(null);
+  useLayoutEffect(()=>{
+    if(!open||pending)return;
+    const current=playback.current;
+    // React development effect replay can detach the source while keeping
+    // the same live element. Restore only this still-mounted viewer source.
+    if(current&&!current.getAttribute("src"))current.setAttribute("src",url);
+    return ()=>{if(current)stopOneTimePlayback(current);};
+  },[open,pending,url,mediaType]);
   useEffect(() => {
     if (open) dismissed.current = false;
   }, [open]);
@@ -98,6 +108,8 @@ const OneTimeViewer = ({ open, pending = false, url, mediaType, onClose }: OneTi
               />
             ) : mediaType === "video" ? (
               <video
+                key={url}
+                ref={element=>{playback.current=element;}}
                 src={url}
                 autoPlay
                 playsInline
@@ -110,8 +122,8 @@ const OneTimeViewer = ({ open, pending = false, url, mediaType, onClose }: OneTi
                 onError={handleDismiss}
               />
             ) : mediaType === "audio" ? (
-              <audio src={url} autoPlay controls controlsList="nodownload noremoteplayback"
-                ref={(element) => { element?.setAttribute("disableremoteplayback", ""); }}
+              <audio key={url} src={url} autoPlay controls controlsList="nodownload noremoteplayback"
+                ref={(element) => { playback.current=element; element?.setAttribute("disableremoteplayback", ""); }}
                 onEnded={handleDismiss} onError={handleDismiss} />
             ) : (
               <div className="text-white/70 text-sm">{copy.unsupported}</div>

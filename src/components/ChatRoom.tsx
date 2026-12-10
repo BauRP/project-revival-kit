@@ -1308,7 +1308,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     const fileId = msg.media.fileId;
     let displayed = false;
     try {
-      await session.protect();
+      await session.awaitProtection();
       session.assertActive();
       const isolatedUrl = await consumeOneTimeMediaForViewing(msg.id, fileId, chatId,
         () => session.assertActive(), () => setMessages(previous => previous.map(item =>

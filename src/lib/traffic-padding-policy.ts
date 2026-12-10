@@ -147,3 +147,27 @@ export async function inboundCoverIdle(readNative:()=>Promise<{count:number}>,
   try { const keys=await readRaw(); return Array.isArray(keys) && keys.length===0; }
   catch { return false; }
 }
+
+/** Optional cover admission never monopolizes the timer on a stalled
+ * read or accumulates replacement native reads. A timed-out read remains
+ * owned until it settles; it cannot grant permission afterwards. */
+export class CoverIdleReader {
+  private inFlight=false;
+  constructor(private readonly timeoutMs=5_000){}
+  async read(work:(active:()=>boolean)=>Promise<boolean>):Promise<boolean>{
+    if(this.inFlight)return false;
+    this.inFlight=true;
+    let allowed=true;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const task=Promise.resolve().then(()=>work(()=>allowed));
+    void task.then(()=>{this.inFlight=false;},()=>{this.inFlight=false;});
+    try{
+      return await Promise.race([
+        task.then(result=>allowed&&result===true,()=>false),
+        new Promise<boolean>(resolve=>{
+          timer=setTimeout(()=>{allowed=false;resolve(false);},this.timeoutMs);
+        }),
+      ]);
+    }finally{allowed=false;if(timer!==undefined)clearTimeout(timer);}
+  }
+}

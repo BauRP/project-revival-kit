@@ -13,6 +13,17 @@ export function oneTimeViewKind(mime: unknown, type: unknown): "image" | "video"
   return null;
 }
 
+export const ONE_TIME_PRIVACY_RECHECK_MS=5_000;
+export const ONE_TIME_PROTECTION_WAIT_MS=10_000;
+
+/** Revoke already decoded playback, not just its object URL. A detached
+ * audio/video element may otherwise continue to play until browser GC. */
+export function stopOneTimePlayback(media:Pick<HTMLMediaElement,"pause"|"removeAttribute"|"load">):void{
+  try{media.pause();}catch{/* still detach source */}
+  try{media.removeAttribute("src");}catch{/* still reset decoder */}
+  try{media.load();}catch{/* detached renderer */}
+}
+
 export class OneTimeViewSession {
   active = true;
   private readonly cancellation = new AbortController();
@@ -80,7 +91,11 @@ export class OneTimeViewSession {
         ()=>{if(flight===work)flight=undefined;if(this.active){this.cancel();onRevoke();}});
       return work;
     };
-    this.stopPrivacy=subscribePrivacyChanges(()=>{void run();});
+    const unsubscribe=subscribePrivacyChanges(()=>{void run();});
+    // The local invalidation signal cannot observe every write from another
+    // WebView or a missed event. Recheck durable authority while displayed.
+    const periodic=setInterval(()=>{void run();},ONE_TIME_PRIVACY_RECHECK_MS);
+    this.stopPrivacy=()=>{unsubscribe();clearInterval(periodic);};
     await run();
     // If an invalidation arrived at the promise settlement boundary, wait
     // for its follow-up as well before admitting the first display.
@@ -91,6 +106,21 @@ export class OneTimeViewSession {
     this.assertActive();
     if (!this.protection) this.protection = Promise.resolve().then(() => this.setSecure(true));
     return this.protection;
+  }
+  /** The UI can cancel or time out without releasing the native flag
+   * owner's fence. release() still awaits the actual native operation,
+   * so a late enable can never interfere with a subsequent viewing lease. */
+  async awaitProtection():Promise<void>{
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      await awaitOneTimePreparation(Promise.race([
+        this.protect(),
+        new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(new Error("Screen protection timed out")),ONE_TIME_PROTECTION_WAIT_MS);
+        }),
+      ]),this.signal);
+      this.assertActive();
+    }finally{if(timer!==undefined)clearTimeout(timer);}
   }
   cancel(): void {
     this.active = false;

@@ -135,3 +135,47 @@ it("checks forward clock changes within a bounded interval",async()=>{
     expect(close).toHaveBeenCalledOnce();expect(session.signal.aborted).toBe(true);
   }finally{vi.useRealTimers();}
 });
+
+import { ONE_TIME_PRIVACY_RECHECK_MS, ONE_TIME_PROTECTION_WAIT_MS, stopOneTimePlayback } from "../one-time-view-session";
+it("revokes an active view after a missed cross-context invalidation",async()=>{
+  vi.useFakeTimers();
+  try{
+    const session=new OneTimeViewSession(async()=>{},()=>{}),close=vi.fn();
+    let allowed=true;
+    await session.watchPrivacy(async()=>allowed,close);
+    allowed=false;
+    await vi.advanceTimersByTimeAsync(ONE_TIME_PRIVACY_RECHECK_MS);
+    expect(close).toHaveBeenCalledOnce();expect(session.signal.aborted).toBe(true);
+    await session.release();expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
+it("cancels UI protection wait but preserves the native flag owner until the delayed operation settles",async()=>{
+  let complete!:()=>void;
+  const held=new Promise<void>(resolve=>{complete=resolve;});
+  const calls:boolean[]=[];const released=vi.fn();
+  const session=new OneTimeViewSession(async enabled=>{calls.push(enabled);if(enabled)await held;},released);
+  const pending=session.awaitProtection();
+  const rejected=expect(pending).rejects.toThrow("cancelled");
+  await Promise.resolve();session.cancel();await rejected;
+  const releasing=session.release();
+  expect(calls).toEqual([true]);expect(released).not.toHaveBeenCalled();
+  complete();await releasing;expect(calls).toEqual([true,false]);expect(released).toHaveBeenCalledOnce();
+});
+it("bounds a stalled native protection UI wait without pretending the flag write finished",async()=>{
+  vi.useFakeTimers();
+  try{
+    let complete!:()=>void;
+    const held=new Promise<void>(resolve=>{complete=resolve;});
+    const released=vi.fn(),session=new OneTimeViewSession(async enabled=>{if(enabled)await held;},released);
+    const rejected=expect(session.awaitProtection()).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(ONE_TIME_PROTECTION_WAIT_MS);await rejected;
+    const cleanup=session.release();expect(released).not.toHaveBeenCalled();
+    complete();await cleanup;expect(released).toHaveBeenCalledOnce();expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
+it("stops the isolated media decoder even if a playback API fails",()=>{
+  const calls:string[]=[];
+  stopOneTimePlayback({pause:()=>{calls.push("pause");throw Error("detached");},
+    removeAttribute:name=>{calls.push(name);},load:()=>{calls.push("load");}});
+  expect(calls).toEqual(["pause","src","load"]);
+});

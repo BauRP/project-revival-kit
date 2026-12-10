@@ -47,7 +47,7 @@ import { hasActiveProfileContact } from "./dexie-db";
 import { shouldPauseBlockedUserDispatch, chatAllowsOutbound, getChatPreferences } from "./chat-preferences";
 import { textOutboxDisposition, PeerRetryWindow, isTorRetryDue, TOR_RETRY_MAX_MS, type OutboxAttemptOutcome } from "./outbox-attempt-policy";
 import { PeerOutboxDrain } from "./peer-outbox-drain";
-import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle, inboundCoverIdle } from "./traffic-padding-policy";
+import { isTorPaddingEnabled, coverPayloadBytes, coverPeerCandidates, updatesPeerPresence, CoverAttemptBudget, coverMayUseTransport, coverFinalAdmission, nativeAckQueueIdle, inboundCoverIdle, CoverIdleReader } from "./traffic-padding-policy";
 import { isLegacyFriendEvent, isPermanentlyInvalidInboundFrame, canReuseInboundRawId } from "./inbound-durability";
 import { InboundFrameSingleFlight } from "./inbound-frame-single-flight";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
@@ -392,26 +392,31 @@ function coverTransportIdle(): boolean {
   return !stopping && !accountDeletionPending && coverMayUseTransport(
     outboxFlights.size, dispatchInFlight.size, blobRequests.size, false);
 }
-async function coverQueueIdle(): Promise<boolean> {
-  if (!coverTransportIdle()) return false;
+const coverIdleReader=new CoverIdleReader();
+function coverQueueIdle():Promise<boolean>{
+  return coverIdleReader.read(readCoverQueueIdle);
+}
+async function readCoverQueueIdle(active:()=>boolean): Promise<boolean> {
+  const idle=()=>active()&&coverTransportIdle();
+  if (!idle()) return false;
   try {
     // Committed native ACKs are real delivery traffic too. An unknown
     // native count cannot authorize an optional socket attempt.
-    if (!await nativeAckQueueIdle(() => TorTransport.committedAckCount()) || !coverTransportIdle()) return false;
+    if (!await nativeAckQueueIdle(() => TorTransport.committedAckCount()) || !idle()) return false;
     if (!await inboundCoverIdle(()=>TorTransport.inboundCount(),
-      ()=>dxdb.inbox_raw.limit(1).primaryKeys()) || !coverTransportIdle()) return false;
+      ()=>idle()?dxdb.inbox_raw.limit(1).primaryKeys():Promise.resolve(["revoked"])) || !idle()) return false;
     // Read only a single indexed primary key, not queued ciphertext or chat history.
     const now = Date.now();
     const due = await dxdb.outbox.where("nextAttemptAt").belowOrEqual(now).limit(1).primaryKeys();
-    if (due.length !== 0 || !coverTransportIdle()) return false;
+    if (due.length !== 0 || !idle()) return false;
     // Use the same recovery eligibility as the actual Tor retry selector.
     // A wall-clock correction must not grant optional traffic priority over
     // a stranded real message. The filter stops after the first match.
     const stranded = await dxdb.outbox.where("nextAttemptAt").above(now+TOR_RETRY_MAX_MS)
       .filter(row=>isTorRetryDue(row,now)).limit(1).primaryKeys();
-    if (stranded.length !== 0 || !coverTransportIdle()) return false;
+    if (stranded.length !== 0 || !idle()) return false;
     const { hasDueScheduledWork } = await import("./outbox");
-    return !await hasDueScheduledWork() && coverTransportIdle();
+    return !await hasDueScheduledWork() && idle();
   } catch { return false; }
 }
 export async function onionSendCoverFrame(active: () => boolean = () => true): Promise<boolean> {
