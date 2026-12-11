@@ -5,6 +5,7 @@ import { recoverPendingReactionSync, subscribeReactionRecoveryWake } from "./rea
 import { createReactionRecoveryLoop } from "./reaction-recovery-loop";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
+import { subscribeContactMembershipChanges } from "./contact-membership-policy";
 
 /** Recover pending durable reaction events without reopening a conversation. */
 export function startReactionRecoveryMonitor(self: string): () => void {
@@ -18,6 +19,7 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     if (connected) loop.wake();
   });
   const offPermission = subscribeOutboundPermissionChanges(loop.wake);
+  const offMembership=subscribeContactMembershipChanges(({added})=>{if(added)loop.wake();});
   const offLocalFailure=subscribeReactionRecoveryWake(loop.wake);
   // A verified ready session can survive a short network interruption.
   // Wake pending local intents on return/foreground, with existing backoff.
@@ -30,6 +32,7 @@ export function startReactionRecoveryMonitor(self: string): () => void {
     offStatus();
     offPeer();
     offPermission();
+    offMembership();
     offLocalFailure();
     stopResume();
   };

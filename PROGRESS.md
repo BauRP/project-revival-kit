@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- Build-615 ([run](https://github.com/BauRP/project-revival-kit/actions/runs/48692397028), exact parent `1d2fdf1f7804a5549ae9eee384b9ca59bd765d20`) in progress at entry; previous ID5 +0,6 and ID4 +1,5 remain preliminary. C/F package: active conversation reaction subscription owns initial and subsequent coalesced fresh durable hydration; privacy and membership changes wake visible reactions, unsubscribed incoming updates do not load full histories; reaction dispatch uses a captured live membership guard through existing sealed admission, re-add wakes durable recovery. Legacy Office CFB Blob verification checks sector geometry, directory/FAT allocation bounds and first DIFAT entries; no stream extraction or antivirus. ID11 +1,8, ID9 +1,2 preliminary. No new queue/schema/wire/permissions. Exact CI pending; 80/20. Autonomous closed-WebView outbound, cross-store restore and real KK fixture remain open.
+
 - [Build-614](https://github.com/BauRP/project-revival-kit/actions/runs/48691222138) exact parent `c4fe78f199b18d3a96752376a2b696895ba76927` completed/success; confirms ID15 +1,2, ID20 +0,8, ID10 +1,0. A package: native inbound replay automatically continues productive bounded backlog passes and retained second-pass arrival wakes after a short yield; stop clears continuation, existing flight and commit-before-removal unchanged. Scheduled privacy-resume uses a generation-fenced primary-key cursor over early-paused rows, handles beyond 64 rows without starvation by blocked peers, preserves new permission invalidation, wakes on explicit re-add and uses same existing sender/lease/CAS. ID5 +0,6, ID4 +1,5 preliminary. No second queue, wire/schema/permission changes. Exact CI pending; 80/20. Closed-WebView autonomous outbound remains blocked by Dexie-only ownership; cross-store restore and KK fixture remain open.
 
 - [Build-613](https://github.com/BauRP/project-revival-kit/actions/runs/48647440692) exact parent `bf6de5cae55b74d2382f4c5b5f05ec982078605c` completed/success; confirms prior ID2 +1,0 and ID8 +0,8, fixes Build-612. A/B/C package: individual native inbound/committed-ACK diagnostic counts have independent four-second read-only fences and one actual outstanding call per journal; a stalled count does not hide a healthy count or accumulate bridge calls. Reconnect callbacks for profile and history protection capture the existing membership and readiness epoch before the first async read, reject obsolete owner/session/removal, and use the same guard through sealed dispatch; history re-add wakes existing recovery and invalidates obsolete remote UI reads. ID15 +1,2, ID20 +0,8, ID10 +1,0 preliminary. No wire/schema/permission change, no second durable queue, no ACK change. Exact CI pending; 80/20. Autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open.
@@ -83,13 +85,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,9%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,9%** · 0 (предыдущие +0,6% ожидают CI)
 
 **6. Защита истории переписки**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **96,7%** · 0 (Build-614 подтвердил +0,8%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **87,2%** · 🟩 +1,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **87,2%** · 0 (предыдущие +1,5% ожидают CI)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -107,16 +109,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,9%** · 0 (Build-608 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 🟩 +1,8% (предв.)
 
 **14. Синхронизация профилей**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-614 подтвердил +1,0%)
 
-**15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 0 (Build-614 подтвердил +1,2%)
+**15. Проверка файлов**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,1%** · 🟩 +1,2% (предв.)
 
-**16. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,9%** · 0 (Build-611 подтвердил +0,9%)
+**16. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 0 (Build-614 подтвердил +1,2%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 0 (Build-610 подтвердил +1,8%)
@@ -130,9 +132,15 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-614) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,6, ID4 +1,5 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-614) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID11 +1,8, ID9 +1,2 п.п. (предв.); предыдущие ID5 +0,6 и ID4 +1,5 ожидают CI. Общий показатель не увеличен.
+
+## 2026-12-11 — живые реакции и проверка старых Office-файлов
+
+- C ID11: active chat subscription initial hydration and latest-wins coalescing, current privacy/membership wake, membership guard through sealed dispatch and re-add recovery. +1,8 preliminary.
+- F ID9: explicit CFB geometry and first FAT/DIFAT sector header checks on actual file size. +1,2 preliminary. Structural validation only.
+- Three focused regressions added. Build-615 in progress at entry, Build-614 last confirmed. Exact CI pending. Local full runner not available; personal devices excluded.
 
 ## 2026-12-11 — продолжение входящей очереди и постраничное возобновление расписания
 

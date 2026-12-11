@@ -80,3 +80,31 @@ it("discovers only canonical message and actor keys for the requested chat",()=>
     '["reaction", "peer", "message", "actor"]'])
     expect(canonicalReactionKeyParts(wrong,"peer")).toBeUndefined();
 });
+
+import { LatestReactionHydration } from "../reaction-policy";
+it("coalesces a burst of changes and publishes only the fresh reaction snapshot",async()=>{
+  let release!:(value:string)=>void;
+  const old=new Promise<string>(resolve=>{release=resolve;});
+  const reads:string[]=[],published:string[]=[];
+  const hydration=new LatestReactionHydration(async peer=>{
+    reads.push(peer);return reads.length===1?old:"latest";
+  },(peer,value)=>published.push(peer+":"+value));
+  const first=hydration.request("a");await Promise.resolve();
+  expect(hydration.request("a")).toBe(first);
+  expect(hydration.request("a")).toBe(first);
+  expect(await hydration.request("b")).toBe("latest");
+  release("obsolete");
+  expect(await first).toBe("latest");
+  expect(reads).toEqual(["a","b","a"]);
+  expect(published).toEqual(["b:latest","a:latest"]);
+});
+it("recovers a failed stale hydration from the new request without publishing the failure",async()=>{
+  let reject!:(error:Error)=>void;
+  const pending=new Promise<string>((_,fail)=>{reject=fail;});
+  let count=0;const seen:string[]=[];
+  const hydration=new LatestReactionHydration(async()=>++count===1?pending:"fresh",
+    (_peer,value)=>seen.push(value));
+  const work=hydration.request("a");await Promise.resolve();
+  hydration.request("a");reject(Error("stale"));
+  expect(await work).toBe("fresh");expect(seen).toEqual(["fresh"]);
+});

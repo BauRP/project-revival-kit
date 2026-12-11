@@ -93,6 +93,38 @@ function validId3Prefix(header: Uint8Array, sizeBytes?: number): boolean {
   const footer=header[3]===4 && (header[5]&16)!==0 ? 10 : 0;
   return sizeBytes===undefined || 10+tagSize+footer<=sizeBytes;
 }
+/** CFB sector allocation header: check actual file geometry and directory/
+ * FAT sector bounds without opening streams, inspecting macros or extracting. */
+function fitsCompoundFileHeader(header:Uint8Array,size:number):boolean{
+  const view=new DataView(header.buffer,header.byteOffset,header.byteLength);
+  const major=view.getUint16(26,true),shift=view.getUint16(30,true);
+  if(!((major===3&&shift===9)||(major===4&&shift===12))||
+      view.getUint16(32,true)!==6||view.getUint32(56,true)!==4096||
+      header.subarray(34,40).some(byte=>byte!==0))return false;
+  const sector=2**shift;
+  if(!Number.isSafeInteger(size)||size%sector!==0||size<3*sector)return false;
+  const sectors=size/sector-1,dirCount=view.getUint32(40,true),fatCount=view.getUint32(44,true);
+  const directory=view.getUint32(48,true),miniFirst=view.getUint32(60,true),miniCount=view.getUint32(64,true);
+  const difFirst=view.getUint32(68,true),difCount=view.getUint32(72,true);
+  const valid=(id:number)=>id<sectors;
+  const end=0xfffffffe;
+  if((major===3?dirCount!==0:dirCount<1||dirCount>sectors)||
+      fatCount<1||fatCount>sectors||!valid(directory)||
+      miniCount>sectors||difCount>sectors||
+      (miniCount===0?miniFirst!==end:!valid(miniFirst))||
+      (difCount===0?difFirst!==end:!valid(difFirst))||
+      fatCount>109+difCount*(sector/4-1))return false;
+  const seen=new Set<number>();
+  for(let i=0;i<109;i++){
+    const id=view.getUint32(76+i*4,true);
+    if(i<Math.min(fatCount,109)){
+      if(!valid(id)||id===directory||seen.has(id))return false;
+      seen.add(id);
+    }else if(id!==0xffffffff)return false;
+  }
+  return true;
+}
+
 function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
@@ -140,7 +172,8 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       // Compound File Binary Format (legacy Office), not macro inspection.
       return header.length >= 512 && starts(0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1) &&
         header[28] === 0xfe && header[29] === 0xff &&
-        (header[30] === 9 || header[30] === 12) && header[31] === 0;
+        (header[30] === 9 || header[30] === 12) && header[31] === 0 &&
+        (sizeBytes === undefined || fitsCompoundFileHeader(header,sizeBytes));
     case "zip": {
       const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
       if (starts(0x50,0x4b,0x03,0x04) && header.length >= 30) {

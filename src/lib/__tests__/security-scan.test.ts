@@ -630,3 +630,22 @@ it("checks the bounded final records of explicit TAR files without extracting en
   const corrupt=new Uint8Array(1024);corrupt[1023]=1;
   expect(await scan([header,corrupt])).toBe(false);
 });
+
+it("validates actual legacy Office sector geometry without opening document streams",async()=>{
+  const header=new Uint8Array(512);header.set([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]);
+  const view=new DataView(header.buffer);
+  view.setUint16(24,0x3e,true);view.setUint16(26,3,true);view.setUint16(28,0xfffe,true);
+  view.setUint16(30,9,true);view.setUint16(32,6,true);view.setUint32(44,1,true);
+  view.setUint32(48,1,true);view.setUint32(56,4096,true);
+  view.setUint32(60,0xfffffffe,true);view.setUint32(68,0xfffffffe,true);
+  header.fill(255,76);view.setUint32(76,0,true);
+  const scan=async(h:Uint8Array,tail=1024)=>(await inspectAttachmentBlob("sheet.xls","application/vnd.ms-excel",
+    new Blob([h.slice().buffer as ArrayBuffer,new Uint8Array(tail)]))).safe;
+  expect(await scan(header)).toBe(true);
+  expect(await scan(header,512)).toBe(false);
+  expect(await scan(header,1025)).toBe(false);
+  const bad=header.slice();new DataView(bad.buffer).setUint32(48,2,true);
+  expect(await scan(bad)).toBe(false);
+  const overlap=header.slice();new DataView(overlap.buffer).setUint32(76,1,true);
+  expect(await scan(overlap)).toBe(false);
+});

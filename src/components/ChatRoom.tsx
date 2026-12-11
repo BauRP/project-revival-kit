@@ -119,7 +119,6 @@ import { RichText } from "./SpoilerText";
 import ReactionsBar, { REACTION_EMOJIS, type ReactionEmoji } from "./ReactionsBar";
 import {
   aggregate as aggregateReactions,
-  getReactions,
   toggleReaction,
   subscribeReactions,
   type ReactionMap,
@@ -432,15 +431,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     setReactionBusyScope(null);
     if (!chatId) return;
     let active = true;
-    let revision = 0;
     const unsubscribe = subscribeReactions(chatId, (map) => {
-      revision++;
       if (active) setReactions(map);
     });
-    const initial = revision;
-    void getReactions(chatId).then((map) => {
-      if (active && revision === initial) setReactions(map);
-    }).catch((error) => console.warn("[reactions] hydration failed", error));
     return () => {
       active = false;
       reactionScopeRef.current = null;

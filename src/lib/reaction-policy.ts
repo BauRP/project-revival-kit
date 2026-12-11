@@ -207,3 +207,35 @@ export async function recoverPagedReactionIntents(
   }
   return total;
 }
+
+/** One full hydration per open chat at a time. Changes during an old read
+ * demand a fresh durable snapshot before any UI publication. Independent
+ * chats are not serialized; no reaction content is retained after a flight. */
+export class LatestReactionHydration<T>{
+  private readonly flights=new Map<string,{revision:number;promise:Promise<T>}>();
+  constructor(private readonly read:(peer:string)=>Promise<T>,
+    private readonly publish:(peer:string,value:T)=>void){}
+  request(peer:string):Promise<T>{
+    const existing=this.flights.get(peer);
+    if(existing){existing.revision++;return existing.promise;}
+    const entry={revision:0,promise:undefined as unknown as Promise<T>};
+    const task=Promise.resolve().then(async()=>{
+      try{
+        for(;;){
+          const revision=entry.revision;
+          let value:T;
+          try{value=await this.read(peer);}
+          catch(error){if(revision!==entry.revision)continue;throw error;}
+          if(revision!==entry.revision)continue;
+          // Release before notifying: a synchronous observer-triggered
+          // request starts a new flight rather than being swallowed.
+          if(this.flights.get(peer)===entry)this.flights.delete(peer);
+          this.publish(peer,value);
+          return value;
+        }
+      }finally{if(this.flights.get(peer)===entry)this.flights.delete(peer);}
+    });
+    entry.promise=task;this.flights.set(peer,entry);
+    return task;
+  }
+}

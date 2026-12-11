@@ -2,11 +2,14 @@ import { readLegacyReactions } from "./legacy-reaction-migration";
 import { dxdb, type LifecycleRecord, type StoredMessage } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionRecoverReactionDispatch, ensureLocalIdentity } from "./onion-engine";
 import { isValidOnion } from "./onion-id";
+import { subscribePrivacyChanges } from "./privacy-change-signal";
+import { subscribeContactMembershipChanges } from "./contact-membership-policy";
+import { ProfileMembershipFlights } from "./profile-sync-policy";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { deletedMessageKey, isDeletedMessageRecord } from "./message-deletion-policy";
 import { canReactToVisibleMessage, hasReactionDeletionMarker } from "./reaction-deletion-policy";
-import { isRecoverableReactionRow, visibleReactionActors, recoverPagedReactionIntents, authenticateReactionParentBatch, hydrateCanonicalReaction, canonicalReactionKeyParts } from "./reaction-policy";
+import { isRecoverableReactionRow, visibleReactionActors, recoverPagedReactionIntents, authenticateReactionParentBatch, hydrateCanonicalReaction, canonicalReactionKeyParts, LatestReactionHydration } from "./reaction-policy";
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidDispatchId } from "./dispatch-commit";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -134,24 +137,8 @@ export async function toggleReaction(
   // Start the durable handoff even when subsequent UI hydration fails.
   if (isValidOnion(chatId)) void persistReactionToOutbox(chatId, messageId, reactorId)
     .catch(() => { console.warn("[reactions] encrypted handoff deferred"); requestReactionRecovery(); });
-  // Notify active local chat subscribers after the durable toggle, too.
-  // Previously only signed incoming reactions triggered subscriptions.
-  const revision = Symbol("local-reaction-update");
-  reactionReadVersions.set(chatId, revision);
-  let map: ReactionMap;
-  try { map = await getReactions(chatId); }
-  catch (error) {
-    if (reactionReadVersions.get(chatId) === revision) reactionReadVersions.delete(chatId);
-    throw error;
-  }
-  if (reactionReadVersions.get(chatId) === revision) {
-    reactionReadVersions.delete(chatId);
-    listeners.forEach((listener) => {
-      try { listener(chatId, map); }
-      catch (error) { console.warn("[reactions] listener failed", error); }
-    });
-  }
-  return map;
+  // Local and signed remote updates share the newest durable read.
+  return reactionHydration.request(chatId);
 }
 
 /** Display listeners fire AFTER the authenticated inbound Dexie commit. */
@@ -166,31 +153,41 @@ export function subscribeReactionRecoveryWake(wake:()=>void):()=>void{
 function requestReactionRecovery():void{
   for(const wake of [...recoveryWakes])try{wake();}catch{/* durable intent remains */}
 }
+const openChats=new Map<string,number>();
+const reactionMembership=new ProfileMembershipFlights();
+const reactionHydration=new LatestReactionHydration(getReactions,(peer,map)=>{
+  for(const listener of [...listeners]){
+    try{listener(peer,map);}catch{console.warn("[reactions] listener failed");}
+  }
+});
+function refreshVisibleReactions(peer:string):void{
+  if(openChats.has(peer))void reactionHydration.request(peer).catch(()=>
+    console.warn("[reactions] hydration deferred"));
+}
 export function subscribeReactions(chatId: string, cb: (map: ReactionMap) => void): () => void {
   const listener = (peer: string, map: ReactionMap) => { if (peer === chatId) cb(map); };
   listeners.add(listener);
-  return () => { listeners.delete(listener); };
+  openChats.set(chatId,(openChats.get(chatId)??0)+1);
+  refreshVisibleReactions(chatId);
+  let stopped=false;
+  return () => {
+    if(stopped)return;
+    stopped=true;listeners.delete(listener);
+    const count=(openChats.get(chatId)??1)-1;
+    if(count>0)openChats.set(chatId,count);else openChats.delete(chatId);
+  };
 }
-
-// Ignore an older IndexedDB hydration result if a newer reaction arrived.
-const reactionReadVersions = new Map<string, symbol>();
+// Deletion/expiry/consumption and committed preference changes can occur
+// while the chat remains mounted. Refresh only subscribed conversations.
+subscribePrivacyChanges(()=>{for(const peer of openChats.keys())refreshVisibleReactions(peer);});
+subscribeContactMembershipChanges(({peer})=>{
+  reactionMembership.invalidate(peer);
+  refreshVisibleReactions(peer);
+});
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "message_reaction") return;
   const peer = typeof payload.from === "string" ? payload.from : "";
-  if (!isValidOnion(peer)) return;
-  const revision = Symbol("reaction-read");
-  reactionReadVersions.set(peer, revision);
-  void getReactions(peer).then((map) => {
-    if (reactionReadVersions.get(peer) !== revision) return;
-    reactionReadVersions.delete(peer);
-    listeners.forEach((cb) => {
-      try { cb(peer, map); }
-      catch (error) { console.warn("[reactions] listener failed", error); }
-    });
-  }).catch((error) => {
-    if (reactionReadVersions.get(peer) === revision) reactionReadVersions.delete(peer);
-    console.warn("[reactions] unable to update UI", error);
-  });
+  if (isValidOnion(peer))refreshVisibleReactions(peer);
 });
 
 /** A stale completion must never clear the pending flag of a newer toggle. */
@@ -205,13 +202,16 @@ export function isSameReactionDispatch(
 async function persistReactionToOutbox(peer: string, messageId: string, self: string,
   active: () => boolean = () => true, recoveryOnly = false): Promise<boolean> {
   if (!active() || !isValidOnion(peer)) return false;
+  const membership=reactionMembership.capture(peer);
+  const permitted=()=>active()&&membership.active();
+  try{
   // Do not revive an old queued reaction on reconnect after the user blocked
   // this contact. Keep the pending marker so a later unblock can retry.
   if (!chatAllowsOutbound(await getChatPreferences(peer)) ||
       hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return false;
   const key = reactionRecordKey(peer, messageId, self);
   let stored = await dxdb.lifecycle.get(key);
-  if (!stored || stored.data.outboundPending !== true || !active()) return false;
+  if (!stored || stored.data.outboundPending !== true || !permitted()) return false;
   const [message, erased] = await Promise.all([
     dxdb.messages.get(messageId),
     dxdb.lifecycle.get(deletedMessageKey(messageId)),
@@ -227,7 +227,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
     const parentSnapshot=await authenticateReactionParent(message);
     const candidate = crypto.randomUUID();
     stored = await dxdb.transaction("rw", [dxdb.lifecycle, dxdb.messages], async () => {
-      if (!active() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return undefined;
+      if (!permitted() || hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return undefined;
       const current = await dxdb.lifecycle.get(key);
       const parent = await dxdb.messages.get(messageId);
       const marker = await dxdb.lifecycle.get(deletedMessageKey(messageId));
@@ -247,7 +247,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   const emoji = opened.data.emoji;
   if (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) return false;
   const eventId = stored.data.outboundEventId;
-  if (!isValidDispatchId(eventId) || !active() ||
+  if (!isValidDispatchId(eventId) || !permitted() ||
       hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
@@ -258,13 +258,14 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   if (recoveryOnly) {
     // Recovery restores durable ownership, not the socket delivery itself.
     // The existing bounded Tor poller sends the sealed frames independently.
-    await onionRecoverReactionDispatch(peer, payload, active);
+    await onionRecoverReactionDispatch(peer, payload, permitted);
   } else {
-    await onionSendDispatch(peer, payload);
+    await onionSendDispatch(peer, payload, false, permitted);
   }
   // queueDispatch commits the ownership marker together with the frame.
   // No second transaction after a potentially slow socket/ACK is needed.
   return true;
+  }finally{membership.release();}
 }
 
 export function broadcastReaction(peer: string, messageId: string, _emoji: string | null): void {
