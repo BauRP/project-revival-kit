@@ -153,3 +153,21 @@ export async function visitPostedAlerts<T>(entries:readonly T[],active:()=>boole
   const results=await Promise.allSettled(Array.from({length:Math.min(4,entries.length)},worker));
   if(failed||results.some(result=>result.status==="rejected"))throw new Error("Posted alert recovery incomplete");
 }
+
+/** Bound only read-only bridge snapshots. A late read cannot authorize
+ * retained private previews or block independent cleanup forever. */
+export async function readNotificationSnapshot<T>(read:()=>Promise<T>):Promise<T>{
+  const deadline=performance.now()+POSTED_NOTIFICATION_CHECK_MS;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    return await Promise.race([
+      Promise.resolve().then(read).then(value=>{
+        if(performance.now()>=deadline)throw Error("Notification snapshot timed out");
+        return value;
+      }),
+      new Promise<never>((_,reject)=>{
+        timer=setTimeout(()=>reject(Error("Notification snapshot timed out")),POSTED_NOTIFICATION_CHECK_MS);
+      }),
+    ]);
+  }finally{if(timer!==undefined)clearTimeout(timer);}
+}

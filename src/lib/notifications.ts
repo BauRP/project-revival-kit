@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, visitPostedAlerts, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, visitPostedAlerts, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
 
 import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
 
@@ -142,7 +142,7 @@ export function clearPrivateNotifications(): Promise<void> {
     // after a concurrent removeAll call already emptied the tray.
     let failed = false;
     try {
-      const { notifications } = await LocalNotifications.getPending();
+      const { notifications } = await readNotificationSnapshot(()=>LocalNotifications.getPending());
       if (notifications.length) await LocalNotifications.cancel({ notifications });
     } catch { failed = true; }
     try { await LocalNotifications.removeAllDeliveredNotifications(); }
@@ -170,9 +170,9 @@ async function sweepNativePrivacy(): Promise<void> {
   const active = () => nativePrivacyOwners > 0 && revision === notificationRevision && !clearingNotifications;
   const entries = [...nativePrivacyChecks];
   try {
-    const [pending,delivered,permission] = await Promise.all([
+    const [pending,delivered,permission] = await readNotificationSnapshot(()=>Promise.all([
       LocalNotifications.getPending(),LocalNotifications.getDeliveredNotifications(),LocalNotifications.checkPermissions(),
-    ]);
+    ]));
     if (!active()) return;
     const existing = new Set([...pending.notifications,...delivered.notifications].map(row=>row.id));
     await visitPostedAlerts(entries,()=>active()&&!trayCleanupRequired(),async ([id,check])=>{
@@ -307,7 +307,7 @@ async function withdrawNativeNotification(id: number): Promise<void> {
     try { await LocalNotifications.cancel({ notifications: [{ id }] }); }
     catch { failed = true; }
     try {
-      const delivered = await LocalNotifications.getDeliveredNotifications();
+      const delivered = await readNotificationSnapshot(()=>LocalNotifications.getDeliveredNotifications());
       const own = delivered.notifications.filter(row => row.id === id);
       if (own.length) await LocalNotifications.removeDeliveredNotifications({ notifications: own });
     } catch { failed = true; }

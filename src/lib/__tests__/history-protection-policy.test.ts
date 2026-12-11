@@ -163,3 +163,28 @@ it("does not publish stale recovered protection after a contact is removed and r
   await recoverHistoryProtectionPage([row],"self",()=>true,publish,()=>true);
   expect(sent).toEqual(["peer"]);
 });
+
+import { VisibleHistoryProtection } from "../history-protection-policy";
+it("coalesces visible protection hydration and drops obsolete initial reads",async()=>{
+  const releases:Array<(state:boolean)=>void>=[],seen:boolean[]=[];
+  const views=new VisibleHistoryProtection<boolean>(()=>new Promise(resolve=>releases.push(resolve)),()=>{});
+  views.refresh("closed");expect(releases).toHaveLength(0);
+  const stop=views.subscribe("peer",state=>seen.push(state));
+  views.refresh("peer");views.refresh("peer");
+  expect(releases).toHaveLength(1);
+  releases[0](false);await Promise.resolve();
+  expect(seen).toEqual([]);expect(releases).toHaveLength(2);
+  releases[1](true);await Promise.resolve();
+  expect(seen).toEqual([true]);stop();
+  views.refresh("peer");expect(releases).toHaveLength(2);
+});
+it("never delivers an old read to a reopened chat or a removed observer",async()=>{
+  const releases:Array<(state:number)=>void>=[],seen:number[]=[];
+  const views=new VisibleHistoryProtection<number>(()=>new Promise(resolve=>releases.push(resolve)),()=>{});
+  const stop=views.subscribe("peer",state=>seen.push(state));
+  stop();
+  const next=views.subscribe("peer",state=>seen.push(state));
+  releases[0](1);await Promise.resolve();expect(seen).toEqual([]);
+  releases[1](2);await Promise.resolve();expect(seen).toEqual([2]);
+  next();
+});

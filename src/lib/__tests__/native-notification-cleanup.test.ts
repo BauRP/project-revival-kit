@@ -431,6 +431,24 @@ it("does not schedule after the initial Android permission read times out",async
   }finally{vi.useRealTimers();}
 });
 
+it("attempts delivered cleanup even if the pending tray snapshot never settles",async()=>{
+  vi.useFakeTimers();
+  try{
+    let release!:(value:{notifications:{id:number}[]})=>void;
+    calls.getPending.mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+    calls.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+    const cleanup=clearPrivateNotifications();
+    const failed=expect(cleanup).rejects.toThrow("Unable to clear");
+    await vi.advanceTimersByTimeAsync(5000);await failed;
+    expect(calls.removeAllDeliveredNotifications).toHaveBeenCalledOnce();
+    expect(cleanupMarker).not.toBeNull();
+    release({notifications:[{id:9}]});
+    await vi.advanceTimersByTimeAsync(0);expect(calls.cancel).not.toHaveBeenCalled();
+    calls.getPending.mockResolvedValue({notifications:[]});
+    await clearPrivateNotifications();expect(cleanupMarker).toBeNull();
+  }finally{vi.useRealTimers();}
+});
+
 it("closes notification admission for account wipe and clears pending before removing privacy evidence",async()=>{
   calls.checkPermissions.mockResolvedValue({display:"granted"});
   calls.getPending.mockResolvedValue({notifications:[{id:7}]});calls.cancel.mockResolvedValue(undefined);

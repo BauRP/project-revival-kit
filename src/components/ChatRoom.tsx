@@ -68,7 +68,7 @@ import {
 } from "@/lib/p2p";
 import { sendReadReceipt, listenForReadReceipts } from "@/lib/sync/peer-sync";
 import { isValidOnion } from "@/lib/onion-id";
-import { getLocalHistoryProtection, getRemoteHistoryProtection, setLocalHistoryProtection, onLocalHistoryProtection, onRemoteHistoryProtection, HISTORY_PROTECTION_NOTICE } from "@/lib/history-protection";
+import { getRemoteHistoryProtection, setLocalHistoryProtection, onLocalHistoryProtection, onRemoteHistoryProtection, HISTORY_PROTECTION_NOTICE } from "@/lib/history-protection";
 import {
   subscribeLifecycle,
   editMessage as fsEditMessage,
@@ -406,12 +406,9 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
     setHistoryProtected(false);
     setPeerHistoryProtected(false);
     if (!isValidOnion(chatId)) return;
-    let active = true;
-    void getLocalHistoryProtection(chatId).then((v) => { if (active) setHistoryProtected(v.enabled); });
-    void getRemoteHistoryProtection(chatId).then((v) => { if (active) setPeerHistoryProtected(v.enabled); });
     const offLocal = onLocalHistoryProtection(chatId, (v) => setHistoryProtected(v.enabled));
     const offRemote = onRemoteHistoryProtection(chatId, (v) => setPeerHistoryProtected(v.enabled));
-    return () => { active = false; offLocal(); offRemote(); };
+    return () => { offLocal(); offRemote(); };
   }, [chatId]);
 
   // P2P lifecycle (edit / delete / pin) — source of truth

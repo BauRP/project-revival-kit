@@ -12,12 +12,12 @@ import { onionOnConnectionChange, onionOnStatus, onionRegisterIncomingListener, 
 import { ProfileReconnectGate, createProfileRecovery, ProfileMembershipFlights, ReconnectPublicationScope } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { subscribeContactMembershipChanges } from "./contact-membership-policy";
-import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
+import { subscribeOutboundPermissionChanges, subscribePrivacyChanges } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { readHistoryProtectionAuthority, recoverHistoryProtectionPage } from "./history-protection-policy";
+import { readHistoryProtectionAuthority, recoverHistoryProtectionPage, VisibleHistoryProtection } from "./history-protection-policy";
 
 export interface HistoryProtectionState {
   enabled: boolean;
@@ -108,7 +108,7 @@ export async function setLocalHistoryProtection(
     await dxdb.lifecycle.put(record);
     return { enabled, updatedAt };
   });
-  emitLocal(peer, state);
+  localProtectionViews.refresh(peer);
   // Network availability is not required. The durable sealed outbox retains
   // the newest toggle until the recipient reconnects.
   // Await durable sealing/queue insertion before the setting is reported as
@@ -131,7 +131,7 @@ export async function setLocalHistoryProtection(
 const publishQueue = new KeyedSerialQueue();
 const membershipFlights = new ProfileMembershipFlights();
 const reconnectScope = new ReconnectPublicationScope(membershipFlights);
-const remoteProtectionReads = new Map<string, symbol>();
+
 async function historyPeerAllowed(peer:string):Promise<boolean>{
   return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) &&
     chatAllowsOutbound(await getChatPreferences(peer));
@@ -227,54 +227,29 @@ onionOnStatus(createTorReadinessObserver(owner=>{
 subscribeContactMembershipChanges(({peer,added})=>{
   membershipFlights.invalidate(peer);
   reconnectGate.forget(peer);
-  remoteProtectionReads.delete(peer);
+  localProtectionViews.refresh(peer);
+  remoteProtectionViews.refresh(peer);
   if(added)recoverOnReady.requestCurrent();
 });
 subscribeOutboundPermissionChanges(recoverOnReady.requestCurrent);
 
-const localListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
-const remoteListeners = new Set<(peer: string, state: HistoryProtectionState) => void>();
-function emitLocal(peer: string, state: HistoryProtectionState): void {
-  for (const cb of [...localListeners]) {
-    try { cb(peer, state); } catch { console.warn("[history-protection] local observer failed"); }
-  }
+const localProtectionViews=new VisibleHistoryProtection(getLocalHistoryProtection,
+  ()=>console.warn("[history-protection] local status read deferred"));
+const remoteProtectionViews=new VisibleHistoryProtection(getRemoteHistoryProtection,
+  ()=>console.warn("[history-protection] remote status read deferred"));
+export function onLocalHistoryProtection(peer:string,callback:(state:HistoryProtectionState)=>void):()=>void{
+  return localProtectionViews.subscribe(peer,callback);
 }
-export function onLocalHistoryProtection(
-  peer: string, callback: (state: HistoryProtectionState) => void,
-): () => void {
-  const cb = (current: string, state: HistoryProtectionState) => {
-    if (current === peer) callback(state);
-  };
-  localListeners.add(cb);
-  return () => { localListeners.delete(cb); };
+export function onRemoteHistoryProtection(peer:string,callback:(state:HistoryProtectionState)=>void):()=>void{
+  return remoteProtectionViews.subscribe(peer,callback);
 }
-export function onRemoteHistoryProtection(
-  peer: string, callback: (state: HistoryProtectionState) => void,
-): () => void {
-  const cb = (current: string, state: HistoryProtectionState) => {
-    if (current === peer) callback(state);
-  };
-  remoteListeners.add(cb);
-  return () => { remoteListeners.delete(cb); };
-}
-
-// A delayed IndexedDB read must never repaint an older protection state
-// after a newer signed Tor toggle was committed.
-onionRegisterIncomingListener((payload) => {
-  if (payload.type !== "history_protection") return;
-  const peer = typeof payload.from === "string" ? payload.from : "";
-  if (!isValidOnion(peer)) return;
-  const revision = Symbol("remote-protection-read");
-  remoteProtectionReads.set(peer, revision);
-  void getRemoteHistoryProtection(peer).then((state) => {
-    if (remoteProtectionReads.get(peer) !== revision) return;
-    remoteProtectionReads.delete(peer);
-    for (const cb of [...remoteListeners]) {
-      try { cb(peer, state); } catch { console.warn("[history-protection] remote observer failed"); }
-    }
-  }).catch((error) => {
-    if (remoteProtectionReads.get(peer) === revision)
-      remoteProtectionReads.delete(peer);
-    console.warn("[history-protection] status read failed", error);
-  });
+// Restore, deletion and other durable privacy changes can affect open chats.
+subscribePrivacyChanges(()=>{
+  localProtectionViews.refreshAll();
+  remoteProtectionViews.refreshAll();
+});
+onionRegisterIncomingListener(payload=>{
+  if(payload.type!=="history_protection")return;
+  const peer=typeof payload.from==="string"?payload.from:"";
+  if(isValidOnion(peer))remoteProtectionViews.refresh(peer);
 });

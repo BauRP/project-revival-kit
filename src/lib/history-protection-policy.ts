@@ -120,3 +120,45 @@ export async function recoverHistoryProtectionPage(
   await Promise.all(Array.from({length:Math.min(concurrency,rows.length)},worker));
   return failed;
 }
+
+/** One durable read lane per visible chat. A wake invalidates an in-flight
+ * result; unmount revokes that lane even if the same peer is opened again. */
+export class VisibleHistoryProtection<T> {
+  private readonly lanes=new Map<string,{listeners:Set<(state:T)=>void>;dirty:boolean;running:boolean}>();
+  constructor(private readonly read:(peer:string)=>Promise<T>,private readonly onError:()=>void){}
+  subscribe(peer:string,callback:(state:T)=>void):()=>void{
+    let lane=this.lanes.get(peer);
+    if(!lane){lane={listeners:new Set(),dirty:false,running:false};this.lanes.set(peer,lane);}
+    const owned=lane;
+    const listener=(state:T)=>callback(state);
+    owned.listeners.add(listener);
+    this.refresh(peer);
+    return ()=>{
+      owned.listeners.delete(listener);
+      if(!owned.listeners.size&&this.lanes.get(peer)===owned)this.lanes.delete(peer);
+    };
+  }
+  refresh(peer:string):void{
+    const lane=this.lanes.get(peer);
+    if(!lane)return;
+    lane.dirty=true;
+    if(lane.running)return;
+    lane.running=true;
+    void (async()=>{
+      try{
+        while(this.lanes.get(peer)===lane&&lane.dirty){
+          lane.dirty=false;
+          try{
+            const state=await this.read(peer);
+            if(this.lanes.get(peer)!==lane||lane.dirty)continue;
+            for(const listener of [...lane.listeners]){
+              if(this.lanes.get(peer)!==lane||lane.dirty)break;
+              if(lane.listeners.has(listener))try{listener(state);}catch{this.onError();}
+            }
+          }catch{if(this.lanes.get(peer)===lane&&!lane.dirty)this.onError();}
+        }
+      }finally{lane.running=false;}
+    })();
+  }
+  refreshAll():void{for(const peer of this.lanes.keys())this.refresh(peer);}
+}

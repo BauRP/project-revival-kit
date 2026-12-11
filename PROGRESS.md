@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-621](https://github.com/BauRP/project-revival-kit/actions/runs/48823454882) exact parent `e31ef059bbe5d5d33051fe944fcd0d6ecd13a395` completed/success; ID2 +0,9 and ID7 +0,7 confirmed, already included. B/A package: local and remote visible history-protection subscriptions own their initial and subsequent durable reads, coalesce invalidations and discard obsolete read generations after updates/unmount/reopen. ChatRoom no longer competes with subscription using independent initial reads. Membership/privacy changes refresh visible peers; closed chats perform no observer read. Existing authoritative destructive-action gates and sealed outbox unchanged. ID20 +1,0 preliminary. Native tray reads used in posted sweep, pending cleanup and individual delivered withdrawal have a five-second elapsed timeout; late read results cannot authorize retention, pending read failure still attempts delivered cleanup, and existing durable cleanup barrier persists until success. Native writes remain awaited. ID8 +0,8 preliminary. Four focused regression cases added. Exact CI pending; local full runner unavailable. Autonomous closed-WebView outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
+
 - [Build-620](https://github.com/BauRP/project-revival-kit/actions/runs/48816818896) exact parent `7f3016a1fa31d8ecec54c71953f15a0be2c05e3c` completed/success; ID2 +0,8 and ID14 +0,5 confirmed, already included. B/E package: recovery checkpoint guard now extends to profile CAS writes, verified legacy-profile cleanup and atomic organization-group commits; each ancillary stage receives its exact checkpoint, ordinary restore requires no active transfer. Existing durable profile readback before legacy deletion preserved, organization legacy migrations remain independent. ID2 +0,9 preliminary; ID3/6 remain 99,9% (cross-store coordination not closed). Offline speech now rechecks cancellation after every stage/progress/preview observer, before submitting native work and before returning final text. ID7 +0,7 preliminary; real Kazakh speech fixture still open. Five focused regression cases added. Exact CI pending; local full runner unavailable. No new storage/schema/wire/permission changes. Autonomous closed-WebView outbound remains open. 80/20; personal devices excluded.
 
 - [Build-619](https://github.com/BauRP/project-revival-kit/actions/runs/48776507488) exact parent `3a9bbe02e3435ea8700738bf7b45705ae80c1492` completed/success; ID20 +0,7 confirmed, already included. B package: recovery preference writes now read and validate the exact durable recovery checkpoint (or its required absence) within the same settings readwrite transaction as the ordinary update or encrypted pair CAS. The guard remains read-only, rejects stale authority before any put/delete, and applies to every retry; existing bounded group admission is retained. ID2 +0,8 preliminary; ID3/6 remain 99,9% because cross-store completion is not claimed. One-time viewing rejects a positive privacy read beyond its elapsed five-second deadline even when WebView delayed the timeout callback, revokes the viewing lease and clears observers as before. ID14 +0,5 preliminary. Four focused regression cases added; exact CI pending, local full runner unavailable. No schema/wire/new queue/permission changes. Autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. 80/20, personal device checks excluded.
@@ -80,7 +82,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-620 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-621 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -98,7 +100,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,1%** · 0 (Build-617 подтвердил +0,2%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **97,4%** · 0 (Build-619 подтвердил +0,7%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **98,4%** · 🟩 +1,0% (предв.)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,0%** · 0 (Build-617 подтвердил +0,8%)
@@ -107,16 +109,16 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 0 (Build-618 подтвердил +0,7%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 🟩 +0,8% (предв.)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **72,4%** · 🟩 +0,9% (предв.; Build-620 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **72,4%** · 0 (Build-621 подтвердил +0,9%)
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 0 (Build-620 подтвердил +0,5%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,3%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,3%** · 0 (Build-621 подтвердил +0,7%)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
@@ -144,7 +146,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-620) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,9, ID7 +0,7 п.п. (предв.); предыдущие приросты подтверждены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-621) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +1,0, ID8 +0,8 п.п. (предв.); предыдущие приросты подтверждены. Общий показатель не увеличен.
+
+## 2026-12-11 — актуальность открытого чата и ограничение чтения Android-уведомлений
+
+- B: visible history protection owns initial/read invalidation in the subscription rather than racing independent ChatRoom reads. Coalescing per peer; stale results discarded, unsubscribed chats not read. Existing local enforcement and durable sealed dispatch unchanged. ID20 +1,0 preliminary.
+- A: bounded read-only native snapshots in posted sweep, pending cleanup and withdrawal. Pending timeout still attempts delivered cleanup and retains the durable barrier on incomplete cleanup; no OS mutation timeout. ID8 +0,8 preliminary.
+- Four focused regression cases, Build-621 success, exact new CI pending.
 
 ## 2026-12-11 — допуск восстановления профиля/папок и отмена офлайн-речи
 

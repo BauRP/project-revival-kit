@@ -227,3 +227,17 @@ it("stops admitting further withdrawals if the global cleanup owner revokes the 
   })).rejects.toThrow("recovery incomplete");
   expect(seen).toEqual([1]);
 });
+
+import { readNotificationSnapshot } from "../notification-policy";
+it("bounds a stalled read-only native snapshot and rejects a late successful result",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","performance"]});
+  try{
+    let release!:(value:number)=>void;
+    const pending=readNotificationSnapshot(()=>new Promise<number>(resolve=>{release=resolve;}));
+    const rejected=expect(pending).rejects.toThrow("snapshot timed out");
+    await vi.advanceTimersByTimeAsync(5000);await rejected;
+    release(7);await Promise.resolve();
+    expect(await readNotificationSnapshot(async()=>8)).toBe(8);
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
