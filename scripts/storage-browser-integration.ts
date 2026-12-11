@@ -81,6 +81,14 @@ async function run() {
   const off=subscribePrivacyChanges(()=>{invalidations++;});
   const editRow:LifecycleRecord={key:"alice__bob::restored",chatKey:"alice__bob",messageId:"restored",updatedAt:5,data:{isEdited:true,editedText:"restored edit"}};
   const wrongChat:LifecycleRecord={...editRow,key:"alice__other::restored",chatKey:"alice__other"};
+  // Revoke recovery after preparation, at the final admission fence.
+  let checks=0;
+  await rejects(()=>importDexieDump(dump([message("revoked-restore")],[]),async()=>{
+    if(++checks===3)throw Error("Recovery authority changed");
+  }),"revoked recovery was admitted");
+  check(checks===3,"restore did not revalidate after preparation");
+  check(!await dxdb.messages.get("revoked-restore"),"revoked restore wrote history");
+  check(Number(invalidations)===0,"revoked restore notified committed privacy change");
   await importDexieDump(dump([],[editRow,wrongChat]));
   check(invalidations===1,"restore did not invalidate live privacy readers");
   check((await getLifecycleMap("alice__bob")).restored?.editedText==="restored edit","valid restored edit not visible");

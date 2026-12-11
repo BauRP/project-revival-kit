@@ -30,11 +30,12 @@ export function selectRestoreMedia(
 }
 
 export async function prepareRestoredMedia(
-  files: DexieDump["blobs"], selected: ReadonlySet<string>, key: CryptoKey,
+  files: DexieDump["blobs"], selected: ReadonlySet<string>, key: CryptoKey,verify?:()=>Promise<void>,
 ): Promise<Map<string, BlobRecord>> {
   const prepared = new Map<string, BlobRecord>();
   for (const b of files) {
     if (!selected.has(b.fileId)) continue;
+    if(verify)await verify();
     // Explicit fields only; portable input cannot supply local migration state.
     const mimeType = b.mimeType || "application/octet-stream";
     const row: Omit<BlobRecord,"data"> = {

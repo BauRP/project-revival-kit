@@ -347,13 +347,13 @@ async function readEncryptedBackup(
       if(matches){
         // A crash may precede or follow history commit; the merge is monotonic.
         await restoreTransferPrivacy(retry);
-        await importDexieDump(dump);
+        await importDexieDump(dump,()=>verifyTransferCheckpoint(retry));
       }else{
         await restoreIdentityOnFreshDevice(target,dump,async original=>{
           if(transferIdentityFingerprint(original)!==retry.original)
             throw new Error("Recovery identity changed");
           await verifyTransferCheckpoint(retry);
-        },()=>restoreTransferPrivacy(retry));
+        },()=>restoreTransferPrivacy(retry),()=>verifyTransferCheckpoint(retry));
       }
       return finishCommittedTransfer(await commitTransferHistory(retry));
     }
@@ -373,7 +373,7 @@ async function readEncryptedBackup(
           throw new Error("Recovery identity changed");
         await persistTransferCheckpoint(undefined,checkpoint);
         reportStage(checkpoint);
-      },()=>restoreTransferPrivacy(checkpoint));
+      },()=>restoreTransferPrivacy(checkpoint),()=>verifyTransferCheckpoint(checkpoint));
       return finishCommittedTransfer(await commitTransferHistory(checkpoint));
     }
   }
@@ -385,7 +385,8 @@ async function readEncryptedBackup(
   await verifyTransferCheckpoint(undefined);
   await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(undefined),recoveryWriteGuard(undefined));
   await verifyTransferCheckpoint(undefined);
-  await importDexieDump(dump);
+  await importDexieDump(dump,()=>verifyTransferCheckpoint(undefined));
+  await verifyTransferCheckpoint(undefined);
   // An older archive must not make already-expired disappearing messages
   // visible again, even briefly after restore.
   await purgeExpiredLocalMessages();

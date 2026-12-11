@@ -44,3 +44,14 @@ describe("privacy-safe completed media migration and restore", () => {
     expect(await (await openCompletedBlob(key,sealed)).data.text()).toBe("abc");
   });
 });
+
+it("stops preparing further selected media when recovery authority changes",async()=>{
+  const key=await importLocalRecordKey(new Uint8Array(32).fill(21));
+  const first={fileId:"first",name:"file",mimeType:"application/octet-stream",size:3,storedAt:1,dataB64:"AQID"};
+  let checks=0;
+  await expect(prepareRestoredMedia([first,{...first,fileId:"second",dataB64:"bad!"}],
+    new Set(["first","second"]),key,async()=>{
+      if(++checks===2)throw Error("Recovery authority changed");
+    })).rejects.toThrow("Recovery authority changed");
+  expect(checks).toBe(2);
+});

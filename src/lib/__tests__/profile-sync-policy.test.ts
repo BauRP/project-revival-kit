@@ -344,3 +344,24 @@ it("revokes a reconnect callback captured before a slow read when the session or
   expect(fresh.owner).toBe("self");expect(fresh.active()).toBe(true);
   old.release();readded.release();independent.release();fresh.release();
 });
+
+import { publishProfileMembershipPass } from "../profile-sync-policy";
+it("revokes a waiting contact from the old publication pass without stopping unrelated peers",async()=>{
+  const membership=new ProfileMembershipFlights();
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const sent:string[]=[];
+  const peers=["a","b","c","d","e","f"];
+  const pass=publishProfileMembershipPass(peers,membership,async(peer,active)=>{
+    if(["a","b","c","d"].includes(peer))await held;
+    if(active())sent.push(peer);
+  },()=>true);
+  membership.invalidate("e");
+  release();
+  expect(await pass).toBe(0);
+  expect(sent.sort()).toEqual(["a","b","c","d","f"]);
+  await publishProfileMembershipPass(["e"],membership,async(peer,active)=>{
+    if(active())sent.push(peer);
+  },()=>true);
+  expect(sent.at(-1)).toBe("e");
+});

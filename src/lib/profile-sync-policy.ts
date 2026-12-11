@@ -262,6 +262,25 @@ export class ProfileMembershipFlights {
   }
 }
 
+/** Capture the entire selected contact set before workers wait behind a slow peer.
+ * Re-addition never reauthorizes an older pass; the new membership wakes recovery. */
+export async function publishProfileMembershipPass(
+  peers:readonly string[],membership:ProfileMembershipFlights,
+  publish:(peer:string,active:()=>boolean)=>Promise<void>,active:()=>boolean,
+):Promise<number>{
+  const flights=new Map([...new Set(peers)].map(peer=>[peer,membership.capture(peer)]));
+  try{
+    return await publishProfilePeers([...flights.keys()],async peer=>{
+      const flight=flights.get(peer)!;
+      const permitted=()=>active()&&flight.active();
+      if(!permitted())return;
+      try{await publish(peer,permitted);}
+      catch(error){if(permitted())throw error;}
+      finally{flight.release();}
+    },active);
+  }finally{for(const flight of flights.values())flight.release();}
+}
+
 /** Reconnect callbacks are hints owned by the session that emitted them.
  * Capture before the first async read; a new ready epoch or membership
  * change revokes old callbacks even if the same peer is added again. */

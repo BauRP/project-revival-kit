@@ -19,7 +19,7 @@ import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights, LocalProfileOperations, ProfileHydrationRetry, ReconnectPublicationScope } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfileMembershipPass, createProfileRecovery, ProfileMembershipFlights, LocalProfileOperations, ProfileHydrationRetry, ReconnectPublicationScope } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { watchTransportResume } from "./transport-startup";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
@@ -439,7 +439,8 @@ function publishProfileToContacts(profile: UserProfile): Promise<void> {
 async function publishProfilePass(profile: UserProfile, active: () => boolean = () => true): Promise<void> {
   if (!active() || !isValidOnion(profile.userId)) return;
   const peers = (await getProfileSharingPeers()).filter((peer) => peer !== profile.userId);
-  const failed = await publishProfilePeers(peers, peer => publishProfileToPeer(peer, profile, active), active);
+  const failed = await publishProfileMembershipPass(peers,membershipFlights,
+    (peer,permitted)=>publishProfileToPeer(peer,profile,permitted),active);
   if (failed) throw new Error(`Profile updates could not be queued for ${failed} contact(s)`);
 }
 

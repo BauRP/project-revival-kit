@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-623](https://github.com/BauRP/project-revival-kit/actions/runs/48846023839) exact parent `6b9a5d26d9fe52be3c1eec70ae5eee09a81d48eb` in_progress at last check; ID20 +0,6, ID5 +0,3 and ID4 +0,6 remain preliminary, not credited again. B/C package: recovery checkpoint verification now reaches the actual history preparation pipeline (before media, each selected file, bounded message/contact/lifecycle and reaction-parent groups, and immediately before the Dexie write transaction). All transfer/ordinary restore branches pass their exact checkpoint or required absence. Fresh identity install also rechecks authority after intent persistence. This narrows stale admission, not a cross-store transaction; ID3/6 stay 99,9%, ID2 +0,6 preliminary. Profile broadcast captures membership flights for the selected contact list before workers are admitted, preventing remove/re-add from reauthorizing waiting work in the old pass; unrelated peers continue, current membership wakes recovery. ID10 +0,8 preliminary. Three focused unit cases and one existing real IndexedDB integration extension; exact CI pending, local runner unavailable. No schema/wire/queue changes. Autonomous outbound with closed WebView, full cross-store recovery and actual KK speech fixture remain open. 80/20, personal devices excluded.
+
 - [Build-622](https://github.com/BauRP/project-revival-kit/actions/runs/48841331844) exact parent `f5bd7556c22663224ae6f3392ca0093d543feaa5` completed/success; ID20 +1,0 and ID8 +0,8 confirmed, already included. B/A package: visible history-protection reads retry with 1–30s backoff while subscribed, stop on unmount, and ChatRoom binds displayed policy to peer and exact revision. A local toggle now compares the displayed snapshot in its existing durable transaction; unknown state cannot toggle, stale state is rejected and refreshed. ID20 +0,6 preliminary. Native inbound replay bounds the read-only page wait to five seconds, retains ownership of the actual bridge read until settlement, discards late pages and wakes a fresh scan; commit/ACK never timed out. ID5 +0,3 preliminary. Scheduled permission wake bypasses an obsolete timer-planning scan and uses existing fireDue owner; coalesced planner retains latest request on earlier read failure. ID4 +0,6 preliminary. Three focused regressions added; exact CI pending, local full runner unavailable. No new queue/schema/wire/permission changes. Closed-WebView autonomous outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
 
 - [Build-621](https://github.com/BauRP/project-revival-kit/actions/runs/48823454882) exact parent `e31ef059bbe5d5d33051fe944fcd0d6ecd13a395` completed/success; ID2 +0,9 and ID7 +0,7 confirmed, already included. B/A package: local and remote visible history-protection subscriptions own their initial and subsequent durable reads, coalesce invalidations and discard obsolete read generations after updates/unmount/reopen. ChatRoom no longer competes with subscription using independent initial reads. Membership/privacy changes refresh visible peers; closed chats perform no observer read. Existing authoritative destructive-action gates and sealed outbox unchanged. ID20 +1,0 preliminary. Native tray reads used in posted sweep, pending cleanup and individual delivered withdrawal have a five-second elapsed timeout; late read results cannot authorize retention, pending read failure still attempts delivered cleanup, and existing durable cleanup barrier persists until success. Native writes remain awaited. ID8 +0,8 preliminary. Four focused regression cases added. Exact CI pending; local full runner unavailable. Autonomous closed-WebView outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
@@ -114,7 +116,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 0 (Build-622 подтвердил +0,8%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **72,4%** · 0 (Build-621 подтвердил +0,9%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **73,0%** · 🟩 +0,6% (предв.)
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 0 (Build-620 подтвердил +0,5%)
@@ -126,7 +128,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-614 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **58,2%** · 🟩 +0,8% (предв.)
 
 **15. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-617 подтвердил +0,3%)
@@ -148,7 +150,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-622) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,6, ID5 +0,3, ID4 +0,6 п.п. (предв.); предыдущие приросты подтверждены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-622) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,6, ID10 +0,8 п.п. (предв.); ID20 +0,6, ID5 +0,3, ID4 +0,6 ожидают Build-623, повторно не начислены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+
+## 2026-12-11 — допуск подготовки архива и принадлежность массовой рассылки профиля
+
+- B: pass exact durable recovery authority through media, history preparation and final pre-transaction admission. Fresh transfer checks after checkpoint persistence before install. No cross-database atomicity claim; ID3/6 remain 99,9%; ID2 +0,6 preliminary.
+- C: capture selected peer membership flights before the bounded profile workers start; revoke waiting work after removal/re-add, retain independent peers and existing sealed queue. ID10 +0,8 preliminary.
+- Three focused unit cases and one real IndexedDB integration extension; Build-623 in progress, exact new CI pending.
 
 ## 2026-12-11 — восстановление чтения и точный переключатель истории
 

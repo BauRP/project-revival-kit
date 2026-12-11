@@ -1158,7 +1158,7 @@ export async function exportDexieDump(): Promise<DexieDump> {
  * the existing binary bodies. The final write transaction repeats the
  * original deletion/consumption logic; a stale prediction cannot authorize.
  */
-async function prepareAndroidRestoreMedia(dump: DexieDump): Promise<Map<string, BlobRecord> | null> {
+async function prepareAndroidRestoreMedia(dump: DexieDump,verify?:()=>Promise<void>): Promise<Map<string, BlobRecord> | null> {
   if (!dump.blobs.length || platform() !== "android") return null;
   const selected = await dxdb.transaction("r", [dxdb.blobs, dxdb.lifecycle, dxdb.messages], async () => {
     const local: MediaReference[] = [];
@@ -1187,27 +1187,32 @@ async function prepareAndroidRestoreMedia(dump: DexieDump): Promise<Map<string, 
     return selectRestoreMedia(archive, local, deleted, consumed, new Set(existing), dump.blobs);
   });
   if (!selected.size) return new Map();
+  if(verify)await verify();
   const key = await dexieContactKey();
   if (!key) throw new Error("Android restore attachment key unavailable");
-  return prepareRestoredMedia(dump.blobs, selected, key);
+  return prepareRestoredMedia(dump.blobs, selected, key,verify);
 }
 
-export async function importDexieDump(dump: DexieDump): Promise<void> {
+export async function importDexieDump(dump: DexieDump,verify?:()=>Promise<void>): Promise<void> {
   validateBackupStructure(dump);
+  if(verify)await verify();
   // Normalize old consumed flags BEFORE allocating recovered media or
   // opening the restore transaction. The synthesized canonical markers
   // are committed with the same irreversible merge as existing markers.
   dump = {...dump,lifecycle:withConsumedBackupMarkers(dump.messages,dump.lifecycle,Date.now())};
-  const preparedMedia = await prepareAndroidRestoreMedia(dump);
+  const preparedMedia = await prepareAndroidRestoreMedia(dump,verify);
   const importedMessages: StoredMessage[] = [];
-  for (const row of dump.messages)
-    importedMessages.push(await prepareMessageBody(stripSessionMediaUrl(row)));
+  for (let i=0;i<dump.messages.length;i++){
+    if(verify&&i%32===0)await verify();
+    importedMessages.push(await prepareMessageBody(stripSessionMediaUrl(dump.messages[i])));
+  }
   // Prepare authenticated ciphertext BEFORE the write transaction; async
   // WebCrypto inside IndexedDB would allow the transaction to auto-close.
   // Browser backup/preview retains the original legacy plaintext representation.
   const contactKey = dump.contacts.length ? await dexieContactKey() : null;
   const importedContacts: StoredContactRecord[] = [];
   for (let i = 0; i < dump.contacts.length; i += 8) {
+    if(verify)await verify();
     const rows = await Promise.all(dump.contacts.slice(i, i + 8).map(async (row) => {
       const stored = contactKey ? await sealDexieContact(contactKey, row) : row;
       if (contactKey) await openDexieContact(contactKey, stored);
@@ -1221,6 +1226,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
   const remoteKey = needsRemoteKey ? (contactKey ?? await remoteProfileDataKey()) : null;
   const importedLifecycle: LifecycleRecord[] = [];
   for (let i = 0; i < dump.lifecycle.length; i += 8) {
+    if(verify)await verify();
     const batch = await Promise.all(dump.lifecycle.slice(i, i + 8).map(async (row) => {
       if (isPortableReactionNamespace(row)) return prepareStoredReaction(normalizePortableReaction(row));
       if (row.chatKey !== "remote-profile") {
@@ -1247,6 +1253,7 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
   const reactionParentIds=new Set(importedLifecycle.filter(isPortableReactionNamespace).map(row=>row.messageId));
   const reactionParentProofs=new Map<string,StoredMessage>();
   for(const batch of boundedRecordBatches([...reactionParentIds],8)){
+    if(verify)await verify();
     const parents=await dxdb.messages.bulkGet(batch);
     await Promise.all(parents.map(async row=>{
       if(!row)return;
@@ -1256,6 +1263,9 @@ export async function importDexieDump(dump: DexieDump): Promise<void> {
       }catch{/* A needed but unverified parent will abort the atomic merge. */}
     }));
   }
+  // Separate settings and Dexie databases cannot share a write transaction.
+  // Revalidate after all costly preparation, immediately before admission.
+  if(verify)await verify();
   const restoredEffects = await dxdb.transaction(
     "rw",
     [dxdb.contacts, dxdb.messages, dxdb.outbox, dxdb.lifecycle, dxdb.blobs, dxdb.partial_chunks],

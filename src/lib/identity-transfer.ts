@@ -135,6 +135,7 @@ export async function restoreIdentityOnFreshDevice(
   newIdentity: IdentityKeys, dump: DexieDump,
   beforeInstall: (original:IdentityKeys)=>Promise<void>,
   restorePrivacy:()=>Promise<void>,
+  verify?:()=>Promise<void>,
 ): Promise<void> {
   validateBackupStructure(dump);
   validateIdentityKeys(newIdentity);
@@ -144,10 +145,11 @@ export async function restoreIdentityOnFreshDevice(
   const original = await getOrCreateIdentity();
   // Commit recovery intent before changing either identity location.
   await beforeInstall(original);
+  if(verify)await verify();
   await installAndRestoreTransferHistory(
     ()=>installRecoveredIdentity(newIdentity),
     ()=>installRecoveredIdentity(original),
     restorePrivacy,
-    ()=>importDexieDump(dump),
+    ()=>importDexieDump(dump,verify),
   );
 }

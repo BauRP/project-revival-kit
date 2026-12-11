@@ -81,7 +81,7 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     await expect(importBackup("password", "TrivoBackup.tvc", {
       allowEmptyDeviceIdentityTransfer: true,
     })).resolves.toEqual({ identityChanged: true });
-    expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function),expect.any(Function));
+    expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function),expect.any(Function),expect.any(Function));
     expect(calls.importDump).not.toHaveBeenCalled();
     expect(calls.purgeExpired).toHaveBeenCalledTimes(2);
     expect(calls.transfer.mock.invocationCallOrder[0])
@@ -92,7 +92,7 @@ describe("encrypted backup identity restore and disappearing-message privacy", (
     calls.assertMatching.mockImplementation(() => undefined);
     await expect(importBackup("password", "TrivoBackup.tvc"))
       .resolves.toEqual({ identityChanged: false });
-    expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database);
+    expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database,expect.any(Function));
     expect(calls.transfer).not.toHaveBeenCalled();
     expect(calls.purgeExpired).toHaveBeenCalledOnce();
     expect(calls.importDump.mock.invocationCallOrder[0])
@@ -241,14 +241,14 @@ it("resumes a prepared checkpoint with target identity installed without replaci
   calls.currentIdentity.mockResolvedValue(recovered);calls.assertMatching.mockImplementation(()=>undefined);
   expect(await preparePendingBackupRecovery()).toBe(true);
   await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
-  expect(calls.transfer).not.toHaveBeenCalled();expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database);
+  expect(calls.transfer).not.toHaveBeenCalled();expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database,expect.any(Function));
   expect(calls.stopTransfer).toHaveBeenCalled();expect(checkpoint).toBeUndefined();
 });
 it("resumes a prepared checkpoint on the original identity through the pristine transfer gate",async()=>{
   checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
     original:transferIdentityFingerprint(original),phase:"prepared"};
   await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
-  expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function),expect.any(Function));
+  expect(calls.transfer).toHaveBeenCalledExactlyOnceWith(recovered,database,expect.any(Function),expect.any(Function),expect.any(Function));
   expect(calls.importDump).not.toHaveBeenCalled();expect(checkpoint).toBeUndefined();
 });
 it("does not replace a third identity even with the exact authenticated archive",async()=>{
@@ -337,7 +337,7 @@ it("retries a failed fresh-transfer privacy stage on the installed identity with
   calls.assertMatching.mockImplementation(()=>undefined);
   await expect(importBackup("password","TrivoBackup.tvc")).resolves.toEqual({identityChanged:true});
   expect(calls.transfer).toHaveBeenCalledOnce();
-  expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database);
+  expect(calls.importDump).toHaveBeenCalledExactlyOnceWith(database,expect.any(Function));
   expect(checkpoint).toBeUndefined();
 });
 it("never clears a different durable checkpoint installed during final expiry cleanup",async()=>{
@@ -395,5 +395,19 @@ it("guards each ancillary restore stage against a replaced checkpoint",async()=>
   });
   await expect(importBackup("password","TrivoBackup.tvc")).rejects.toBeInstanceOf(BackupTransferIncompleteError);
   expect(calls.restoreProfile).toHaveBeenCalledOnce();expect(calls.restoreOrganization).toHaveBeenCalledOnce();
+  expect(calls.deleteCheckpoint).not.toHaveBeenCalled();
+});
+
+it("rejects ordinary history restore if a different recovery begins during archive preparation",async()=>{
+  calls.assertMatching.mockImplementation(()=>undefined);
+  calls.importDump.mockImplementationOnce(async(_dump,verify)=>{
+    await verify();
+    checkpoint={version:1,archive:encryptedArchiveFingerprint("replacement"),
+      original:transferIdentityFingerprint(original),phase:"prepared"};
+    await verify();
+  });
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("checkpoint changed");
+  expect(calls.purgeExpired).not.toHaveBeenCalled();
+  expect(calls.restoreProfile).not.toHaveBeenCalled();
   expect(calls.deleteCheckpoint).not.toHaveBeenCalled();
 });
