@@ -347,3 +347,24 @@ it("guards ordinary settings writes against a newly installed recovery checkpoin
   await expect(dbUpdateStrict("settings","preference",update,guard)).resolves.toEqual({blocked:true});
   expect(db.committed.get("preference")).toEqual({blocked:true});
 });
+
+it("guards profile replacement and verified legacy cleanup within their transactions",async()=>{
+  const db=pairDatabase(new Map<string,unknown>([["legacy",{name:"old"}],["sealed","old"],["checkpoint","other"]]));
+  const guard={key:"checkpoint",check:(actual:unknown)=>{if(actual!=="expected")throw Error("checkpoint changed");}};
+  await expect(dbPutIfUnchangedStrict("settings","sealed","old","new",guard)).rejects.toThrow("checkpoint changed");
+  await expect(dbDeleteIfUnchangedStrict("settings","legacy",{name:"old"},guard)).rejects.toThrow("checkpoint changed");
+  expect(db.write).not.toHaveBeenCalled();expect(db.erase).not.toHaveBeenCalled();
+  db.committed.set("checkpoint","expected");
+  await dbPutIfUnchangedStrict("settings","sealed","old","new",guard);
+  await dbDeleteIfUnchangedStrict("settings","legacy",{name:"old"},guard);
+  expect(db.committed.get("sealed")).toBe("new");expect(db.committed.has("legacy")).toBe(false);
+});
+it("rejects the whole organization group before writing if recovery authority changed",async()=>{
+  const db=pairDatabase(new Map<string,unknown>([["a",1],["b",2],["c",3],["checkpoint","other"]]));
+  const guard={key:"checkpoint",check:(actual:unknown)=>{if(actual!=="expected")throw Error("checkpoint changed");}};
+  await expect(dbCommitSettingsGroup(["a","b","c"],[1,2,3],[4,5,6],guard)).rejects.toThrow("checkpoint changed");
+  expect(db.write).not.toHaveBeenCalled();
+  db.committed.set("checkpoint","expected");
+  await dbCommitSettingsGroup(["a","b","c"],[1,2,3],[4,5,6],guard);
+  expect([...db.committed.values()]).toEqual([4,5,6,"expected"]);
+});

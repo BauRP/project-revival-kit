@@ -8,6 +8,7 @@
 //  - Remote profiles are cached in memory and mirrored into the contacts meta
 //    (ChatMeta.friendAvatar) so every list view renders the latest avatar.
 
+import type { SettingsWriteGuard } from "./storage";
 import localPeerCache from "./local-peer-cache";
 import { readStoredLocalProfile, saveStoredLocalProfile, assertStoredProfileOwner } from "./protected-local-profile";
 import { validateEditableProfile, nextProfileTimestamp } from "./profile-policy";
@@ -114,16 +115,17 @@ export async function exportMyProfileForBackup(userId: string): Promise<UserProf
 
 /** Restore after history and identity commit, through the existing protected
  * profile writer. A backup must not undo a newer live profile edit. */
-export function restoreMyProfileFromBackup(incoming: UserProfile): Promise<boolean> {
+export function restoreMyProfileFromBackup(incoming: UserProfile,guard?:SettingsWriteGuard): Promise<boolean> {
   return localProfileOperations.run(async () => {
     const owner = onionFromPublicKey((await getOrCreateIdentity()).signing.publicKey);
     const next = validatePortableLocalProfile(incoming, owner);
     if (!next) throw new Error("Missing local profile in restore");
-    const { value } = await readStoredLocalProfile(owner);
+    const { value } = guard?await readStoredLocalProfile(owner,guard):await readStoredLocalProfile(owner);
     assertStoredProfileOwner(value, owner);
     const previous = value as UserProfile | undefined;
     if (!shouldRestorePortableProfile(previous, next)) return false;
-    await saveStoredLocalProfile(next, previous ?? emptyProfile(owner));
+    if(guard)await saveStoredLocalProfile(next, previous ?? emptyProfile(owner),guard);
+    else await saveStoredLocalProfile(next, previous ?? emptyProfile(owner));
     localProfile = next;
     localLoaded = true;
     // Do not broadcast private profile content as a side effect of importing

@@ -62,6 +62,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
   try {
     check(job.signal);
     onStage("reading");
+    check(job.signal);
     const response=await awaitSpeechStep(fetch(src,{signal:job.signal,redirect:"error"}),job.signal,
       late=>{void late.body?.cancel().catch(()=>{});});
     encoded=await awaitSpeechStep(readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES,job.signal),
@@ -69,6 +70,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);
     onStage("decoding");
+    check(job.signal);
     const direct=directSpeechWaveFrames(encoded);
     let stereoChunks=false;
     if(!direct){
@@ -102,10 +104,12 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     check(job.signal);
     failureStage="model";
     onStage("model");
+    check(job.signal);
     await awaitSpeechStep(bridge.begin({jobId:id,language}),job.signal,nativeCancel);
     check(job.signal);
     failureStage="processing";
     onStage("recognizing");
+    check(job.signal);
     const samples=mono?.getChannelData(0);
     const right=stereoChunks?mono!.getChannelData(1):null;
     const ratio=direct?.rate===48000?3:direct?.rate===32000?2:1;
@@ -127,13 +131,17 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
       } finally {bytes.fill(0);sourceBytes?.fill(0);}
       check(job.signal);
       if(segment){preview=appendSpeechPreview(preview,segment);onPreview(preview);}
+      check(job.signal);
       onProgress(Math.min(0.99,(i+step)/frames));
+      check(job.signal);
     }
     onStage("finishing");
+    check(job.signal);
     const result=await awaitSpeechStep(bridge.finish({jobId:id}),job.signal);
     check(job.signal);
     if(typeof result?.text!=="string"||result.text.length>100000)throw new Error("Invalid offline transcript");
     onProgress(1);
+    check(job.signal);
     return result.text.trim();
   } catch (error) {
     // Never forward raw plugin messages containing local paths to the UI.

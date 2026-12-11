@@ -8,7 +8,7 @@
  * Browser preview keeps the original legacy key/behavior.
  */
 import type { UserProfile } from "./profile";
-import { dbDeleteIfUnchangedStrict, dbGetStrict, dbPutIfUnchangedStrict, dbPutStrict } from "./storage";
+import { dbDeleteIfUnchangedStrict, dbGetStrict, dbPutIfUnchangedStrict, dbPutStrict, type SettingsWriteGuard } from "./storage";
 import { platform } from "./platform";
 import {
   LOCAL_PROFILE_ENCRYPTED_ID, LOCAL_PROFILE_LEGACY_ID, acquireLocalDataKey,
@@ -138,7 +138,7 @@ export async function openAndRetireLegacyProfile(
   return opened;
 }
 
-export async function readStoredLocalProfile(currentUserId: string): Promise<{
+export async function readStoredLocalProfile(currentUserId: string,guard?:SettingsWriteGuard): Promise<{
   value: unknown; migrateLegacy: boolean;
 }> {
   if (platform() !== "android")
@@ -153,7 +153,8 @@ export async function readStoredLocalProfile(currentUserId: string): Promise<{
     const opened = await openAndRetireLegacyProfile(
       ciphertext, currentUserId, key,
       () => dbGetStrict("settings", LOCAL_PROFILE_LEGACY_ID),
-      (expected) => dbDeleteIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, expected),
+      (expected) => guard?dbDeleteIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, expected,guard):
+        dbDeleteIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, expected),
     );
     return { value: opened, migrateLegacy: false };
   }
@@ -205,16 +206,17 @@ export async function assertExistingLocalProfileIdentity(
 }
 
 export async function saveStoredLocalProfile(
-  profile: UserProfile, expectedPrevious?: UserProfile,
+  profile: UserProfile, expectedPrevious?: UserProfile,guard?:SettingsWriteGuard,
 ): Promise<void> {
   if (platform() !== "android") {
-    if (expectedPrevious === undefined) {
+    if (expectedPrevious === undefined && !guard) {
       await dbPutStrict("settings", LOCAL_PROFILE_LEGACY_ID, profile);
     } else {
       const stored = await dbGetStrict<unknown>("settings", LOCAL_PROFILE_LEGACY_ID);
       assertStoredProfileOwner(stored, profile.userId);
       assertProfileSnapshotUnchanged(stored as UserProfile | undefined, expectedPrevious);
-      await dbPutIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, stored, profile);
+      if(guard)await dbPutIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, stored, profile,guard);
+      else await dbPutIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, stored, profile);
     }
     return;
   }
@@ -232,12 +234,13 @@ export async function saveStoredLocalProfile(
   assertProfileSnapshotUnchanged(latest, expectedPrevious);
   const encrypted = await sealLocalProfile(key, profile);
   await commitSealedProfile(profile, encrypted, {
-    write: (value) => dbPutIfUnchangedStrict(
-      "settings", LOCAL_PROFILE_ENCRYPTED_ID, previousSealed, value,
-    ),
+    write: (value) => guard?dbPutIfUnchangedStrict(
+      "settings", LOCAL_PROFILE_ENCRYPTED_ID, previousSealed, value,guard,
+    ):dbPutIfUnchangedStrict("settings", LOCAL_PROFILE_ENCRYPTED_ID, previousSealed, value),
     read: () => dbGetStrict("settings", LOCAL_PROFILE_ENCRYPTED_ID),
     decrypt: (value) => openLocalProfile(key, value),
     eraseLegacy: () => legacy === undefined ? Promise.resolve() :
+      guard?dbDeleteIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, legacy,guard):
       dbDeleteIfUnchangedStrict("settings", LOCAL_PROFILE_LEGACY_ID, legacy),
   });
 }

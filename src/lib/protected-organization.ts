@@ -1,5 +1,5 @@
 /** Atomic in-place encryption of existing organization records. */
-import { dbGetStrict, dbPutIfUnchangedStrict, dbReadSettingsGroup, dbCommitSettingsGroup, ConcurrentProtectedWriteError } from "./storage";
+import { dbGetStrict, dbPutIfUnchangedStrict, dbReadSettingsGroup, dbCommitSettingsGroup, ConcurrentProtectedWriteError, type SettingsWriteGuard } from "./storage";
 import { platform } from "./platform";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
@@ -101,7 +101,7 @@ export interface OrganizationSnapshot {
 const GROUP=[FOLDER_CATALOG_KEY,FOLDER_ASSIGNMENTS_KEY,FAVORITES_KEY] as const;
 /** Finish existing legacy migrations before taking one coherent committed
  * snapshot. New group writes preserve the existing per-key AES-GCM binding. */
-async function accessOrganizationGroup(update?:(current:OrganizationSnapshot)=>OrganizationSnapshot):Promise<OrganizationSnapshot> {
+async function accessOrganizationGroup(update?:(current:OrganizationSnapshot)=>OrganizationSnapshot,guard?:SettingsWriteGuard):Promise<OrganizationSnapshot> {
   return track(async()=>{
     // Existing migrations retain their verified plaintext cleanup semantics.
     await Promise.all([readFolderCatalog(),readFolderAssignments(),readFavoriteChoices()]);
@@ -143,7 +143,8 @@ async function accessOrganizationGroup(update?:(current:OrganizationSnapshot)=>O
       if(typeof localStorage!=="undefined" && localStorage.getItem(FOLDER_CATALOG_KEY)!==null)
         throw new Error("Legacy folder catalog changed during organization update");
       try {
-        await dbCommitSettingsGroup(GROUP,raw,prepared);
+        if(guard)await dbCommitSettingsGroup(GROUP,raw,prepared,guard);
+        else await dbCommitSettingsGroup(GROUP,raw,prepared);
         return next;
       }catch(error){
         if(!(error instanceof ConcurrentProtectedWriteError)||attempt===5)throw error;
@@ -153,6 +154,6 @@ async function accessOrganizationGroup(update?:(current:OrganizationSnapshot)=>O
   });
 }
 export function readOrganizationSnapshot():Promise<OrganizationSnapshot>{return accessOrganizationGroup();}
-export function updateOrganizationSnapshot(update:(current:OrganizationSnapshot)=>OrganizationSnapshot):Promise<OrganizationSnapshot>{
-  return accessOrganizationGroup(update);
+export function updateOrganizationSnapshot(update:(current:OrganizationSnapshot)=>OrganizationSnapshot,guard?:SettingsWriteGuard):Promise<OrganizationSnapshot>{
+  return accessOrganizationGroup(update,guard);
 }

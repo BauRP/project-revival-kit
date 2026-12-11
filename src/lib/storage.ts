@@ -475,25 +475,35 @@ export class ConcurrentProtectedWriteError extends Error {
 
 export async function dbPutIfUnchangedStrict(
   store: string, key: string, expected: unknown, value: unknown,
+  guard?:SettingsWriteGuard,
 ): Promise<void> {
   const expectedJson = JSON.stringify(expected);
   if (expected !== undefined && expectedJson === undefined)
     throw new Error("Invalid expected protected record");
+  if(guard)assertSettingsGuard(store,[key],guard);
   const db = await openDB();
   return new Promise<void>((resolve, reject) => {
     let conflict = false;
+    let cause:unknown;
     try {
       const tx = db.transaction(store, "readwrite");
       const target = tx.objectStore(store);
       const req = target.get(key);
-      req.onsuccess = () => {
+      let reads=0,authority:unknown;
+      const apply=()=>{
+        if(++reads!==(guard?2:1))return;
+        try {
+        guard?.check(authority);
         if (JSON.stringify(req.result) !== expectedJson) {
           conflict = true;
           return;
         }
         if (target.keyPath) target.put(value);
         else target.put(value, key);
+        }catch(error){cause=error;tx.abort();}
       };
+      req.onsuccess=apply;
+      if(guard){const evidence=target.get(guard.key);evidence.onsuccess=()=>{authority=evidence.result;apply();};}
       tx.oncomplete = () => {
         db.close();
         if (conflict) reject(new ConcurrentProtectedWriteError());
@@ -501,11 +511,11 @@ export async function dbPutIfUnchangedStrict(
       };
       tx.onerror = () => {
         db.close();
-        reject(tx.error || new Error("Conditional protected write failed"));
+        reject(cause ?? tx.error ?? new Error("Conditional protected write failed"));
       };
       tx.onabort = () => {
         db.close();
-        reject(tx.error || new Error("Conditional protected write aborted"));
+        reject(cause ?? tx.error ?? new Error("Conditional protected write aborted"));
       };
     } catch (error) {
       db.close();
@@ -517,11 +527,13 @@ export async function dbPutIfUnchangedStrict(
 /** Small coherent settings group. Authenticate/prepare outside IDB, then
  * compare every source row before issuing ANY writes in a single transaction. */
 async function settingsGroupTransaction(keys: readonly string[],
-  change?: {expected:readonly unknown[];next:readonly unknown[]}):Promise<unknown[]> {
+  change?: {expected:readonly unknown[];next:readonly unknown[];guard?:SettingsWriteGuard}):Promise<unknown[]> {
   if(!keys.length || keys.length>8 || new Set(keys).size!==keys.length ||
       keys.some(key=>typeof key!=="string" || !key || key.length>256))
     throw new Error("Invalid settings group keys");
   const ids=[...keys];
+  const guard=change?.guard;
+  if(guard)assertSettingsGuard("settings",ids,guard);
   if(change && (change.expected.length!==ids.length || change.next.length!==ids.length ||
       change.next.some(value=>value===undefined)))throw new Error("Invalid settings group update");
   const expected=change?.expected.map(value=>JSON.stringify(value));
@@ -535,25 +547,28 @@ async function settingsGroupTransaction(keys: readonly string[],
       tx.oncomplete=()=>{db.close();if(conflict)reject(new ConcurrentProtectedWriteError());else resolve(result);};
       tx.onerror=()=>{db.close();reject(cause??tx.error??new Error("Settings group transaction failed"));};
       tx.onabort=()=>{db.close();reject(cause??tx.error??new Error("Settings group transaction aborted"));};
+      let authority:unknown;
+      const apply=()=>{
+        if(++reads!==ids.length+(guard?1:0)||!change)return;
+        try {
+          guard?.check(authority);
+          if(result.some((value,n)=>JSON.stringify(value)!==expected![n])){conflict=true;return;}
+          ids.forEach((key,n)=>store.put(change.next[n],key));
+        }catch(error){cause=error;tx.abort();}
+      };
       ids.forEach((id,index)=>{
         const request=store.get(id);
-        request.onsuccess=()=>{
-          result[index]=request.result;
-          if(++reads!==ids.length || !change)return;
-          try {
-            if(result.some((value,n)=>JSON.stringify(value)!==expected![n])){conflict=true;return;}
-            ids.forEach((key,n)=>store.put(change.next[n],key));
-          }catch(error){cause=error;tx.abort();}
-        };
+        request.onsuccess=()=>{result[index]=request.result;apply();};
       });
+      if(guard){const evidence=store.get(guard.key);evidence.onsuccess=()=>{authority=evidence.result;apply();};}
     }catch(error){db.close();reject(error);}
   });
 }
 export function dbReadSettingsGroup(keys:readonly string[]):Promise<unknown[]> {
   return settingsGroupTransaction(keys);
 }
-export async function dbCommitSettingsGroup(keys:readonly string[],expected:readonly unknown[],next:readonly unknown[]):Promise<void> {
-  await settingsGroupTransaction(keys,{expected,next});
+export async function dbCommitSettingsGroup(keys:readonly string[],expected:readonly unknown[],next:readonly unknown[],guard?:SettingsWriteGuard):Promise<void> {
+  await settingsGroupTransaction(keys,{expected,next,guard});
 }
 
 /** Two records sharing one settings-store transaction. Never read a
@@ -633,23 +648,33 @@ export async function dbCommitProtectedSettingsPair(
  */
 export async function dbDeleteIfUnchangedStrict(
   store: string, key: string, expected: unknown,
+  guard?:SettingsWriteGuard,
 ): Promise<void> {
   const expectedJson = JSON.stringify(expected);
   if (expectedJson === undefined) throw new Error("Invalid legacy record to erase");
+  if(guard)assertSettingsGuard(store,[key],guard);
   const db = await openDB();
   return new Promise<void>((resolve, reject) => {
     let conflict = false;
+    let cause:unknown;
     try {
       const tx = db.transaction(store, "readwrite");
       const target = tx.objectStore(store);
       const request = target.get(key);
-      request.onsuccess = () => {
+      let reads=0,authority:unknown;
+      const apply=()=>{
+        if(++reads!==(guard?2:1))return;
+        try {
+        guard?.check(authority);
         if (JSON.stringify(request.result) !== expectedJson) {
           conflict = true;
           return;
         }
         target.delete(key);
+        }catch(error){cause=error;tx.abort();}
       };
+      request.onsuccess=apply;
+      if(guard){const evidence=target.get(guard.key);evidence.onsuccess=()=>{authority=evidence.result;apply();};}
       tx.oncomplete = () => {
         db.close();
         if (conflict) reject(new Error("Legacy profile changed during encrypted migration"));
@@ -657,11 +682,11 @@ export async function dbDeleteIfUnchangedStrict(
       };
       tx.onerror = () => {
         db.close();
-        reject(tx.error || new Error("Conditional legacy deletion failed"));
+        reject(cause ?? tx.error ?? new Error("Conditional legacy deletion failed"));
       };
       tx.onabort = () => {
         db.close();
-        reject(tx.error || new Error("Conditional legacy deletion aborted"));
+        reject(cause ?? tx.error ?? new Error("Conditional legacy deletion aborted"));
       };
     } catch (error) {
       db.close();

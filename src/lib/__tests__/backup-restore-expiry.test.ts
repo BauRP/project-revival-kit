@@ -4,7 +4,7 @@ const calls = vi.hoisted(() => ({
   readFile: vi.fn(), stat: vi.fn(), readdir: vi.fn(), decrypt: vi.fn(), currentIdentity: vi.fn(),
   validateIdentity: vi.fn((x: unknown) => x),
   readPayload: vi.fn(), assertMatching: vi.fn(),
-  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(), restorePreferences: vi.fn(),
+  importDump: vi.fn(), transfer: vi.fn(), purgeExpired: vi.fn(), restoreOrganization: vi.fn(), restorePreferences: vi.fn(), restoreProfile:vi.fn(),
   readCheckpoint:vi.fn(),writeCheckpoint:vi.fn(),deleteCheckpoint:vi.fn(),stopTransfer:vi.fn(),
 }));
 
@@ -27,6 +27,7 @@ vi.mock("../identity-transfer", () => ({
 }));
 vi.mock("../storage",()=>({dbGetStrict:calls.readCheckpoint,dbPutIfUnchangedStrict:calls.writeCheckpoint,dbDeleteIfUnchangedStrict:calls.deleteCheckpoint}));
 vi.mock("../p2p", () => ({ purgeExpiredLocalMessages: calls.purgeExpired }));
+vi.mock("../profile",()=>({restoreMyProfileFromBackup:calls.restoreProfile,exportMyProfileForBackup:vi.fn()}));
 vi.mock("../backup-organization", () => ({ restorePortableOrganization: calls.restoreOrganization }));
 vi.mock("../backup-chat-preferences", () => ({ restorePortableChatPreferences: calls.restorePreferences }));
 vi.mock("../backup-package", () => ({
@@ -72,6 +73,7 @@ beforeEach(() => {
   calls.purgeExpired.mockResolvedValue(undefined);
   calls.restoreOrganization.mockResolvedValue(undefined);
   calls.restorePreferences.mockResolvedValue(0);
+  calls.restoreProfile.mockResolvedValue(true);
 });
 
 describe("encrypted backup identity restore and disappearing-message privacy", () => {
@@ -176,7 +178,7 @@ it("restores organization only after the database and expiry cleanup commit", as
   calls.readPayload.mockReturnValue({ dump: database, identity: { id: "recovered" }, organization });
   calls.assertMatching.mockImplementation(() => undefined);
   await importBackup("password", "TrivoBackup.tvc");
-  expect(calls.restoreOrganization).toHaveBeenCalledExactlyOnceWith(organization);
+  expect(calls.restoreOrganization).toHaveBeenCalledExactlyOnceWith(organization,expect.objectContaining({key:"backup-transfer-checkpoint-v1",check:expect.any(Function)}));
   expect(calls.purgeExpired.mock.invocationCallOrder[0]).toBeLessThan(calls.restoreOrganization.mock.invocationCallOrder[0]);
 });
 it("does not restore organization when identity authorization fails", async () => {
@@ -377,4 +379,21 @@ it("passes exact checkpoint authority to the actual preference write, not only g
   });
   await expect(importBackup("password","TrivoBackup.tvc")).rejects.toThrow("checkpoint changed");
   expect(calls.importDump).not.toHaveBeenCalled();
+});
+
+it("guards each ancillary restore stage against a replaced checkpoint",async()=>{
+  checkpoint={version:1,archive:encryptedArchiveFingerprint(JSON.stringify({magic:"TRIVO-BACKUP-V2"})),
+    original:transferIdentityFingerprint(original),phase:"committed",nextStep:"profile"};
+  const profile={name:"fixture"},organization={folders:[]};
+  calls.readPayload.mockReturnValue({dump:database,identity:recovered,localProfile:profile,organization});
+  calls.currentIdentity.mockResolvedValue(recovered);calls.assertMatching.mockImplementation(()=>undefined);
+  calls.restoreProfile.mockImplementationOnce(async(_profile,guard)=>{guard.check(checkpoint);return true;});
+  calls.restoreOrganization.mockImplementationOnce(async(_organization,guard)=>{
+    guard.check(checkpoint);
+    checkpoint={...(checkpoint as object),archive:encryptedArchiveFingerprint("replacement")};
+    guard.check(checkpoint);
+  });
+  await expect(importBackup("password","TrivoBackup.tvc")).rejects.toBeInstanceOf(BackupTransferIncompleteError);
+  expect(calls.restoreProfile).toHaveBeenCalledOnce();expect(calls.restoreOrganization).toHaveBeenCalledOnce();
+  expect(calls.deleteCheckpoint).not.toHaveBeenCalled();
 });

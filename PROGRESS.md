@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-620](https://github.com/BauRP/project-revival-kit/actions/runs/48816818896) exact parent `7f3016a1fa31d8ecec54c71953f15a0be2c05e3c` completed/success; ID2 +0,8 and ID14 +0,5 confirmed, already included. B/E package: recovery checkpoint guard now extends to profile CAS writes, verified legacy-profile cleanup and atomic organization-group commits; each ancillary stage receives its exact checkpoint, ordinary restore requires no active transfer. Existing durable profile readback before legacy deletion preserved, organization legacy migrations remain independent. ID2 +0,9 preliminary; ID3/6 remain 99,9% (cross-store coordination not closed). Offline speech now rechecks cancellation after every stage/progress/preview observer, before submitting native work and before returning final text. ID7 +0,7 preliminary; real Kazakh speech fixture still open. Five focused regression cases added. Exact CI pending; local full runner unavailable. No new storage/schema/wire/permission changes. Autonomous closed-WebView outbound remains open. 80/20; personal devices excluded.
+
 - [Build-619](https://github.com/BauRP/project-revival-kit/actions/runs/48776507488) exact parent `3a9bbe02e3435ea8700738bf7b45705ae80c1492` completed/success; ID20 +0,7 confirmed, already included. B package: recovery preference writes now read and validate the exact durable recovery checkpoint (or its required absence) within the same settings readwrite transaction as the ordinary update or encrypted pair CAS. The guard remains read-only, rejects stale authority before any put/delete, and applies to every retry; existing bounded group admission is retained. ID2 +0,8 preliminary; ID3/6 remain 99,9% because cross-store completion is not claimed. One-time viewing rejects a positive privacy read beyond its elapsed five-second deadline even when WebView delayed the timeout callback, revokes the viewing lease and clears observers as before. ID14 +0,5 preliminary. Four focused regression cases added; exact CI pending, local full runner unavailable. No schema/wire/new queue/permission changes. Autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. 80/20, personal device checks excluded.
 
 - [Build-618](https://github.com/BauRP/project-revival-kit/actions/runs/48698950869) exact parent `244980d98821f35edd8c3af36c55cba2acc6c130` completed/success; [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) success. ID8 +0,7 and ID5 +0,2/ID4 +0,8/ID9 +0,3 confirmed, already in graph. B package: portable preference restore now checks the exact checkpoint before initial write and every bounded group, settles admitted writes before further admission. Transfer stage actions receive their exact expected checkpoint; finish uses the captured committed checkpoint rather than mutable module state. Ordinary same-account restore also revalidates absence of a pending transfer between groups. ID3/6 remain 99,9%: cross-store atomicity not claimed. History readiness publication captures live peer membership before asynchronous permission reads and carries it into sealed dispatch; revoked work cannot acquire new membership on re-add. ID20 +0,7 preliminary. Three focused regression cases added. Exact CI pending; local runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
@@ -78,7 +80,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-619 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-620 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -108,13 +110,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 0 (Build-618 подтвердил +0,7%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,5%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **72,4%** · 🟩 +0,9% (предв.; Build-620 подтвердил +0,8%)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 🟩 +0,5% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 0 (Build-620 подтвердил +0,5%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **68,3%** · 🟩 +0,7% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
@@ -142,7 +144,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-619) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,8, ID14 +0,5 п.п. (предв.); ID20 +0,7 подтверждён. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-620) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,9, ID7 +0,7 п.п. (предв.); предыдущие приросты подтверждены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+
+## 2026-12-11 — допуск восстановления профиля/папок и отмена офлайн-речи
+
+- B: exact recovery authority is checked inside guarded profile write/delete and organization group transactions. Profile committed readback is preserved before legacy erasure. Ordinary restore requires absent checkpoint; staged restore passes exact phase. ID2 +0,9 preliminary; ID3/6 remain 99,9%; no cross-store atomicity claimed.
+- E: speech observers cannot synchronously cancel a job and still admit later native recognition, finishing or final text. Existing late-result cleanup remains. ID7 +0,7 preliminary; real KK fixture open.
+- Five focused regression cases; Build-620 success, exact new CI pending.
 
 ## 2026-12-11 — атомарный допуск восстановления и срок приватного просмотра
 

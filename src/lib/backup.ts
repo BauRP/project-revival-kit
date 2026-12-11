@@ -287,10 +287,11 @@ async function readEncryptedBackup(
     if(stage)try{options.onRecoveryStage?.(stage);}catch{/* UI observer is not commit authority */}
   };
   reportStage(retry);
-  const restoreOrganization = async () => {
+  const restoreOrganization = async (stage:TransferCheckpoint|undefined) => {
     if (organization === undefined) return;
     const { restorePortableOrganization } = await import("./backup-organization");
-    await restorePortableOrganization(organization);
+    await verifyTransferCheckpoint(stage);
+    await restorePortableOrganization(organization,recoveryWriteGuard(stage));
   };
   const finishCommittedTransfer = async (expected:TransferCheckpoint): Promise<{identityChanged:true}> => {
     try {
@@ -300,7 +301,7 @@ async function readEncryptedBackup(
       const completed=await resumeCommittedTransfer(expected,{
         preferences:stage=>restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(stage),recoveryWriteGuard(stage)),
         expiry:()=>purgeExpiredLocalMessages(),
-        profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
+        profile:async stage=>{if(localProfile)await restoreMyProfileFromBackup(localProfile,recoveryWriteGuard(stage));},
         organization:restoreOrganization,
       },async(expected,next)=>{
         await persistTransferCheckpoint(expected,next);
@@ -388,8 +389,10 @@ async function readEncryptedBackup(
   // An older archive must not make already-expired disappearing messages
   // visible again, even briefly after restore.
   await purgeExpiredLocalMessages();
-  if (localProfile) await restoreMyProfileFromBackup(localProfile);
-  await restoreOrganization();
+  await verifyTransferCheckpoint(undefined);
+  if (localProfile) await restoreMyProfileFromBackup(localProfile,recoveryWriteGuard(undefined));
+  await restoreOrganization(undefined);
+  await verifyTransferCheckpoint(undefined);
   return { identityChanged: false };
 }
 
