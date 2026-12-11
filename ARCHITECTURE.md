@@ -8,6 +8,12 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Справедливая фоновая обработка и границы CFB (2026-12-11)
+
+- Native inbox replay uses its existing single continuation for a productive flight that reaches the failed-page cap; entirely failed flights remain bounded and need another wake. Commit-before-ack and stop generation unchanged.
+- Scheduled permission sweep alternates its existing primary-key pages with chronological due work, preserving its turn across new permission generations. No additional sender, timer, lease, or storage.
+- CFB actual-size inspection requires FAT coverage, aggregate metadata allocation within available sectors, and distinct first directory/mini-FAT/DIFAT/header FAT sector references. No stream extraction or full compound file validation.
+
 ### Живые реакции и проверка старых Office-файлов (2026-12-11)
 
 - Reaction display subscription owns initial and later per-chat single-flight hydration, latest request invalidates stale snapshots, independent chats remain independent. Only subscribed chats refresh on committed privacy/membership events or remote reaction updates; local toggles retain their durable handoff. Membership guard captured before handoff reads passes to sealed dispatch; re-add wakes existing recovery loop. Existing canonical parent/intent CAS remains authoritative.

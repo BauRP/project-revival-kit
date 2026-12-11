@@ -535,7 +535,7 @@ async function fireDue() {
   if (timer) clearTimeout(timer);
   timer = null;
   let scanFailed=false;
-  const permission=permissionSweep.snapshot();
+  const permission=permissionSweep.takePage();
   let lastPermissionId:string|undefined;
   let pageComplete=false;
   try {

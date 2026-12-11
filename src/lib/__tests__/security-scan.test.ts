@@ -649,3 +649,24 @@ it("validates actual legacy Office sector geometry without opening document stre
   const overlap=header.slice();new DataView(overlap.buffer).setUint32(76,1,true);
   expect(await scan(overlap)).toBe(false);
 });
+
+it("rejects impossible or overlapping legacy Office sector allocations",async()=>{
+  const header=new Uint8Array(512);
+  header.set([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]);
+  const v=new DataView(header.buffer);
+  v.setUint16(24,0x3e,true);v.setUint16(26,3,true);v.setUint16(28,0xfffe,true);
+  v.setUint16(30,9,true);v.setUint16(32,6,true);v.setUint32(44,1,true);
+  v.setUint32(48,1,true);v.setUint32(56,4096,true);
+  v.setUint32(60,2,true);v.setUint32(64,1,true);v.setUint32(68,0xfffffffe,true);
+  header.fill(255,76);v.setUint32(76,0,true);
+  const scan=async(sectors=4)=>(await inspectAttachmentBlob("sheet.xls","application/vnd.ms-excel",
+    new Blob([header.slice().buffer as ArrayBuffer,new Uint8Array(sectors*512)]))).safe;
+  expect(await scan()).toBe(true);
+  v.setUint32(60,0,true);expect(await scan()).toBe(false);
+  v.setUint32(60,1,true);expect(await scan()).toBe(false);
+  v.setUint32(60,2,true);v.setUint32(68,2,true);v.setUint32(72,1,true);
+  expect(await scan()).toBe(false);
+  v.setUint32(68,0xfffffffe,true);v.setUint32(72,0,true);
+  v.setUint32(64,3,true);expect(await scan()).toBe(false);
+  v.setUint32(64,1,true);expect(await scan(129)).toBe(false);
+});

@@ -152,7 +152,9 @@ export class NativeInboundReplay {
         // Cross several failed pages in one wake, without unbounded scans
         // during a global storage failure. The next poll resumes the offset.
         stalledPages = progressed ? 0 : stalledPages + 1;
-        if (stalledPages >= 4) return false;
+        // Continue a productive flight beyond a damaged cluster; a wholly
+        // failed flight still waits for a real wake.
+        if (stalledPages >= 4) return totalProgress > 0;
       }
       return active()&&totalProgress>0;
   }

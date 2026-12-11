@@ -596,15 +596,24 @@ export class ScheduledPermissionSweep {
   private revision=0;
   private cursor:string|undefined;
   private requested=false;
+  private preferPermission=true;
   get pending():boolean{return this.requested;}
   request():void{this.revision++;this.cursor=undefined;this.requested=true;}
   snapshot():{revision:number;after:string|undefined}|null{
     return this.requested?{revision:this.revision,after:this.cursor}:null;
+  }
+  /** Alternate ordinary due work with permission pages, even when a new
+   * unblock event resets the permission cursor. */
+  takePage():{revision:number;after:string|undefined}|null{
+    if(!this.requested){this.preferPermission=true;return null;}
+    const permission=this.preferPermission;
+    this.preferPermission=!permission;
+    return permission?this.snapshot():null;
   }
   finish(snapshot:{revision:number},last:string|undefined,exhausted:boolean):void{
     if(snapshot.revision!==this.revision||!this.requested)return;
     if(exhausted){this.requested=false;this.cursor=undefined;}
     else if(last!==undefined)this.cursor=last;
   }
-  clear():void{this.revision++;this.requested=false;this.cursor=undefined;}
+  clear():void{this.revision++;this.requested=false;this.cursor=undefined;this.preferPermission=true;}
 }

@@ -228,3 +228,23 @@ it("retains a wake received during the second replay pass and cancels follow-up 
     expect(queue).toEqual([entry(3)]);
   }finally{vi.useRealTimers();}
 });
+
+it("continues past a failed cluster after useful native inbox progress",async()=>{
+  vi.useFakeTimers();
+  try{
+    const {replay,io,queue}=fixture(Array.from({length:41},(_,i)=>entry(i+1)));
+    io.commit.mockImplementation(async frame=>{
+      const id=Number(frame.slice(7));
+      if(id>=2&&id<=40)throw Error("unreadable");
+    });
+    await replay.run();
+    expect(io.acknowledge).toHaveBeenCalledTimes(1);
+    expect(queue).toContainEqual(entry(41));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(io.acknowledge).toHaveBeenCalledTimes(2);
+    expect(queue).not.toContainEqual(entry(41));
+    expect(queue).toHaveLength(39);
+    replay.stop();
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

@@ -113,12 +113,20 @@ function fitsCompoundFileHeader(header:Uint8Array,size:number):boolean{
       miniCount>sectors||difCount>sectors||
       (miniCount===0?miniFirst!==end:!valid(miniFirst))||
       (difCount===0?difFirst!==end:!valid(difFirst))||
-      fatCount>109+difCount*(sector/4-1))return false;
-  const seen=new Set<number>();
+      fatCount>109+difCount*(sector/4-1)||
+      fatCount*(sector/4)<sectors||
+      Math.max(1,dirCount)+fatCount+miniCount+difCount>sectors)return false;
+  // First directory, mini-FAT and DIFAT sectors must be distinct owners.
+  const seen=new Set<number>([directory]);
+  for(const id of [miniCount?miniFirst:null,difCount?difFirst:null]){
+    if(id===null)continue;
+    if(seen.has(id))return false;
+    seen.add(id);
+  }
   for(let i=0;i<109;i++){
     const id=view.getUint32(76+i*4,true);
     if(i<Math.min(fatCount,109)){
-      if(!valid(id)||id===directory||seen.has(id))return false;
+      if(!valid(id)||seen.has(id))return false;
       seen.add(id);
     }else if(id!==0xffffffff)return false;
   }

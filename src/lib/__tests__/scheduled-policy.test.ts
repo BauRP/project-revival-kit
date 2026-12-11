@@ -676,3 +676,26 @@ it("keeps a fresh permission change when an older page finishes and revokes on t
   expect(sweep.snapshot()?.after).toBeUndefined();expect(sweep.pending).toBe(true);
   sweep.clear();sweep.finish(stale,"id-064",false);expect(sweep.snapshot()).toBeNull();
 });
+
+it("interleaves ordinary due batches with permission pages even during repeated unblocks",()=>{
+  const sweep=new ScheduledPermissionSweep();
+  expect(sweep.takePage()).toBeNull();
+  sweep.request();
+  const first=sweep.takePage()!;
+  sweep.finish(first,"id-064",false);
+  expect(sweep.takePage()).toBeNull();
+  const second=sweep.takePage()!;
+  expect(second.after).toBe("id-064");
+  sweep.request();
+  sweep.finish(second,"id-128",false);
+  expect(sweep.takePage()).toBeNull();
+  const restarted=sweep.takePage()!;
+  expect(restarted.after).toBeUndefined();
+  sweep.finish(restarted,undefined,true);
+  expect(sweep.takePage()).toBeNull();
+  expect(sweep.pending).toBe(false);
+  sweep.request();
+  expect(sweep.takePage()).not.toBeNull();
+  sweep.clear();
+  expect(sweep.takePage()).toBeNull();
+});
