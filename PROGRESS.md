@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) exact parent `ce8fd1d12b7136806180f415960048f75478dac8` in progress; ID5 +0,2, ID4 +0,8, ID9 +0,3 remain preliminary. B/A package: fresh-account transfer now installs identity under durable prepared checkpoint, restores restrictive chat preferences and revalidates that checkpoint before history import; after successful identity installation, privacy/history failure leaves the recovered identity and checkpoint for authenticated retry rather than rolling back across already committed stores. Newly committed histories resume at expiry; legacy committed checkpoints still support preferences. Final expiry sweep verifies the exact completed checkpoint before and after cleanup, deletes only that expected snapshot. ID3/6 remain 99,9% (cross-store coordination not fully proven); no double credit. Posted alert worker continues independent rows after individual failure while the existing active/cleanup gate permits, waits for all admitted work and reports incomplete sweep. ID8 +0,7 preliminary. Seven focused regression cases added, exact new CI pending; local full runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
+
 - [Build-616](https://github.com/BauRP/project-revival-kit/actions/runs/48692911267) exact parent `9bff530bd54a249907e736c0e5d206fa47c75b6c` completed/success; [Build-615](https://github.com/BauRP/project-revival-kit/actions/runs/48692397028) success. Confirms previous ID5 +0,6, ID4 +1,5, ID11 +1,8, ID9 +1,2 (already included in graph). New A/F package: productive native inbox replay yields and continues beyond four failed pages without another poll, while wholly failed flights still wait for another wake; ordinary chronological schedules alternate with explicit permission pages even across repeated unblock events. CFB checks FAT coverage, aggregate allocation bounds and distinct first metadata sectors. ID5 +0,2, ID4 +0,8, ID9 +0,3 preliminary; exact CI pending. No new queue/schema/wire/permissions. Closed-WebView autonomous outbound, cross-store recovery and real KK fixture remain open. 80/20.
 
 - Build-615 ([run](https://github.com/BauRP/project-revival-kit/actions/runs/48692397028), exact parent `1d2fdf1f7804a5549ae9eee384b9ca59bd765d20`) in progress at entry; previous ID5 +0,6 and ID4 +1,5 remain preliminary. C/F package: active conversation reaction subscription owns initial and subsequent coalesced fresh durable hydration; privacy and membership changes wake visible reactions, unsubscribed incoming updates do not load full histories; reaction dispatch uses a captured live membership guard through existing sealed admission, re-add wakes durable recovery. Legacy Office CFB Blob verification checks sector geometry, directory/FAT allocation bounds and first DIFAT entries; no stream extraction or antivirus. ID11 +1,8, ID9 +1,2 preliminary. No new queue/schema/wire/permissions. Exact CI pending; 80/20. Autonomous closed-WebView outbound, cross-store restore and real KK fixture remain open.
@@ -81,7 +83,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
 
 **3. Резервные копии**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (durable-stage admission and localized recovery UI; full cross-store integration not closed)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (privacy before history; installed-identity resume; exact final checkpoint; full cross-store integration not closed)
 
 **4. Защита сообщений**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
@@ -99,7 +101,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,9%** · 0 (Build-613 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 🟩 +0,7% (предв.)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (Build-613 подтвердил +1,0%)
@@ -136,7 +138,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-616) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,2, ID4 +0,8, ID9 +0,3 п.п. (предв.); прежние приросты подтверждены без двойного начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-616) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,7 п.п. (предв.); предыдущие ID5 +0,2, ID4 +0,8, ID9 +0,3 ожидают CI. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+
+## 2026-12-11 — приватность восстановления и независимая обработка уведомлений
+
+- B: restore privacy after durable identity installation and before history. Prepared retry retains the installed target if ancillary/history writes fail; only failed identity install rolls back. Existing archive fingerprint and pristine gates remain. Newly committed recovery skips already completed privacy stage; V1 committed checkpoints remain compatible. Final completed checkpoint is captured, rechecked after expiry sweep and used for exact CAS removal. ID3/6 stay 99,9%; cross-store atomicity not claimed.
+- A: posted notification workers continue other eligible alerts after individual failure, respecting owner revocation and native cleanup barrier; report failure after all admitted work settles. ID8 +0,7 preliminary.
+- Seven focused regression cases added. Build-617 in progress; exact CI pending; local full runner unavailable. Personal devices excluded.
 
 ## 2026-12-11 — справедливая фоновая обработка и границы CFB
 

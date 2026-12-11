@@ -42,3 +42,21 @@ it("cannot transfer an Android identity when native queue evidence is unavailabl
   expect(()=>assertTransferBridgeAvailable(true,true)).not.toThrow();
   expect(()=>assertTransferBridgeAvailable(false,false)).not.toThrow();
 });
+
+import { installAndRestoreTransferHistory } from "../identity-transfer";
+it("keeps an installed recovery identity after a separately committed privacy or history failure",async()=>{
+  for(const failAt of ["privacy","history"]){
+    const seen:string[]=[];
+    const stage=(name:string)=>async()=>{seen.push(name);if(name===failAt)throw Error(name);};
+    await expect(installAndRestoreTransferHistory(stage("install"),stage("rollback"),
+      stage("privacy"),stage("history"))).rejects.toThrow(failAt);
+    expect(seen).toEqual(failAt==="privacy"?["install","privacy"]:["install","privacy","history"]);
+  }
+});
+it("rolls back a failed identity install without writing recovered settings",async()=>{
+  const seen:string[]=[];
+  const stage=(name:string)=>async()=>{seen.push(name);if(name==="install")throw Error("install");};
+  await expect(installAndRestoreTransferHistory(stage("install"),stage("rollback"),
+    stage("privacy"),stage("history"))).rejects.toThrow("install");
+  expect(seen).toEqual(["install","rollback"]);
+});

@@ -97,9 +97,8 @@ async function persistTransferCheckpoint(expected:TransferCheckpoint|undefined,n
   await dbPutIfUnchangedStrict("settings",TRANSFER_CHECKPOINT_KEY,expected,next);
   pendingTransfer=next;
 }
-async function clearTransferCheckpoint():Promise<void>{
-  if(!pendingTransfer)throw new Error("Account recovery checkpoint missing");
-  await dbDeleteIfUnchangedStrict("settings",TRANSFER_CHECKPOINT_KEY,pendingTransfer);
+async function clearTransferCheckpoint(expected:TransferCheckpoint):Promise<void>{
+  await dbDeleteIfUnchangedStrict("settings",TRANSFER_CHECKPOINT_KEY,expected);
   pendingTransfer=undefined;
 }
 export class BackupTransferIncompleteError extends Error {
@@ -296,7 +295,7 @@ async function readEncryptedBackup(
       // checkpoint. A restart resumes the next unfinished stage instead of
       // repeating all previous private-settings and profile writes.
       if(!pendingTransfer)throw new Error("Account recovery checkpoint missing");
-      await resumeCommittedTransfer(pendingTransfer,{
+      const completed=await resumeCommittedTransfer(pendingTransfer,{
         preferences:()=>restorePortableChatPreferences(chatPreferences),
         expiry:()=>purgeExpiredLocalMessages(),
         profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
@@ -308,16 +307,24 @@ async function readEncryptedBackup(
       // A completed stage may be hours or days old after interruption.
       // Before releasing the recovery-only workspace, enforce retention
       // again. A failure leaves the complete checkpoint for a safe retry.
-      await verifyTransferCheckpoint(pendingTransfer);
+      await verifyTransferCheckpoint(completed);
       await purgeExpiredLocalMessages();
-      await clearTransferCheckpoint();
+      await verifyTransferCheckpoint(completed);
+      await clearTransferCheckpoint(completed);
     } catch (error) {
       throw new BackupTransferIncompleteError(error);
     }
     return { identityChanged: true };
   };
+  const restoreTransferPrivacy=async(expected:TransferCheckpoint)=>{
+    await verifyTransferCheckpoint(expected);
+    await restorePortableChatPreferences(chatPreferences);
+    await verifyTransferCheckpoint(expected);
+  };
   const commitTransferHistory=async(expected:TransferCheckpoint)=>{
-    await persistTransferCheckpoint(expected,{...expected,phase:"committed",nextStep:"preferences"});
+    // New prepared restores have already committed privacy before history.
+    // Older committed V1 checkpoints still resume their preferences stage.
+    await persistTransferCheckpoint(expected,{...expected,phase:"committed",nextStep:"expiry"});
     reportStage(pendingTransfer);
   };
   if (retry) {
@@ -334,15 +341,14 @@ async function readEncryptedBackup(
       await verifyTransferCheckpoint(retry);
       if(matches){
         // A crash may precede or follow history commit; the merge is monotonic.
-        await restorePortableChatPreferences(chatPreferences);
-        await verifyTransferCheckpoint(retry);
+        await restoreTransferPrivacy(retry);
         await importDexieDump(dump);
       }else{
         await restoreIdentityOnFreshDevice(target,dump,async original=>{
           if(transferIdentityFingerprint(original)!==retry.original)
             throw new Error("Recovery identity changed");
           await verifyTransferCheckpoint(retry);
-        });
+        },()=>restoreTransferPrivacy(retry));
       }
       await commitTransferHistory(retry);
     }
@@ -362,7 +368,7 @@ async function readEncryptedBackup(
           throw new Error("Recovery identity changed");
         await persistTransferCheckpoint(undefined,checkpoint);
         reportStage(checkpoint);
-      });
+      },()=>restoreTransferPrivacy(checkpoint));
       await commitTransferHistory(checkpoint);
       return finishCommittedTransfer();
     }

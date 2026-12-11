@@ -138,15 +138,18 @@ export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>,
  * cannot serialize every other alert behind its five-second timeout. */
 export async function visitPostedAlerts<T>(entries:readonly T[],active:()=>boolean,
   visit:(entry:T)=>Promise<void>):Promise<void>{
-  let next=0;
+  let next=0,failed=false;
   const worker=async()=>{
     while(active()&&next<entries.length){
       const entry=entries[next++];
-      await visit(entry);
+      // A failed individual withdrawal must not consume this worker for
+      // the rest of the page. The caller's active/cleanup gate still owns
+      // the decision to stop after a global native tray failure.
+      try{await visit(entry);}catch{failed=true;}
     }
   };
   // Wait for all owned workers, even when one withdrawal fails. The caller
   // must not release the sweep generation while another OS write is live.
   const results=await Promise.allSettled(Array.from({length:Math.min(4,entries.length)},worker));
-  if(results.some(result=>result.status==="rejected"))throw new Error("Posted alert recovery incomplete");
+  if(failed||results.some(result=>result.status==="rejected"))throw new Error("Posted alert recovery incomplete");
 }

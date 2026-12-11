@@ -104,11 +104,28 @@ async function assertPristineDevice(): Promise<void> {
   });
 }
 
-/**
- * Explicit, empty-device-only recovery. The database merge is atomic.
- * On a failed import restore the temporary identity, so the next launch is
- * not silently switched to a different sender.
- */
+/** Install must succeed before any recovered private settings are written.
+ * Once installed under a durable recovery checkpoint, do not roll back
+ * the identity across separately committed settings/history stores. The
+ * recovery-only workspace resumes the same authenticated archive instead. */
+export async function installAndRestoreTransferHistory(
+  install:()=>Promise<void>, rollback:()=>Promise<void>,
+  restorePrivacy:()=>Promise<void>, restoreHistory:()=>Promise<void>,
+):Promise<void>{
+  try { await install(); }
+  catch(error){
+    try { await rollback(); }
+    catch(rollbackError){
+      throw new Error("Recovery failed and previous identity could not be restored",{cause:rollbackError});
+    }
+    throw error;
+  }
+  await restorePrivacy();
+  await restoreHistory();
+}
+
+/** Explicit empty-device recovery with a durable intent before install.
+ * The history merge is atomic within Dexie; other stores resume by checkpoint. */
 export async function stopIdentityTransferTransport():Promise<void>{
   await suspendScheduledOutboxForTransfer();
   await onionStopForAccountDeletion();
@@ -116,7 +133,8 @@ export async function stopIdentityTransferTransport():Promise<void>{
 }
 export async function restoreIdentityOnFreshDevice(
   newIdentity: IdentityKeys, dump: DexieDump,
-  beforeInstall: (original:IdentityKeys)=>Promise<void> = async()=>{},
+  beforeInstall: (original:IdentityKeys)=>Promise<void>,
+  restorePrivacy:()=>Promise<void>,
 ): Promise<void> {
   validateBackupStructure(dump);
   validateIdentityKeys(newIdentity);
@@ -126,17 +144,10 @@ export async function restoreIdentityOnFreshDevice(
   const original = await getOrCreateIdentity();
   // Commit recovery intent before changing either identity location.
   await beforeInstall(original);
-  try {
-    await installRecoveredIdentity(newIdentity);
-    await importDexieDump(dump);
-  } catch (error) {
-    try {
-      await installRecoveredIdentity(original);
-    } catch (rollbackError) {
-      throw new Error("Recovery failed and previous identity could not be restored", {
-        cause: rollbackError,
-      });
-    }
-    throw error;
-  }
+  await installAndRestoreTransferHistory(
+    ()=>installRecoveredIdentity(newIdentity),
+    ()=>installRecoveredIdentity(original),
+    restorePrivacy,
+    ()=>importDexieDump(dump),
+  );
 }

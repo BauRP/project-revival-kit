@@ -210,3 +210,20 @@ it("does not release a sweep with live withdrawals after another worker fails",a
   await Promise.resolve();expect(done).toBe(false);
   release();await failure;expect(done).toBe(true);
 });
+
+it("checks remaining alerts despite individual failed withdrawals while the owner remains active",async()=>{
+  const seen:number[]=[];
+  await expect(visitPostedAlerts([1,2,3,4,5,6],()=>true,async id=>{
+    seen.push(id);
+    if(id<=4)throw Error("individual withdrawal failed");
+  })).rejects.toThrow("recovery incomplete");
+  expect(seen.sort((a,b)=>a-b)).toEqual([1,2,3,4,5,6]);
+});
+it("stops admitting further withdrawals if the global cleanup owner revokes the sweep",async()=>{
+  let active=true;
+  const seen:number[]=[];
+  await expect(visitPostedAlerts([1,2,3,4,5,6],()=>active,async id=>{
+    seen.push(id);active=false;throw Error("global cleanup required");
+  })).rejects.toThrow("recovery incomplete");
+  expect(seen).toEqual([1]);
+});
