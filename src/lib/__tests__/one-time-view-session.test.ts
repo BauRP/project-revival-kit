@@ -179,3 +179,18 @@ it("stops the isolated media decoder even if a playback API fails",()=>{
     removeAttribute:name=>{calls.push(name);},load:()=>{calls.push("load");}});
   expect(calls).toEqual(["pause","src","load"]);
 });
+
+it("rejects privacy permission returned after its elapsed deadline even if the timeout callback was delayed",async()=>{
+  const now=vi.spyOn(performance,"now").mockReturnValue(1000);
+  const session=new OneTimeViewSession(async()=>{},()=>{}),close=vi.fn();
+  try{
+    let resolve!:(allowed:boolean)=>void;
+    const pending=session.watchPrivacy(()=>new Promise<boolean>(done=>{resolve=done;}),close);
+    const rejected=expect(pending).rejects.toThrow();
+    await Promise.resolve();
+    now.mockReturnValue(1000+ONE_TIME_PRIVACY_RECHECK_MS+1);
+    resolve(true);
+    await rejected;
+    expect(close).toHaveBeenCalledOnce();expect(session.signal.aborted).toBe(true);
+  }finally{now.mockRestore();await session.release();}
+});

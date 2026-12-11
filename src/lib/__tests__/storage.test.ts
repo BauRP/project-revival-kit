@@ -315,3 +315,35 @@ it("compares the entire group before any settings writes",async()=>{
   await dbCommitSettingsGroup(keys,[1,2,3],[4,5,6]);
   expect([...db.committed.values()]).toEqual([4,5,6]);
 });
+
+import { dbUpdateStrict } from "../storage";
+it("checks recovery authority inside the encrypted pair transaction before any write or deletion",async()=>{
+  const checkpoint={phase:"prepared"};
+  const db=pairDatabase(new Map<string,unknown>([["plain",{blocked:true}],["checkpoint",checkpoint]]));
+  const guard={key:"checkpoint",check:(actual:unknown)=>{
+    if(JSON.stringify(actual)!==JSON.stringify(checkpoint))throw Error("checkpoint changed");
+  }};
+  const snapshot=await dbReadProtectedSettingsPair("plain","secure");
+  db.committed.set("checkpoint",{phase:"committed"});
+  await expect(dbCommitProtectedSettingsPair("plain","secure",snapshot,{sealed:"candidate"},guard))
+    .rejects.toThrow("checkpoint changed");
+  expect(db.write).not.toHaveBeenCalled();expect(db.erase).not.toHaveBeenCalled();
+  expect(db.committed.get("plain")).toEqual({blocked:true});
+  db.committed.set("checkpoint",checkpoint);
+  await dbCommitProtectedSettingsPair("plain","secure",snapshot,{sealed:"candidate"},guard);
+  expect(db.committed.get("secure")).toEqual({sealed:"candidate"});
+  expect(db.committed.get("checkpoint")).toEqual(checkpoint);
+  expect(db.committed.has("plain")).toBe(false);
+});
+it("guards ordinary settings writes against a newly installed recovery checkpoint",async()=>{
+  const db=pairDatabase(new Map<string,unknown>([["preference",{blocked:false}],["checkpoint",{phase:"prepared"}]]));
+  const guard={key:"checkpoint",check:(actual:unknown)=>{
+    if(actual!==undefined)throw Error("checkpoint changed");
+  }};
+  const update=vi.fn(()=>({blocked:true}));
+  await expect(dbUpdateStrict("settings","preference",update,guard)).rejects.toThrow("checkpoint changed");
+  expect(update).not.toHaveBeenCalled();expect(db.write).not.toHaveBeenCalled();
+  db.committed.delete("checkpoint");
+  await expect(dbUpdateStrict("settings","preference",update,guard)).resolves.toEqual({blocked:true});
+  expect(db.committed.get("preference")).toEqual({blocked:true});
+});

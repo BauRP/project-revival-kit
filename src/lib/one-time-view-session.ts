@@ -75,10 +75,13 @@ export class OneTimeViewSession {
         while(this.active&&dirty){
           dirty=false;
           let allowed=false;
+          // The timer callback can be delayed by a suspended WebView. A
+          // late successful read is not permission to keep private media.
+          const expires=performance.now()+ONE_TIME_PRIVACY_RECHECK_MS;
           try{
             allowed=await awaitOneTimePreparation(Promise.race([
-              Promise.resolve().then(check),
-              new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),5000);}),
+              Promise.resolve().then(check).then(value=>value===true&&performance.now()<expires),
+              new Promise<boolean>(resolve=>{timer=setTimeout(()=>resolve(false),ONE_TIME_PRIVACY_RECHECK_MS);}),
             ]),this.signal);
           }catch{/* fail closed */}
           finally{if(timer!==undefined)clearTimeout(timer);timer=undefined;}

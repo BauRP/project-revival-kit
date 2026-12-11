@@ -397,9 +397,23 @@ export async function dbDelete(store: string, key: string): Promise<void> {
  * The updater is intentionally synchronous so no external async work can
  * let IndexedDB auto-commit between the read and the write.
  */
+/** Read-only authority checked inside the same settings write transaction.
+ * The synchronous check must throw on a revoked or malformed snapshot. */
+export interface SettingsWriteGuard {
+  key:string;
+  check:(actual:unknown)=>void;
+}
+function assertSettingsGuard(store:string,keys:readonly string[],guard:SettingsWriteGuard):void{
+  if(store!=="settings"||typeof guard.key!=="string"||!guard.key||
+      keys.includes(guard.key)||typeof guard.check!=="function")
+    throw new Error("Invalid settings write guard");
+}
+
 export async function dbUpdateStrict<T>(
   store: string, key: string, update: (current: T | undefined) => T,
+  guard?: SettingsWriteGuard,
 ): Promise<T> {
+  if(guard)assertSettingsGuard(store,[key],guard);
   const db = await openDB();
   return new Promise<T>((resolve, reject) => {
     let result: T | undefined;
@@ -408,8 +422,12 @@ export async function dbUpdateStrict<T>(
       const tx = db.transaction(store, "readwrite");
       const target = tx.objectStore(store);
       const request = target.get(key);
-      request.onsuccess = () => {
+      let authority:unknown;
+      let reads=0;
+      const apply=()=>{
+        if(++reads!==(guard?2:1))return;
         try {
+          guard?.check(authority);
           result = update(request.result as T | undefined);
           if (result === undefined) throw new Error("Atomic setting update returned no value");
           if (target.keyPath) target.put(result);
@@ -419,6 +437,11 @@ export async function dbUpdateStrict<T>(
           tx.abort();
         }
       };
+      request.onsuccess=apply;
+      if(guard){
+        const evidence=target.get(guard.key);
+        evidence.onsuccess=()=>{authority=evidence.result;apply();};
+      }
       tx.oncomplete = () => { db.close(); resolve(result as T); };
       tx.onerror = () => {
         db.close();
@@ -546,10 +569,12 @@ export function sameProtectedSettingsPair(a: ProtectedSettingsPair, b: Protected
 
 async function protectedSettingsPairTransaction(
   plainId: string, secureId: string,
-  change?: { expected: ProtectedSettingsPair; sealed: unknown },
+  change?: { expected: ProtectedSettingsPair; sealed: unknown; guard?:SettingsWriteGuard },
 ): Promise<ProtectedSettingsPair> {
   if (!plainId || !secureId || plainId === secureId) throw new Error("Invalid protected settings keys");
   if (change && change.sealed === undefined) throw new Error("Missing protected settings ciphertext");
+  const guard=change?.guard;
+  if(guard)assertSettingsGuard("settings",[plainId,secureId],guard);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     let result: ProtectedSettingsPair = { plain: undefined, secure: undefined };
@@ -559,9 +584,11 @@ async function protectedSettingsPairTransaction(
     try {
       const tx = db.transaction("settings", change ? "readwrite" : "readonly");
       const store = tx.objectStore("settings");
+      let authority:unknown;
       const readComplete = () => {
-        if (++reads !== 2 || !change) return;
+        if (++reads !== (guard?3:2) || !change) return;
         try {
+          guard?.check(authority);
           if (!sameProtectedSettingsPair(result, change.expected)) { conflict = true; return; }
           // Both writes belong to one transaction: a quota error, deletion
           // error or crash cannot commit only one side of the migration.
@@ -574,6 +601,10 @@ async function protectedSettingsPairTransaction(
       const secure = store.get(secureId);
       plain.onsuccess = () => { result.plain = plain.result; readComplete(); };
       secure.onsuccess = () => { result.secure = secure.result; readComplete(); };
+      if(guard){
+        const evidence=store.get(guard.key);
+        evidence.onsuccess=()=>{authority=evidence.result;readComplete();};
+      }
       tx.oncomplete = () => {
         db.close();
         if (conflict) reject(new ConcurrentProtectedWriteError());
@@ -589,8 +620,9 @@ export function dbReadProtectedSettingsPair(plainId: string, secureId: string): 
 }
 export async function dbCommitProtectedSettingsPair(
   plainId: string, secureId: string, expected: ProtectedSettingsPair, sealed: unknown,
+  guard?:SettingsWriteGuard,
 ): Promise<void> {
-  await protectedSettingsPairTransaction(plainId, secureId, { expected, sealed });
+  await protectedSettingsPairTransaction(plainId, secureId, { expected, sealed, guard });
 }
 
 /**

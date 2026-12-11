@@ -8,7 +8,7 @@
  */
 import {
   dbReadProtectedSettingsPair, dbCommitProtectedSettingsPair, sameProtectedSettingsPair,
-  ConcurrentProtectedWriteError, type ProtectedSettingsPair,
+  ConcurrentProtectedWriteError, type ProtectedSettingsPair, type SettingsWriteGuard,
 } from "./storage";
 import { acquireLocalDataKey } from "./protected-record-inventory";
 import { sealLocalRecord, openLocalRecord, type SealedLocalRecord } from "./local-record-crypto";
@@ -114,6 +114,7 @@ export async function saveProtectedChatPreferences(
  * and the new preference are committed together, or neither is committed. */
 export async function updateProtectedChatPreferences(
   chatId: string, update: (previous: ChatPreferenceState) => ChatPreferenceState,
+  guard?:SettingsWriteGuard,
 ): Promise<ChatPreferenceState> {
   const { plain, secure } = ids(chatId);
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -122,7 +123,8 @@ export async function updateProtectedChatPreferences(
     const next = validateChatPreferenceState(update(state));
     const encrypted = await verifiedEnvelope(key, secure, next);
     try {
-      await dbCommitProtectedSettingsPair(plain, secure, pair, encrypted);
+      if(guard)await dbCommitProtectedSettingsPair(plain, secure, pair, encrypted,guard);
+      else await dbCommitProtectedSettingsPair(plain, secure, pair, encrypted);
       return next;
     } catch (error) {
       if (!(error instanceof ConcurrentProtectedWriteError)) throw error;

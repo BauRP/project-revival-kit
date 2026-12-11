@@ -8,7 +8,7 @@ import {
   type ChatPreferenceState, type DisappearingDuration,
 } from "./chat-preferences";
 import { platform } from "./platform";
-import { dbUpdateStrict } from "./storage";
+import { dbUpdateStrict, type SettingsWriteGuard } from "./storage";
 import { dbListKeysByPrefixStrict } from "./storage";
 import { publishPrivacyChange } from "./privacy-change-signal";
 
@@ -157,6 +157,7 @@ export async function restorePreferenceGroups<T>(rows:readonly T[],write:(row:T)
 export async function restorePortableChatPreferences(
   items: unknown,
   verify?:()=>Promise<void>,
+  guard?:SettingsWriteGuard,
 ): Promise<number> {
   const rows = validatePortableChatPreferences(items);
   let committed=0;
@@ -166,12 +167,13 @@ export async function restorePortableChatPreferences(
     // committed value, not an old snapshot from another open WebView.
     if (platform() === "android") {
       const { updateProtectedChatPreferences } = await import("./protected-chat-preferences");
-      await updateProtectedChatPreferences(chatId, (current) =>
-        mergePortableChatPreferenceState(current, state));
+      const merge=(current:ChatPreferenceState)=>mergePortableChatPreferenceState(current,state);
+      if(guard)await updateProtectedChatPreferences(chatId,merge,guard);
+      else await updateProtectedChatPreferences(chatId,merge);
     } else {
-      await dbUpdateStrict("settings", PREFIX + chatId, (current) =>
-        mergePortableChatPreferenceState(
-          validateChatPreferenceState(current), state));
+      const merge=(current:unknown)=>mergePortableChatPreferenceState(validateChatPreferenceState(current),state);
+      if(guard)await dbUpdateStrict("settings",PREFIX+chatId,merge,guard);
+      else await dbUpdateStrict("settings",PREFIX+chatId,merge);
     }
   },()=>{committed++;},verify);
   return committed;

@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-619](https://github.com/BauRP/project-revival-kit/actions/runs/48776507488) exact parent `3a9bbe02e3435ea8700738bf7b45705ae80c1492` completed/success; ID20 +0,7 confirmed, already included. B package: recovery preference writes now read and validate the exact durable recovery checkpoint (or its required absence) within the same settings readwrite transaction as the ordinary update or encrypted pair CAS. The guard remains read-only, rejects stale authority before any put/delete, and applies to every retry; existing bounded group admission is retained. ID2 +0,8 preliminary; ID3/6 remain 99,9% because cross-store completion is not claimed. One-time viewing rejects a positive privacy read beyond its elapsed five-second deadline even when WebView delayed the timeout callback, revokes the viewing lease and clears observers as before. ID14 +0,5 preliminary. Four focused regression cases added; exact CI pending, local full runner unavailable. No schema/wire/new queue/permission changes. Autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. 80/20, personal device checks excluded.
+
 - [Build-618](https://github.com/BauRP/project-revival-kit/actions/runs/48698950869) exact parent `244980d98821f35edd8c3af36c55cba2acc6c130` completed/success; [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) success. ID8 +0,7 and ID5 +0,2/ID4 +0,8/ID9 +0,3 confirmed, already in graph. B package: portable preference restore now checks the exact checkpoint before initial write and every bounded group, settles admitted writes before further admission. Transfer stage actions receive their exact expected checkpoint; finish uses the captured committed checkpoint rather than mutable module state. Ordinary same-account restore also revalidates absence of a pending transfer between groups. ID3/6 remain 99,9%: cross-store atomicity not claimed. History readiness publication captures live peer membership before asynchronous permission reads and carries it into sealed dispatch; revoked work cannot acquire new membership on re-add. ID20 +0,7 preliminary. Three focused regression cases added. Exact CI pending; local runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
 
 - [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) exact parent `ce8fd1d12b7136806180f415960048f75478dac8` in progress; ID5 +0,2, ID4 +0,8, ID9 +0,3 remain preliminary. B/A package: fresh-account transfer now installs identity under durable prepared checkpoint, restores restrictive chat preferences and revalidates that checkpoint before history import; after successful identity installation, privacy/history failure leaves the recovered identity and checkpoint for authenticated retry rather than rolling back across already committed stores. Newly committed histories resume at expiry; legacy committed checkpoints still support preferences. Final expiry sweep verifies the exact completed checkpoint before and after cleanup, deletes only that expected snapshot. ID3/6 remain 99,9% (cross-store coordination not fully proven); no double credit. Posted alert worker continues independent rows after individual failure while the existing active/cleanup gate permits, waits for all admitted work and reports incomplete sweep. ID8 +0,7 preliminary. Seven focused regression cases added, exact new CI pending; local full runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
@@ -76,7 +78,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-618 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-619 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -94,7 +96,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,1%** · 0 (Build-617 подтвердил +0,2%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **97,4%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **97,4%** · 0 (Build-619 подтвердил +0,7%)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,0%** · 0 (Build-617 подтвердил +0,8%)
@@ -106,10 +108,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 0 (Build-618 подтвердил +0,7%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (Build-613 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,5%** · 🟩 +0,8% (предв.)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (Build-608 подтвердил +1,4%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 🟩 +0,5% (предв.)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
@@ -140,7 +142,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-618) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,7 п.п. (предв.); предыдущие приросты подтверждены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-619) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,8, ID14 +0,5 п.п. (предв.); ID20 +0,7 подтверждён. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+
+## 2026-12-11 — атомарный допуск восстановления и срок приватного просмотра
+
+- B: optional synchronous read-only settings authority guard runs within the existing IDB readwrite transaction before either ordinary preference update or encrypted pair CAS; same-account restore requires absence of transfer, fresh/retry restore requires the exact checkpoint. Guard failures are terminal, not optimistic row-conflict retries. No schema change. ID2 +0,8 preliminary; ID3/6 remain 99,9%, other stores are not atomic with settings.
+- B: one-time privacy reads require success strictly within the elapsed five-second budget, even when a delayed timer loses its race to a late positive read. Existing cancellation and native protection ownership preserved. ID14 +0,5 preliminary.
+- Four focused regressions added; Build-619 success; exact new CI pending.
 
 ## 2026-12-11 — допуск групп восстановления и актуальность защиты истории
 

@@ -81,6 +81,9 @@ function decryptDump(env: EncryptedEnvelope, password: string): DexieDump {
 let pendingTransfer:TransferCheckpoint|undefined;
 export function hasPendingBackupTransfer():boolean{return pendingTransfer!==undefined;}
 export function pendingBackupRecoveryStage():TransferRecoveryStage|undefined{return transferRecoveryStage(pendingTransfer);}
+function recoveryWriteGuard(expected:TransferCheckpoint|undefined){
+  return {key:TRANSFER_CHECKPOINT_KEY,check:(actual:unknown)=>assertCurrentTransferCheckpoint(expected,actual)};
+}
 async function verifyTransferCheckpoint(expected:TransferCheckpoint|undefined):Promise<void>{
   assertCurrentTransferCheckpoint(expected,await dbGetStrict("settings",TRANSFER_CHECKPOINT_KEY));
 }
@@ -295,7 +298,7 @@ async function readEncryptedBackup(
       // checkpoint. A restart resumes the next unfinished stage instead of
       // repeating all previous private-settings and profile writes.
       const completed=await resumeCommittedTransfer(expected,{
-        preferences:stage=>restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(stage)),
+        preferences:stage=>restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(stage),recoveryWriteGuard(stage)),
         expiry:()=>purgeExpiredLocalMessages(),
         profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
         organization:restoreOrganization,
@@ -317,7 +320,7 @@ async function readEncryptedBackup(
   };
   const restoreTransferPrivacy=async(expected:TransferCheckpoint)=>{
     await verifyTransferCheckpoint(expected);
-    await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(expected));
+    await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(expected),recoveryWriteGuard(expected));
     await verifyTransferCheckpoint(expected);
   };
   const commitTransferHistory=async(expected:TransferCheckpoint)=>{
@@ -379,7 +382,7 @@ async function readEncryptedBackup(
   // Cross-database transactions are unavailable; already committed
   // stricter settings remain in place if a later history import fails.
   await verifyTransferCheckpoint(undefined);
-  await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(undefined));
+  await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(undefined),recoveryWriteGuard(undefined));
   await verifyTransferCheckpoint(undefined);
   await importDexieDump(dump);
   // An older archive must not make already-expired disappearing messages
