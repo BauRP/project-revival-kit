@@ -137,11 +137,15 @@ export function mergePortableChatPreferenceState(
  * the no-partial-write guarantee when initial storage admission fails.
  * Wait for every admitted write before reporting any later group failure. */
 export async function restorePreferenceGroups<T>(rows:readonly T[],write:(row:T)=>Promise<unknown>,
-  onCommitted:()=>void):Promise<void>{
+  onCommitted:()=>void,verify?:()=>Promise<void>):Promise<void>{
   if(!rows.length)return;
+  if(verify)await verify();
   await write(rows[0]);
   onCommitted();
   for(let start=1;start<rows.length;start+=4){
+    // A new recovery checkpoint may revoke this archive while a prior
+    // group settles. Never admit another group on obsolete authority.
+    if(verify)await verify();
     const results=await Promise.allSettled(rows.slice(start,start+4).map(async row=>{
       await write(row);
       onCommitted();
@@ -152,6 +156,7 @@ export async function restorePreferenceGroups<T>(rows:readonly T[],write:(row:T)
 }
 export async function restorePortableChatPreferences(
   items: unknown,
+  verify?:()=>Promise<void>,
 ): Promise<number> {
   const rows = validatePortableChatPreferences(items);
   let committed=0;
@@ -168,7 +173,7 @@ export async function restorePortableChatPreferences(
         mergePortableChatPreferenceState(
           validateChatPreferenceState(current), state));
     }
-  },()=>{committed++;});
+  },()=>{committed++;},verify);
   return committed;
   } finally {
     // Restrictive settings may have committed before a later row failed.

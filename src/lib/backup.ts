@@ -289,14 +289,13 @@ async function readEncryptedBackup(
     const { restorePortableOrganization } = await import("./backup-organization");
     await restorePortableOrganization(organization);
   };
-  const finishCommittedTransfer = async (): Promise<{identityChanged:true}> => {
+  const finishCommittedTransfer = async (expected:TransferCheckpoint): Promise<{identityChanged:true}> => {
     try {
       // Each completed ancillary stage advances the same durable CAS
       // checkpoint. A restart resumes the next unfinished stage instead of
       // repeating all previous private-settings and profile writes.
-      if(!pendingTransfer)throw new Error("Account recovery checkpoint missing");
-      const completed=await resumeCommittedTransfer(pendingTransfer,{
-        preferences:()=>restorePortableChatPreferences(chatPreferences),
+      const completed=await resumeCommittedTransfer(expected,{
+        preferences:stage=>restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(stage)),
         expiry:()=>purgeExpiredLocalMessages(),
         profile:async()=>{if(localProfile)await restoreMyProfileFromBackup(localProfile);},
         organization:restoreOrganization,
@@ -318,14 +317,16 @@ async function readEncryptedBackup(
   };
   const restoreTransferPrivacy=async(expected:TransferCheckpoint)=>{
     await verifyTransferCheckpoint(expected);
-    await restorePortableChatPreferences(chatPreferences);
+    await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(expected));
     await verifyTransferCheckpoint(expected);
   };
   const commitTransferHistory=async(expected:TransferCheckpoint)=>{
     // New prepared restores have already committed privacy before history.
     // Older committed V1 checkpoints still resume their preferences stage.
-    await persistTransferCheckpoint(expected,{...expected,phase:"committed",nextStep:"expiry"});
-    reportStage(pendingTransfer);
+    const committed:TransferCheckpoint={...expected,phase:"committed",nextStep:"expiry"};
+    await persistTransferCheckpoint(expected,committed);
+    reportStage(committed);
+    return committed;
   };
   if (retry) {
     if (!backedUpIdentity) throw new Error("Pending recovery archive has no identity");
@@ -350,9 +351,9 @@ async function readEncryptedBackup(
           await verifyTransferCheckpoint(retry);
         },()=>restoreTransferPrivacy(retry));
       }
-      await commitTransferHistory(retry);
+      return finishCommittedTransfer(await commitTransferHistory(retry));
     }
-    return finishCommittedTransfer();
+    return finishCommittedTransfer(retry);
   }
   if (backedUpIdentity) {
     const validated = validateIdentityKeys(backedUpIdentity);
@@ -369,8 +370,7 @@ async function readEncryptedBackup(
         await persistTransferCheckpoint(undefined,checkpoint);
         reportStage(checkpoint);
       },()=>restoreTransferPrivacy(checkpoint));
-      await commitTransferHistory(checkpoint);
-      return finishCommittedTransfer();
+      return finishCommittedTransfer(await commitTransferHistory(checkpoint));
     }
   }
   // Apply the archive's restrictive privacy choices before restored
@@ -379,7 +379,7 @@ async function readEncryptedBackup(
   // Cross-database transactions are unavailable; already committed
   // stricter settings remain in place if a later history import fails.
   await verifyTransferCheckpoint(undefined);
-  await restorePortableChatPreferences(chatPreferences);
+  await restorePortableChatPreferences(chatPreferences,()=>verifyTransferCheckpoint(undefined));
   await verifyTransferCheckpoint(undefined);
   await importDexieDump(dump);
   // An older archive must not make already-expired disappearing messages

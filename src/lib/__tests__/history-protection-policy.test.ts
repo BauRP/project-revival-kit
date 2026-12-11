@@ -143,3 +143,23 @@ it("recovers independent history choices without waiting for one slow peer",asyn
   expect(visited).toEqual(["a","b","c"]);
   finish();expect(await pending).toBe(0);
 });
+
+import { ProfileMembershipFlights } from "../profile-sync-policy";
+it("does not publish stale recovered protection after a contact is removed and re-added during a permission read",async()=>{
+  const membership=new ProfileMembershipFlights();
+  const row={key:"history-protection::local::peer",chatKey:"history-protection-local",
+    messageId:"peer",updatedAt:12,data:{enabled:true,updatedAt:12}};
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const sent:string[]=[];
+  const publish=async(peer:string)=>{
+    const flight=membership.capture(peer);
+    try{await held;if(flight.active())sent.push(peer);}
+    finally{flight.release();}
+  };
+  const old=recoverHistoryProtectionPage([row],"self",()=>true,publish,()=>true);
+  membership.invalidate("peer");
+  release();expect(await old).toBe(0);expect(sent).toEqual([]);
+  await recoverHistoryProtectionPage([row],"self",()=>true,publish,()=>true);
+  expect(sent).toEqual(["peer"]);
+});

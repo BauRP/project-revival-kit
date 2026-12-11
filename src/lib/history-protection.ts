@@ -192,17 +192,21 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
     if (!active() || !rows.length) break;
     after = rows[rows.length - 1].key;
     failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state) => {
+      const membership=membershipFlights.capture(peer);
+      const current=()=>active()&&membership.active();
       let claim:ReturnType<ProfileReconnectGate["claim"]>=null;
       try {
-        if (!active() || !await historyPeerAllowed(peer) || !active()) return;
+        if (!current() || !await historyPeerAllowed(peer) || !current()) return;
         claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
         if(!claim)return;
-        await publishHistoryProtection(peer,state,active);
+        await publishHistoryProtection(peer,state,current);
       } catch (error) {
         claim?.failed();
-        publicationFailed++;
-        throw error;
-      }
+        if(current()){
+          publicationFailed++;
+          throw error;
+        }
+      } finally {membership.release();}
     },active,4);
     if (rows.length < 32) break;
   }

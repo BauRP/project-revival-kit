@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-618](https://github.com/BauRP/project-revival-kit/actions/runs/48698950869) exact parent `244980d98821f35edd8c3af36c55cba2acc6c130` completed/success; [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) success. ID8 +0,7 and ID5 +0,2/ID4 +0,8/ID9 +0,3 confirmed, already in graph. B package: portable preference restore now checks the exact checkpoint before initial write and every bounded group, settles admitted writes before further admission. Transfer stage actions receive their exact expected checkpoint; finish uses the captured committed checkpoint rather than mutable module state. Ordinary same-account restore also revalidates absence of a pending transfer between groups. ID3/6 remain 99,9%: cross-store atomicity not claimed. History readiness publication captures live peer membership before asynchronous permission reads and carries it into sealed dispatch; revoked work cannot acquire new membership on re-add. ID20 +0,7 preliminary. Three focused regression cases added. Exact CI pending; local runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
+
 - [Build-617](https://github.com/BauRP/project-revival-kit/actions/runs/48697892510) exact parent `ce8fd1d12b7136806180f415960048f75478dac8` in progress; ID5 +0,2, ID4 +0,8, ID9 +0,3 remain preliminary. B/A package: fresh-account transfer now installs identity under durable prepared checkpoint, restores restrictive chat preferences and revalidates that checkpoint before history import; after successful identity installation, privacy/history failure leaves the recovered identity and checkpoint for authenticated retry rather than rolling back across already committed stores. Newly committed histories resume at expiry; legacy committed checkpoints still support preferences. Final expiry sweep verifies the exact completed checkpoint before and after cleanup, deletes only that expected snapshot. ID3/6 remain 99,9% (cross-store coordination not fully proven); no double credit. Posted alert worker continues independent rows after individual failure while the existing active/cleanup gate permits, waits for all admitted work and reports incomplete sweep. ID8 +0,7 preliminary. Seven focused regression cases added, exact new CI pending; local full runner unavailable. Closed-WebView outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
 
 - [Build-616](https://github.com/BauRP/project-revival-kit/actions/runs/48692911267) exact parent `9bff530bd54a249907e736c0e5d206fa47c75b6c` completed/success; [Build-615](https://github.com/BauRP/project-revival-kit/actions/runs/48692397028) success. Confirms previous ID5 +0,6, ID4 +1,5, ID11 +1,8, ID9 +1,2 (already included in graph). New A/F package: productive native inbox replay yields and continues beyond four failed pages without another poll, while wholly failed flights still wait for another wake; ordinary chronological schedules alternate with explicit permission pages even across repeated unblock events. CFB checks FAT coverage, aggregate allocation bounds and distinct first metadata sectors. ID5 +0,2, ID4 +0,8, ID9 +0,3 preliminary; exact CI pending. No new queue/schema/wire/permissions. Closed-WebView autonomous outbound, cross-store recovery and real KK fixture remain open. 80/20.
@@ -74,7 +76,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-616 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-618 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -89,19 +91,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,1%** · 🟩 +0,2% (предв.; Build-615 подтвердил +0,6%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,1%** · 0 (Build-617 подтвердил +0,2%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **96,7%** · 0 (Build-614 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **97,4%** · 🟩 +0,7% (предв.)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,0%** · 🟩 +0,8% (предв.; Build-615 подтвердил +1,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,0%** · 0 (Build-617 подтвердил +0,8%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **74,6%** · 0 (Build-618 подтвердил +0,7%)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (Build-613 подтвердил +1,0%)
@@ -119,7 +121,7 @@
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-614 подтвердил +1,0%)
 
 **15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 🟩 +0,3% (предв.; Build-616 подтвердил +1,2%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-617 подтвердил +0,3%)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 0 (Build-614 подтвердил +1,2%)
@@ -138,7 +140,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-616) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,7 п.п. (предв.); предыдущие ID5 +0,2, ID4 +0,8, ID9 +0,3 ожидают CI. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-618) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,7 п.п. (предв.); предыдущие приросты подтверждены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+
+## 2026-12-11 — допуск групп восстановления и актуальность защиты истории
+
+- B: preference writes verify exact recovery authority at bounded group admission, settle prior group first; finish uses explicit committed snapshot and stage argument. Same-account restore verifies absence of transfer. ID3/6 remain 99,9%; not cross-store atomic.
+- B: history recovery captures live membership before permission reads and propagates it to existing sealed dispatch. Re-add invalidates old flight and wakes existing recovery. ID20 +0,7 preliminary.
+- Three focused regression cases added; Build-617/618 success; exact new CI pending.
 
 ## 2026-12-11 — приватность восстановления и независимая обработка уведомлений
 

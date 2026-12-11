@@ -73,7 +73,7 @@ export function assertCurrentTransferCheckpoint(expected:TransferCheckpoint|unde
  * safely replay that same idempotent stage on the next recovery attempt. */
 export async function resumeCommittedTransfer(
   initial:TransferCheckpoint,
-  actions:Record<Exclude<TransferFinishStep,"complete">,()=>Promise<unknown>>,
+  actions:Record<Exclude<TransferFinishStep,"complete">,(expected:TransferCheckpoint)=>Promise<unknown>>,
   persist:(expected:TransferCheckpoint,next:TransferCheckpoint)=>Promise<void>,
   verify:(expected:TransferCheckpoint)=>Promise<void>=async()=>{},
 ):Promise<TransferCheckpoint>{
@@ -83,7 +83,7 @@ export async function resumeCommittedTransfer(
     await verify(current);
     const step=current.nextStep??"preferences";
     if(step==="complete")return current;
-    await actions[step]();
+    await actions[step](current);
     const next:TransferCheckpoint={...current,nextStep:TRANSFER_FINISH_STEPS[TRANSFER_FINISH_STEPS.indexOf(step)+1]};
     await persist(current,next);
     current=next;

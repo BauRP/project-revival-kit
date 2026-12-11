@@ -119,3 +119,19 @@ it("does not admit another preference write when the initial storage write fails
   },()=>{committed.push(1);})).rejects.toThrow("initial storage");
   expect(attempted).toEqual([0]);expect(committed).toEqual([]);
 });
+
+it("stops new preference groups after checkpoint revocation and waits for admitted writes",async()=>{
+  let valid=true;
+  const attempted:number[]=[],committed:number[]=[];
+  const verify=async()=>{if(!valid)throw Error("checkpoint changed");};
+  await expect(restorePreferenceGroups([0,1,2,3,4,5,6],async value=>{
+    attempted.push(value);
+    if(value===2)valid=false;
+    committed.push(value);
+  },()=>{},verify)).rejects.toThrow("checkpoint changed");
+  expect(attempted).toEqual([0,1,2,3,4]);
+  expect(committed).toEqual([0,1,2,3,4]);
+  await expect(restorePreferenceGroups([7],async value=>{attempted.push(value);},()=>{},verify))
+    .rejects.toThrow("checkpoint changed");
+  expect(attempted).not.toContain(7);
+});
