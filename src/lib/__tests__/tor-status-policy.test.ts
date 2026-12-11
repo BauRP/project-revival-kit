@@ -269,3 +269,22 @@ it("distinguishes native socket admission refusal from a verified remote failure
     expect(nativeTorObservationFlag({[key]:true,networkSession:session},key,session)).toBe(true);
   }
 });
+
+import { TorQueueSnapshotReader } from "../tor-status-policy";
+it("preserves an independently verified ACK count while inbound diagnostics stall",async()=>{
+  vi.useFakeTimers();
+  try{
+    const reader=new TorQueueSnapshotReader(100);
+    let release!:(value:{count:number})=>void;
+    const inbound=vi.fn(()=>new Promise<{count:number}>(resolve=>{release=resolve;}));
+    const acks=vi.fn(async()=>({count:7}));
+    const first=reader.read(inbound,acks);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await first).toEqual({inbound:null,committedAcks:7});
+    expect(await reader.read(inbound,acks)).toEqual({inbound:null,committedAcks:7});
+    expect(inbound).toHaveBeenCalledOnce();
+    release({count:99});await vi.advanceTimersByTimeAsync(0);
+    expect(await reader.read(async()=>({count:2}),acks)).toEqual({inbound:2,committedAcks:7});
+    expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

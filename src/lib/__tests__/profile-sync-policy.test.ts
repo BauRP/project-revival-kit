@@ -326,3 +326,21 @@ it("repairs a failed remote profile summary from fresh storage and cancels remov
     retry.forget("a");expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+import { ReconnectPublicationScope } from "../profile-sync-policy";
+it("revokes a reconnect callback captured before a slow read when the session or contact changes",()=>{
+  const membership=new ProfileMembershipFlights();
+  const scope=new ReconnectPublicationScope(membership);
+  const offline=scope.capture("a");expect(offline.active()).toBe(false);offline.release();
+  scope.setReady("self");
+  const old=scope.capture("a"),independent=scope.capture("b");
+  membership.invalidate("a");
+  const readded=scope.capture("a");
+  expect(old.active()).toBe(false);
+  expect(readded.active()).toBe(true);expect(independent.active()).toBe(true);
+  scope.setReady(null);scope.setReady("self");
+  expect(readded.active()).toBe(false);expect(independent.active()).toBe(false);
+  const fresh=scope.capture("a");
+  expect(fresh.owner).toBe("self");expect(fresh.active()).toBe(true);
+  old.release();readded.release();independent.release();fresh.release();
+});

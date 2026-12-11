@@ -134,6 +134,42 @@ export async function readTorQueueSnapshot(
   return {inbound,committedAcks};
 }
 
+/** Independent, bounded read-only native queue diagnostics. A stalled
+ * count stays owned until the bridge settles, without masking the other
+ * journal or creating another bridge request on each settings refresh. */
+class BoundedQueueCount {
+  private flight:Promise<{count:number}>|undefined;
+  constructor(private readonly timeoutMs:number){}
+  async read(native:()=>Promise<{count:number}>):Promise<number|null>{
+    if(this.flight)return null;
+    const task=Promise.resolve().then(native);
+    this.flight=task;
+    const release=()=>{if(this.flight===task)this.flight=undefined;};
+    void task.then(release,release);
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      return await Promise.race([
+        task.then(row=>row&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:null,()=>null),
+        new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),this.timeoutMs);}),
+      ]);
+    }finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+}
+export class TorQueueSnapshotReader {
+  private readonly inbound:BoundedQueueCount;
+  private readonly acks:BoundedQueueCount;
+  constructor(timeoutMs=4_000){
+    if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>=5_000)
+      throw new Error("Invalid native queue diagnostic timeout");
+    this.inbound=new BoundedQueueCount(timeoutMs);
+    this.acks=new BoundedQueueCount(timeoutMs);
+  }
+  async read(readInbound:()=>Promise<{count:number}>,readAcks:()=>Promise<{count:number}>):Promise<TorQueueSnapshot>{
+    const [inbound,committedAcks]=await Promise.all([this.inbound.read(readInbound),this.acks.read(readAcks)]);
+    return {inbound,committedAcks};
+  }
+}
+
 /** Reachability is transient process state. Wall-clock adjustments must
  * not keep a stale peer online or alter the persisted last-seen timestamp. */
 export function isFreshTorObservation(observed: number | undefined, now: number, ttl: number): boolean {

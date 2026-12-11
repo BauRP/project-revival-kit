@@ -9,7 +9,7 @@
 import { dxdb, type LifecycleRecord } from "./dexie-db";
 import { isValidOnion } from "./onion-id";
 import { onionOnConnectionChange, onionOnStatus, onionRegisterIncomingListener, onionSendDispatch, onionSelfAddress } from "./onion-engine";
-import { ProfileReconnectGate, createProfileRecovery, ProfileMembershipFlights } from "./profile-sync-policy";
+import { ProfileReconnectGate, createProfileRecovery, ProfileMembershipFlights, ReconnectPublicationScope } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { subscribeContactMembershipChanges } from "./contact-membership-policy";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
@@ -130,6 +130,8 @@ export async function setLocalHistoryProtection(
  */
 const publishQueue = new KeyedSerialQueue();
 const membershipFlights = new ProfileMembershipFlights();
+const reconnectScope = new ReconnectPublicationScope(membershipFlights);
+const remoteProtectionReads = new Map<string, symbol>();
 async function historyPeerAllowed(peer:string):Promise<boolean>{
   return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) &&
     chatAllowsOutbound(await getChatPreferences(peer));
@@ -155,23 +157,23 @@ async function publishHistoryProtection(peer: string, state: HistoryProtectionSt
 const reconnectGate = new ProfileReconnectGate();
 onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
+  const scope=reconnectScope.capture(peer);
   void (async () => {
     try {
-      if(!await historyPeerAllowed(peer))return;
+      if(!scope.active() || !await historyPeerAllowed(peer) || !scope.active())return;
       const state = await getLocalHistoryProtection(peer);
-      if (state.updatedAt === 0) return;
+      if (!scope.active() || state.updatedAt === 0) return;
       const claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
       if(!claim)return;
-      try { await publishHistoryProtection(peer, state); }
+      try { await publishHistoryProtection(peer, state, scope.active); }
       catch (error) {
         claim.failed();
-        throw error;
+        if(scope.active())throw error;
       }
     } catch(error) {
-      const owner=onionSelfAddress();
-      if(owner)recoverOnReady.requestRetry(owner);
-      throw error;
-    }
+      if(scope.active()&&scope.owner)recoverOnReady.requestRetry(scope.owner);
+      if(scope.active())throw error;
+    } finally {scope.release();}
   })().catch(() => console.warn("[history-protection] reconnect sync failed"));
 });
 
@@ -211,15 +213,18 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
 }, () => console.warn("[history-protection] readiness recovery deferred"));
 let stopResume:(()=>void)|undefined;
 onionOnStatus(createTorReadinessObserver(owner=>{
+  reconnectScope.setReady(owner);
   reconnectGate.reset();
   stopResume?.();stopResume=undefined;
   recoverOnReady(owner);
   if(owner && typeof document!=="undefined" && typeof window!=="undefined")
     stopResume=watchTransportResume(document,window,recoverOnReady.requestCurrent);
 }));
-subscribeContactMembershipChanges(({peer})=>{
+subscribeContactMembershipChanges(({peer,added})=>{
   membershipFlights.invalidate(peer);
   reconnectGate.forget(peer);
+  remoteProtectionReads.delete(peer);
+  if(added)recoverOnReady.requestCurrent();
 });
 subscribeOutboundPermissionChanges(recoverOnReady.requestCurrent);
 
@@ -251,7 +256,6 @@ export function onRemoteHistoryProtection(
 
 // A delayed IndexedDB read must never repaint an older protection state
 // after a newer signed Tor toggle was committed.
-const remoteProtectionReads = new Map<string, symbol>();
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "history_protection") return;
   const peer = typeof payload.from === "string" ? payload.from : "";

@@ -18,7 +18,7 @@ import { mutateChatMeta } from "./p2p";
 import { getProfileSharingPeers, hasActiveProfileContact, dxdb } from "./dexie-db";
 import { onionRegisterIncomingListener, onionSendDispatch, onionOnConnectionChange, onionOnStatus, ensureLocalIdentity } from "./onion-engine";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights, LocalProfileOperations, ProfileHydrationRetry } from "./profile-sync-policy";
+import { ProfileReconnectGate, ProfileBroadcastQueue, publishProfilePeers, createProfileRecovery, ProfileMembershipFlights, LocalProfileOperations, ProfileHydrationRetry, ReconnectPublicationScope } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { watchTransportResume } from "./transport-startup";
 import { subscribeOutboundPermissionChanges } from "./privacy-change-signal";
@@ -379,6 +379,7 @@ function releaseProfile(userId: string): void {
 
 const profilePublishQueue = new KeyedSerialQueue();
 const profileReconnectGate = new ProfileReconnectGate();
+const profileReconnectScope = new ReconnectPublicationScope(membershipFlights);
 
 async function publishProfileToPeer(peer: string, profile: UserProfile, permitted: () => boolean = () => true): Promise<void> {
   const flight=membershipFlights.capture(peer);
@@ -410,21 +411,21 @@ async function publishProfileToPeer(peer: string, profile: UserProfile, permitte
  * to every contact on an incoming probe, and no network side effects for strangers. */
 onionOnConnectionChange((peer, connected) => {
   if (!connected || !isValidOnion(peer)) return;
+  const scope=profileReconnectScope.capture(peer);
   void (async () => {
-    const self = await ensureLocalIdentity();
-    if (self === peer) return;
     try {
+      if(!scope.active()||!scope.owner||scope.owner===peer)return;
+      const self=await ensureLocalIdentity();
+      if(!scope.active()||self!==scope.owner)return;
       if (!await hasActiveProfileContact(peer) ||
-          !chatAllowsOutbound(await getChatPreferences(peer))) return;
+          !chatAllowsOutbound(await getChatPreferences(peer)) || !scope.active()) return;
       const profile = await loadMyProfile(self);
-      if (profile.updatedAt <= 0) return;
-      await publishProfileToPeer(peer, profile);
+      if (!scope.active() || profile.updatedAt <= 0) return;
+      await publishProfileToPeer(peer, profile, scope.active);
     } catch (error) {
-      // Storage/membership failures before sealing must also request the
-      // current owner's existing readiness recovery, not await another probe.
-      recoverProfileOnReady.requestRetry(self);
-      throw error;
-    }
+      if(scope.active()&&scope.owner)recoverProfileOnReady.requestRetry(scope.owner);
+      if(scope.active())throw error;
+    } finally{scope.release();}
   })().catch((error) => console.warn("[profile] reconnect synchronization deferred", error));
 });
 
@@ -451,6 +452,7 @@ const recoverProfileOnReady = createProfileRecovery(async (owner, active) => {
 }, () => console.warn("[profile] readiness synchronization deferred"));
 let stopProfileResume:(()=>void)|undefined;
 onionOnStatus(createTorReadinessObserver(owner => {
+  profileReconnectScope.setReady(owner);
   profileReconnectGate.reset();
   stopProfileResume?.();stopProfileResume=undefined;
   recoverProfileOnReady(owner);

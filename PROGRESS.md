@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-613](https://github.com/BauRP/project-revival-kit/actions/runs/48647440692) exact parent `bf6de5cae55b74d2382f4c5b5f05ec982078605c` completed/success; confirms prior ID2 +1,0 and ID8 +0,8, fixes Build-612. A/B/C package: individual native inbound/committed-ACK diagnostic counts have independent four-second read-only fences and one actual outstanding call per journal; a stalled count does not hide a healthy count or accumulate bridge calls. Reconnect callbacks for profile and history protection capture the existing membership and readiness epoch before the first async read, reject obsolete owner/session/removal, and use the same guard through sealed dispatch; history re-add wakes existing recovery and invalidates obsolete remote UI reads. ID15 +1,2, ID20 +0,8, ID10 +1,0 preliminary. No wire/schema/permission change, no second durable queue, no ACK change. Exact CI pending; 80/20. Autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open.
+
 - [Build-612](https://github.com/BauRP/project-revival-kit/actions/runs/48646195901) exact parent `9d97f72c4f4cb361f7fab3d5c1dadb7abeff12d4` failure: audit success, 1137/1138 unit tests passed; first failed privacy restore write incorrectly admitted a second write via the new parallel grouping. Corrected implementation: first write serial and successful before remaining groups of four, all admitted writes settle; existing test retained unchanged. A/B package additionally bounds pre-post browser privacy and native permission/privacy admission using the existing read-only five-second/earlier expiry guard; late success cannot schedule an alert. OS writes remain awaited. ID8 +0,8 preliminary; prior ID2 +1,0 remains preliminary, not counted again. ID3/6 99,9 unchanged. Exact new CI pending, 80/20. Autonomous closed-WebView outbound, full cross-store transfer and actual KK fixture open.
 
 - [Build-611](https://github.com/BauRP/project-revival-kit/actions/runs/48638384788) exact parent `2aafa83c1745ed7a56651c021fce61be151a7e4f` completed/success; confirms ID4 +0,7, ID5 +0,5, ID9 +0,9. B package: revalidate exact durable transfer checkpoint after archive authentication and before each recovery stage / final purge, including prepared retry and ordinary import admission. Recovery-only screen shows six localized durable stages (RU/KK/EN), not a fabricated time estimate. Distinct chat privacy preferences restore in groups of four, wait all admitted CAS writes before reporting failure, no further group after error; no change to restrictive merge. ID2 +1,0 preliminary; ID3/6 remain 99,9 (full cross-store atomicity not proven). No new format/schema/permissions; cross-WebView admission guard is not an exclusive lock. Exact CI pending, 80/20. Autonomous closed-WebView outbound and real KK fixture remain open.
@@ -64,7 +66,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-611 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-613 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -82,7 +84,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 0 (Build-611 подтвердил +0,5%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **95,9%** · 0 (Build-608 подтвердил +0,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **96,7%** · 🟩 +0,8% (предв.)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,7%** · 0 (Build-611 подтвердил +0,7%)
@@ -91,13 +93,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,9%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **73,9%** · 0 (Build-613 подтвердил +0,8%)
 
-**10. Одноразовые вложения**  
+**10. Локальная БД и ключи**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (Build-613 подтвердил +1,0%)
+
+**11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,0%** · 0 (Build-608 подтвердил +1,4%)
-
-**11. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,7%** · 0 (предыдущие +1,0% ожидают CI; подтверждённая база 69,7%)
 
 **12. Офлайн-распознавание речи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **67,6%** · 0 (Build-606 подтвердил +1,3%)
@@ -106,13 +108,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,9%** · 0 (Build-608 подтвердил +1,0%)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,4%** · 0 (Build-610 подтвердил +1,6%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 🟩 +1,0% (предв.)
 
-**15. Проверка файлов**  
+**15. Статус Tor**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 🟩 +1,2% (предв.)
+
+**16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,9%** · 0 (Build-611 подтвердил +0,9%)
-
-**16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,0%** · 0 (Build-610 подтвердил +0,4%)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 0 (Build-610 подтвердил +1,8%)
@@ -126,9 +128,15 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 14, 2, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-611) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,8 п.п. (предв.); предыдущий ID2 +1,0 ожидает CI. ID3/6 без изменения оценки. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-613) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID15 +1,2, ID20 +0,8, ID10 +1,0 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-11 — независимые счётчики Tor и граница переподключения
+
+- A ID15: independent bounded native journal diagnostics preserve known counts and deny repeated stalled reads, +1,2 preliminary.
+- B/C ID20/10: reconnect captures membership and ready generation before first await, stale callbacks cannot authorize dispatch; re-add wakes durable history recovery and drops old remote read publication. +0,8/+1,0 preliminary.
+- Two focused regressions added. Build-613 success; exact new CI pending. Local dependency runner not available; personal devices excluded. No additional queue or protocol.
 
 ## 2026-12-11 — первичная запись приватности и ограничение ожидания уведомлений
 

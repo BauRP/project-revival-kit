@@ -262,6 +262,25 @@ export class ProfileMembershipFlights {
   }
 }
 
+/** Reconnect callbacks are hints owned by the session that emitted them.
+ * Capture before the first async read; a new ready epoch or membership
+ * change revokes old callbacks even if the same peer is added again. */
+export class ReconnectPublicationScope {
+  private generation=0;
+  private owner:string|null=null;
+  constructor(private readonly membership:ProfileMembershipFlights){}
+  setReady(owner:string|null):void{
+    this.owner=owner;
+    this.generation++;
+  }
+  capture(peer:string){
+    const revision=this.generation,owner=this.owner;
+    const flight=this.membership.capture(peer);
+    return {owner,active:()=>owner!==null&&this.generation===revision&&flight.active(),
+      release:flight.release};
+  }
+}
+
 /** Repair the derived chat summary from the latest authenticated profile.
  * Only peer IDs/timers are retained, never a stale profile or avatar.
  * External successful hydration/removal cancels the retry. */

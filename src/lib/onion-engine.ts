@@ -75,7 +75,7 @@ import { isMessageWithinRetention } from "./message-retention";
 import { prepareEditPatch, mergeStoredEdit } from "./protected-edit-text";
 import { MediaSendGate } from "./media-send-gate";
 import { matchesPublishedOnion } from "./onion-publication-policy";
-import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, readTorQueueSnapshot, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, BoundedTorStatusReader, nativeTorObservationFlag, type TransportQueueDiagnostics } from "./tor-status-policy";
+import { isTorServiceReady, unavailableTorStatus, verifyLocalTorStatus, isCurrentTorStatusRead, isFreshTorObservation, nativeTorResultFlag, torReadyEndpointsChanged, isConfirmedMissingTorService, TorQueueSnapshotReader, readTransportQueueDiagnostics, sameQueueDiagnosticSession, readCurrentTorStatus, mayPublishTorStatus, BoundedTorStatusReader, nativeTorObservationFlag, type TransportQueueDiagnostics } from "./tor-status-policy";
 import { subscribePrivacyChanges } from "./privacy-change-signal";
 import { shouldApplyRemoteReaction, isCurrentQueuedReaction, planReactionHandoff } from "./reaction-policy";
 import { openStoredReaction, prepareStoredReaction, sameReactionSnapshot, authenticateReactionParent, sameReactionParent } from "./protected-reaction";
@@ -126,6 +126,7 @@ let signingSecret: string | null = null;
 let torStatus: TorStatus = { ...TOR_UNAVAILABLE_STATUS };
 let torStatusRevision = 0;
 const statusReader = new BoundedTorStatusReader();
+const nativeQueueDiagnostics = new TorQueueSnapshotReader();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let stopTransportResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
@@ -2346,7 +2347,7 @@ export async function onionQueueDiagnostics(): Promise<TransportQueueDiagnostics
   const active = () => !stopping && !accountDeletionPending && epoch() &&
     sameQueueDiagnosticSession(captured,torStatus);
   return readTransportQueueDiagnostics(
-    () => readTorQueueSnapshot(() => TorTransport.inboundCount(), () => TorTransport.committedAckCount()),
+    () => nativeQueueDiagnostics.read(() => TorTransport.inboundCount(), () => TorTransport.committedAckCount()),
     () => dxdb.transaction("r",[dxdb.outbox,dxdb.inbox_raw],async()=>{
       const [outgoing,rawIncoming]=await Promise.all([dxdb.outbox.count(),dxdb.inbox_raw.count()]);
       return {outgoing,rawIncoming};
