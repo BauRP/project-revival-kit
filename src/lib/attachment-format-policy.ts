@@ -474,11 +474,49 @@ function matchesZipDirectoryEnd(bytes:Uint8Array,offset:number):boolean{
     const local=start-offset;
     if(entries>0&&local>=0&&
       (local+46>at||view.getUint32(local,true)!==0x02014b50))continue;
+    // When the complete central directory is within the bounded tail,
+    // validate all record boundaries and local header references, not just
+    // the first signature. Large directories and ZIP64 remain partial checks.
+    if(entries>0&&local>=0&&entries!==0xffff&&
+      !matchesBoundedZipDirectory(view,bytes,offset,local,length,entries,start))continue;
     return true;
   }
   return false;
 }
 
+
+/** Standard single-disk central directory. No inflation or extraction. */
+function matchesBoundedZipDirectory(view:DataView,bytes:Uint8Array,offset:number,
+  begin:number,length:number,entries:number,centralStart:number):boolean{
+  const end=begin+length;
+  if(end>bytes.length)return false;
+  let pos=begin;
+  for(let i=0;i<entries;i++){
+    if(pos+46>end||view.getUint32(pos,true)!==0x02014b50)return false;
+    const name=view.getUint16(pos+28,true),extra=view.getUint16(pos+30,true),
+      comment=view.getUint16(pos+32,true),disk=view.getUint16(pos+34,true);
+    const next=pos+46+name+extra+comment;
+    if(next>end||name===0||(disk!==0&&disk!==0xffff))return false;
+    const localOffset=view.getUint32(pos+42,true);
+    if(localOffset!==0xffffffff){
+      if(localOffset+30>centralStart)return false;
+      const at=localOffset-offset;
+      if(at>=0){
+        if(at+30>begin||view.getUint32(at,true)!==0x04034b50)return false;
+        const localName=view.getUint16(at+26,true),localExtra=view.getUint16(at+28,true);
+        if(at+30+localName+localExtra>begin||localName!==name||
+          view.getUint16(at+8,true)!==view.getUint16(pos+10,true))return false;
+        for(let j=0;j<name;j++)if(bytes[at+30+j]!==bytes[pos+46+j])return false;
+        const compressed=view.getUint32(pos+20,true);
+        if(compressed!==0xffffffff&&at+30+localName+localExtra+compressed>begin)return false;
+      }
+    }
+    pos=next;
+  }
+  // APPNOTE permits one digital signature after directory entries.
+  return pos===end||(pos+6<=end&&view.getUint32(pos,true)===0x05054b50&&
+    pos+6+view.getUint16(pos+4,true)===end);
+}
 
 /** Final PDF revision must have a bounded, plausible startxref/EOF pair.
  * Supports both classic xref tables and xref streams; does not resolve

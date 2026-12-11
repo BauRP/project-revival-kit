@@ -2317,7 +2317,16 @@ let lastRawRecoveryAt = Number.NEGATIVE_INFINITY;
 async function maintainRawInbox(active: () => boolean): Promise<void> {
   if (!active() || stopping || accountDeletionPending) return;
   lastRawRecoveryAt = performance.now();
-  await rawInboxRecovery.run(() => active() && !stopping && !accountDeletionPending);
+  const current=()=>active()&&!stopping&&!accountDeletionPending;
+  // A productive backlog continues in bounded pages rather than waiting
+  // thirty seconds per sixteen frames. Yield between pages to the UI;
+  // a fully failed page still uses normal periodic backoff.
+  for(let page=0;page<8&&current();page++){
+    const more=await rawInboxRecovery.run(current);
+    if(!more)return;
+    if(page===7){lastRawRecoveryAt=Number.NEGATIVE_INFINITY;return;}
+    await new Promise<void>(resolve=>setTimeout(resolve,50));
+  }
 }
 
 async function maintainOutbound(active: () => boolean): Promise<void> {

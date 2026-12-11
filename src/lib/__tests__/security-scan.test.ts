@@ -580,16 +580,22 @@ it("checks actual MPEG audio after a bounded large ID3 tag and rejects metadata-
 
 
 it("requires a plausible ZIP directory end for explicit archive and office attachments",async()=>{
-  const local=new Uint8Array(30);local.set([80,75,3,4]);
-  const central=new Uint8Array(46);central.set([80,75,1,2]);
+  const local=new Uint8Array(31);local.set([80,75,3,4]);local[26]=1;local[30]=97;
+  const central=new Uint8Array(47);central.set([80,75,1,2]);central[28]=1;central[46]=97;
   const end=new Uint8Array(22);const v=new DataView(end.buffer);
   v.setUint32(0,0x06054b50,true);v.setUint16(8,1,true);v.setUint16(10,1,true);
-  v.setUint32(12,46,true);v.setUint32(16,30,true);
+  v.setUint32(12,47,true);v.setUint32(16,31,true);
   const safe=async(...parts:Uint8Array[])=>(await inspectAttachmentBlob("report.docx","application/octet-stream",
     new Blob(parts.map(part=>part.slice().buffer as ArrayBuffer)))).safe;
   expect(await safe(local,central,end)).toBe(true);
   expect(await safe(local,central)).toBe(false);
-  expect(await safe(local,new Uint8Array(46),end)).toBe(false);
+  expect(await safe(local,new Uint8Array(47),end)).toBe(false);
+  const badName=central.slice();badName[46]=98;
+  expect(await safe(local,badName,end)).toBe(false);
+  const badSize=central.slice();badSize[20]=255;
+  expect(await safe(local,badSize,end)).toBe(false);
+  const badLength=central.slice();badLength[30]=10;
+  expect(await safe(local,badLength,end)).toBe(false);
   const corrupt=end.slice();new DataView(corrupt.buffer).setUint32(16,999,true);
   expect(await safe(local,central,corrupt)).toBe(false);
   v.setUint16(20,65535,true);
@@ -669,4 +675,19 @@ it("rejects impossible or overlapping legacy Office sector allocations",async()=
   v.setUint32(68,0xfffffffe,true);v.setUint32(72,0,true);
   v.setUint32(64,3,true);expect(await scan()).toBe(false);
   v.setUint32(64,1,true);expect(await scan(129)).toBe(false);
+});
+
+it("walks every bounded ZIP central record, not just the first signature",async()=>{
+  const local=(name:number)=>{const row=new Uint8Array(31);row.set([80,75,3,4]);row[26]=1;row[30]=name;return row;};
+  const central=(name:number,offset:number)=>{const row=new Uint8Array(47);row.set([80,75,1,2]);row[28]=1;row[46]=name;new DataView(row.buffer).setUint32(42,offset,true);return row;};
+  const end=new Uint8Array(22);end.set([80,75,5,6]);const v=new DataView(end.buffer);
+  v.setUint16(8,2,true);v.setUint16(10,2,true);v.setUint32(12,94,true);v.setUint32(16,62,true);
+  const first=central(97,0),second=central(98,31);
+  const scan=async(row:Uint8Array)=>(await inspectAttachmentBlob("files.zip","application/zip",
+    new Blob([local(97).buffer,local(98).buffer,first.buffer,row.slice().buffer,end.buffer]))).safe;
+  expect(await scan(second)).toBe(true);
+  const invalid=second.slice();invalid[0]=0;
+  expect(await scan(invalid)).toBe(false);
+  const wrongOffset=second.slice();new DataView(wrongOffset.buffer).setUint32(42,62,true);
+  expect(await scan(wrongOffset)).toBe(false);
 });

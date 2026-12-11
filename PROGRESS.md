@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-624](https://github.com/BauRP/project-revival-kit/actions/runs/48847974625) exact parent `6715f6017c3a67d7435d891a7d83fd854aca8bb9` completed/success, confirms ID2 +0,6 and ID10 +0,8. [Build-623](https://github.com/BauRP/project-revival-kit/actions/runs/48846023839) also success, confirms ID20 +0,6, ID5 +0,3, ID4 +0,6. All already included. A/F package: live encrypted Dexie inbox recovery now continues productive full pages in the same tracked lane, up to eight pages of sixteen with 50ms yields; after a productive budget another poll continues, failed-only pages retain normal backoff. No concurrent durable owner or ACK change. ID5 +0,2 preliminary. Native Tor status and queue diagnostic readers reject successful replies past monotonic deadline even if timer callback is delayed; ID15 +0,6 preliminary. Explicit ZIP/Office bounded tail checks every central-directory entry when the standard directory is fully available, verifies local header references/name/compression method and compressed extent where available, allows optional directory signature, no inflation or extraction; large/ZIP64 directories retain partial checks. ID9 +1,0 preliminary. Three focused regression cases plus extended existing ZIP fixture. Exact new CI pending, local runner unavailable. ID3/6 remain 99,9%, closed-WebView autonomous outbound, full cross-store recovery and real KK fixture remain open. 80/20; personal devices excluded.
+
 - [Build-623](https://github.com/BauRP/project-revival-kit/actions/runs/48846023839) exact parent `6b9a5d26d9fe52be3c1eec70ae5eee09a81d48eb` in_progress at last check; ID20 +0,6, ID5 +0,3 and ID4 +0,6 remain preliminary, not credited again. B/C package: recovery checkpoint verification now reaches the actual history preparation pipeline (before media, each selected file, bounded message/contact/lifecycle and reaction-parent groups, and immediately before the Dexie write transaction). All transfer/ordinary restore branches pass their exact checkpoint or required absence. Fresh identity install also rechecks authority after intent persistence. This narrows stale admission, not a cross-store transaction; ID3/6 stay 99,9%, ID2 +0,6 preliminary. Profile broadcast captures membership flights for the selected contact list before workers are admitted, preventing remove/re-add from reauthorizing waiting work in the old pass; unrelated peers continue, current membership wakes recovery. ID10 +0,8 preliminary. Three focused unit cases and one existing real IndexedDB integration extension; exact CI pending, local runner unavailable. No schema/wire/queue changes. Autonomous outbound with closed WebView, full cross-store recovery and actual KK speech fixture remain open. 80/20, personal devices excluded.
 
 - [Build-622](https://github.com/BauRP/project-revival-kit/actions/runs/48841331844) exact parent `f5bd7556c22663224ae6f3392ca0093d543feaa5` completed/success; ID20 +1,0 and ID8 +0,8 confirmed, already included. B/A package: visible history-protection reads retry with 1–30s backoff while subscribed, stop on unmount, and ChatRoom binds displayed policy to peer and exact revision. A local toggle now compares the displayed snapshot in its existing durable transaction; unknown state cannot toggle, stale state is rejected and refreshed. ID20 +0,6 preliminary. Native inbound replay bounds the read-only page wait to five seconds, retains ownership of the actual bridge read until settlement, discards late pages and wakes a fresh scan; commit/ACK never timed out. ID5 +0,3 preliminary. Scheduled permission wake bypasses an obsolete timer-planning scan and uses existing fireDue owner; coalesced planner retains latest request on earlier read failure. ID4 +0,6 preliminary. Three focused regressions added; exact CI pending, local full runner unavailable. No new queue/schema/wire/permission changes. Closed-WebView autonomous outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
@@ -86,7 +88,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-622 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-624 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -101,13 +103,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,4%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,6%** · 🟩 +0,2% (предв.; Build-623 подтвердил +0,3%)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,0%** · 🟩 +0,6% (предв.; Build-622 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,0%** · 0 (Build-623 подтвердил +0,6%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,6%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,6%** · 0 (Build-623 подтвердил +0,6%)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -116,7 +118,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 0 (Build-622 подтвердил +0,8%)
 
 **10. Локальная БД и ключи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **73,0%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **73,0%** · 0 (Build-624 подтвердил +0,6%)
 
 **11. Одноразовые вложения**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 0 (Build-620 подтвердил +0,5%)
@@ -127,14 +129,14 @@
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
 
-**14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **58,2%** · 🟩 +0,8% (предв.)
+**14. Проверка файлов**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **58,4%** · 🟩 +1,0% (предв.)
 
-**15. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-617 подтвердил +0,3%)
+**15. Синхронизация профилей**  
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **58,2%** · 0 (Build-624 подтвердил +0,8%)
 
 **16. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 0 (Build-614 подтвердил +1,2%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,8%** · 🟩 +0,6% (предв.)
 
 **17. Android 7–17**  
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 0 (Build-610 подтвердил +1,8%)
@@ -148,9 +150,16 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-622) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID2 +0,6, ID10 +0,8 п.п. (предв.); ID20 +0,6, ID5 +0,3, ID4 +0,6 ожидают Build-623, повторно не начислены. ID3/6 улучшены без нового начисления. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-624) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,2, ID15 +0,6, ID9 +1,0 п.п. (предв.); предыдущие приросты подтверждены Build-623/624 и повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-11 — ускорение живой очереди входящих и структурная проверка ZIP
+
+- A: productive encrypted Dexie inbox pages continue in the same tracked recovery lane; up to 128 rows per pass with short yields, normal failure backoff, no new ACK or sender. ID5 +0,2 preliminary.
+- A: native status/count readers enforce elapsed deadline even with delayed timer. ID15 +0,6 preliminary.
+- F: verify bounded standard ZIP central directory entries and accessible local header consistency. No extraction, no full validation of large/ZIP64 archives or antivirus. ID9 +1,0 preliminary.
+- Three focused regressions plus extended ZIP fixture; Build-623/624 success, exact new CI pending.
 
 ## 2026-12-11 — допуск подготовки архива и принадлежность массовой рассылки профиля
 

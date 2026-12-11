@@ -74,12 +74,13 @@ export class BoundedTorStatusReader {
     if (this.flight) return unavailableTorStatus("Native Tor status read pending");
     const flight = Promise.resolve().then(readNative);
     this.flight = flight;
+    const deadline=performance.now()+this.timeoutMs;
     const release = () => { if (this.flight === flight) this.flight = undefined; };
     void flight.then(release, release);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        flight,
+        flight.then(status=>performance.now()<deadline?status:unavailableTorStatus("Native Tor status read timed out")),
         new Promise<TorStatus>(resolve => {
           timer = setTimeout(() => resolve(unavailableTorStatus("Native Tor status read timed out")), this.timeoutMs);
         }),
@@ -144,12 +145,13 @@ class BoundedQueueCount {
     if(this.flight)return null;
     const task=Promise.resolve().then(native);
     this.flight=task;
+    const deadline=performance.now()+this.timeoutMs;
     const release=()=>{if(this.flight===task)this.flight=undefined;};
     void task.then(release,release);
     let timer:ReturnType<typeof setTimeout>|undefined;
     try{
       return await Promise.race([
-        task.then(row=>row&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:null,()=>null),
+        task.then(row=>performance.now()<deadline&&row&&Number.isSafeInteger(row.count)&&row.count>=0?row.count:null,()=>null),
         new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),this.timeoutMs);}),
       ]);
     }finally{if(timer!==undefined)clearTimeout(timer);}
@@ -248,10 +250,11 @@ export async function readTransportQueueDiagnostics(
   const count = (value: unknown): number | null =>
     typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
   const bounded = async <T>(read: () => Promise<T>): Promise<T | null> => {
+    const deadline=performance.now()+timeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        Promise.resolve().then(read),
+        Promise.resolve().then(read).then(value=>performance.now()<deadline?value:null),
         new Promise<null>(resolve => {timer = setTimeout(() => resolve(null),timeoutMs);}),
       ]);
     } catch { return null; }

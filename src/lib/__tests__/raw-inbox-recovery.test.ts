@@ -38,3 +38,18 @@ describe("live encrypted inbox recovery",()=>{
     expect(io.keys.mock.calls[1][0]).toBeUndefined();
   });
 });
+
+it("signals productive full pages for immediate bounded continuation, but backs off failed pages",async()=>{
+  const {pending,io,recovery}=fixture(34);
+  expect(await recovery.run(()=>true)).toBe(true);
+  expect(pending).toHaveLength(18);
+  io.process.mockRejectedValue(Error("vault unavailable"));
+  expect(await recovery.run(()=>true)).toBe(false);
+  expect(pending).toHaveLength(18);
+  io.process.mockImplementation(async id=>{const i=pending.indexOf(id);if(i>=0)pending.splice(i,1);});
+  expect(await recovery.run(()=>true)).toBe(false);
+  expect(pending).toHaveLength(16);
+  expect(await recovery.run(()=>true)).toBe(true);
+  expect(pending).toHaveLength(0);
+  expect(await recovery.run(()=>true)).toBe(false);
+});

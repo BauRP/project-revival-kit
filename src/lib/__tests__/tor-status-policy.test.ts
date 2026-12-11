@@ -288,3 +288,20 @@ it("preserves an independently verified ACK count while inbound diagnostics stal
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+it("rejects ready status and queue counts arriving after elapsed deadline even before timer callback",async()=>{
+  let elapsed=0;
+  const clock=vi.spyOn(performance,"now").mockImplementation(()=>elapsed);
+  try{
+    const reader=new BoundedTorStatusReader(100);
+    const counts=new TorQueueSnapshotReader(100);
+    const status=await reader.read(async()=>{elapsed=101;return ready;});
+    expect(isTorServiceReady(status)).toBe(false);
+    elapsed=0;
+    const result=await counts.read(async()=>{elapsed=101;return {count:42};},async()=>({count:7}));
+    expect(result.inbound).toBeNull();
+    expect(result.committedAcks).toBeNull();
+    elapsed=200;
+    expect(await reader.read(async()=>ready)).toEqual(ready);
+  }finally{clock.mockRestore();}
+});
