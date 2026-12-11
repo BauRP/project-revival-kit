@@ -15,6 +15,7 @@ export class NativeInboundReplay {
   private offset = 0;
   private flight: Promise<void> | null = null;
   private wakeGeneration: number | null = null;
+  private continuation:ReturnType<typeof setTimeout>|undefined;
   constructor(private readonly io: NativeInboundReplayIO) {}
 
   start(): void {
@@ -26,9 +27,24 @@ export class NativeInboundReplay {
 
   stop(): void {
     this.enabled = false;
+    this.cancelContinuation();
     this.wakeGeneration = null;
     this.generation++;
     this.offset = 0;
+  }
+
+  private cancelContinuation():void{
+    if(this.continuation!==undefined)clearTimeout(this.continuation);
+    this.continuation=undefined;
+  }
+  private continueSoon():void{
+    if(!this.enabled||this.continuation!==undefined)return;
+    const revision=this.generation;
+    this.continuation=setTimeout(()=>{
+      this.continuation=undefined;
+      if(this.enabled&&revision===this.generation)
+        void this.run().catch(()=>this.io.reportFailure());
+    },50);
   }
 
   /** Wait for a previously started commit before removing its database.
@@ -59,12 +75,15 @@ export class NativeInboundReplay {
   run(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
     if (this.flight) return this.flight;
+    this.cancelContinuation();
     const generation = this.generation;
+    let more=false;
     const drainGeneration = async (revision: number): Promise<void> => {
       const active = () => this.enabled && this.generation === revision;
       if (!active()) return;
       if (this.wakeGeneration === revision) this.wakeGeneration = null;
-      await this.drain(active);
+      more=false;
+      more=await this.drain(active);
     };
     const task = Promise.resolve().then(async () => {
       // A fresh explicit wake after stop/start may follow the invalidated
@@ -84,22 +103,29 @@ export class NativeInboundReplay {
       }
     });
     this.flight = task;
-    void task.finally(() => { if (this.flight === task) this.flight = null; }).catch(() => undefined);
+    const finish=()=>{
+      if(this.flight!==task)return;
+      this.flight=null;
+      // A wake during the second pass or a productive full budget must
+      // not wait for the periodic poll. Yield between bounded flights.
+      if(this.enabled&&(this.wakeGeneration===this.generation||more))this.continueSoon();
+    };
+    void task.then(finish,finish);
     return task;
   }
 
-  private async drain(active: () => boolean): Promise<void> {
-      let stalledPages = 0;
+  private async drain(active: () => boolean): Promise<boolean> {
+      let stalledPages = 0, totalProgress=0;
       for (let batch = 0; batch < 32 && active(); batch++) {
         const { entries } = await this.io.pending(this.offset);
-        if (!active()) break;
+        if (!active()) return false;
         if (!Array.isArray(entries) || entries.length > 8)
           throw new Error("Invalid native inbox page");
-        if (!entries.length) { this.offset = 0; break; }
+        if (!entries.length) { this.offset = 0; return false; }
         let progressed = 0;
         let failed = 0;
         for (const entry of entries) {
-          if (!active()) return;
+          if (!active()) return false;
           try {
             if (!entry || typeof entry.id !== "string" || !/^[a-f0-9]{64}$/.test(entry.id) ||
                 typeof entry.frame !== "string" || !entry.frame)
@@ -107,25 +133,27 @@ export class NativeInboundReplay {
             await this.io.commit(entry.frame);
             // If stopped during the commit, retain the native copy. It can
             // be replayed idempotently after restart, or cleared by a wipe.
-            if (!active()) return;
+            if (!active()) return false;
             await this.io.acknowledge(entry.id);
-            if (!active()) return;
+            if (!active()) return false;
             progressed++;
           } catch {
-            if (!active()) return;
+            if (!active()) return false;
             failed++;
             this.io.reportFailure();
           }
         }
-        if (!active()) return;
+        if (!active()) return false;
         // Successfully acknowledged rows shift toward the front. Failed
         // rows stay before the offset; they are revisited on the next scan.
+        totalProgress+=progressed;
         this.offset += failed;
-        if (entries.length < 8 || this.offset >= 4096) { this.offset = 0; break; }
+        if (entries.length < 8 || this.offset >= 4096) { this.offset = 0; return false; }
         // Cross several failed pages in one wake, without unbounded scans
         // during a global storage failure. The next poll resumes the offset.
         stalledPages = progressed ? 0 : stalledPages + 1;
-        if (stalledPages >= 4) break;
+        if (stalledPages >= 4) return false;
       }
+      return active()&&totalProgress>0;
   }
 }

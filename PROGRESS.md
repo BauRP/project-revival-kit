@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-614](https://github.com/BauRP/project-revival-kit/actions/runs/48691222138) exact parent `c4fe78f199b18d3a96752376a2b696895ba76927` completed/success; confirms ID15 +1,2, ID20 +0,8, ID10 +1,0. A package: native inbound replay automatically continues productive bounded backlog passes and retained second-pass arrival wakes after a short yield; stop clears continuation, existing flight and commit-before-removal unchanged. Scheduled privacy-resume uses a generation-fenced primary-key cursor over early-paused rows, handles beyond 64 rows without starvation by blocked peers, preserves new permission invalidation, wakes on explicit re-add and uses same existing sender/lease/CAS. ID5 +0,6, ID4 +1,5 preliminary. No second queue, wire/schema/permission changes. Exact CI pending; 80/20. Closed-WebView autonomous outbound remains blocked by Dexie-only ownership; cross-store restore and KK fixture remain open.
+
 - [Build-613](https://github.com/BauRP/project-revival-kit/actions/runs/48647440692) exact parent `bf6de5cae55b74d2382f4c5b5f05ec982078605c` completed/success; confirms prior ID2 +1,0 and ID8 +0,8, fixes Build-612. A/B/C package: individual native inbound/committed-ACK diagnostic counts have independent four-second read-only fences and one actual outstanding call per journal; a stalled count does not hide a healthy count or accumulate bridge calls. Reconnect callbacks for profile and history protection capture the existing membership and readiness epoch before the first async read, reject obsolete owner/session/removal, and use the same guard through sealed dispatch; history re-add wakes existing recovery and invalidates obsolete remote UI reads. ID15 +1,2, ID20 +0,8, ID10 +1,0 preliminary. No wire/schema/permission change, no second durable queue, no ACK change. Exact CI pending; 80/20. Autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open.
 
 - [Build-612](https://github.com/BauRP/project-revival-kit/actions/runs/48646195901) exact parent `9d97f72c4f4cb361f7fab3d5c1dadb7abeff12d4` failure: audit success, 1137/1138 unit tests passed; first failed privacy restore write incorrectly admitted a second write via the new parallel grouping. Corrected implementation: first write serial and successful before remaining groups of four, all admitted writes settle; existing test retained unchanged. A/B package additionally bounds pre-post browser privacy and native permission/privacy admission using the existing read-only five-second/earlier expiry guard; late success cannot schedule an alert. OS writes remain awaited. ID8 +0,8 preliminary; prior ID2 +1,0 remains preliminary, not counted again. ID3/6 99,9 unchanged. Exact new CI pending, 80/20. Autonomous closed-WebView outbound, full cross-store transfer and actual KK fixture open.
@@ -66,7 +68,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-613 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-614 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -81,13 +83,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,3%** · 0 (Build-611 подтвердил +0,5%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **98,9%** · 🟩 +0,6% (предв.)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **96,7%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **96,7%** · 0 (Build-614 подтвердил +0,8%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **85,7%** · 0 (Build-611 подтвердил +0,7%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **87,2%** · 🟩 +1,5% (предв.)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -108,10 +110,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **59,9%** · 0 (Build-608 подтвердил +1,0%)
 
 **14. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 🟩 +1,0% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **57,4%** · 0 (Build-614 подтвердил +1,0%)
 
 **15. Статус Tor**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 🟩 +1,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,2%** · 0 (Build-614 подтвердил +1,2%)
 
 **16. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **55,9%** · 0 (Build-611 подтвердил +0,9%)
@@ -130,7 +132,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 15, 9, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-613) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID15 +1,2, ID20 +0,8, ID10 +1,0 п.п. (предв.). Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-614) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,6, ID4 +1,5 п.п. (предв.). Общий показатель не увеличен.
+
+## 2026-12-11 — продолжение входящей очереди и постраничное возобновление расписания
+
+- A ID5: auto continuation after productive 32-page native replay budget or arrival during second pass, 50ms yield; stop clears pending continuation, no overlapping flight or early native removal. +0,6 preliminary.
+- A ID4: early-paused schedules visited in primary-key pages of 64 after permission change/re-add, separate from ordinary chronological due selection. New generation restarts scan, transfer clears it, failed read backs off. +1,5 preliminary.
+- Four focused regressions added. Build-614 success; exact new CI pending. Local dependency runner not available; personal devices excluded. No extra durable queue.
 
 ## 2026-12-11 — независимые счётчики Tor и граница переподключения
 

@@ -198,3 +198,33 @@ it("still reports the original page failure when no wake is queued",async()=>{
   await expect(replay.run()).rejects.toThrow("bridge unavailable");
   expect(io.acknowledge).not.toHaveBeenCalled();
 });
+
+it("continues a productive large replay without waiting for another poll",async()=>{
+  vi.useFakeTimers();
+  try{
+    const {replay,queue,io}=fixture(Array.from({length:257},(_,i)=>entry(i+1)));
+    await replay.run();
+    expect(queue).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(queue).toHaveLength(0);
+    expect(io.acknowledge).toHaveBeenCalledTimes(257);
+    replay.stop();expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});
+it("retains a wake received during the second replay pass and cancels follow-up on stop",async()=>{
+  vi.useFakeTimers();
+  try{
+    const {replay,queue,io}=fixture([entry(1)]);
+    const first=deferred(),second=deferred(),entered=deferred();
+    io.commit.mockImplementationOnce(async()=>{await first.promise;})
+      .mockImplementationOnce(async()=>{entered.resolve();await second.promise;});
+    const work=replay.run();await Promise.resolve();
+    // Wait for first commit to start before appending the next short page.
+    await vi.advanceTimersByTimeAsync(0);
+    queue.push(entry(2));replay.wake();first.resolve();await entered.promise;
+    queue.push(entry(3));replay.wake();second.resolve();await work;
+    expect(queue).toEqual([entry(3)]);
+    replay.stop();await vi.advanceTimersByTimeAsync(50);
+    expect(queue).toEqual([entry(3)]);
+  }finally{vi.useRealTimers();}
+});

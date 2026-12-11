@@ -588,3 +588,23 @@ export class LatestScheduledWakeRead {
   }
   clearPending():void{this.pending=null;}
 }
+
+/** A single explicit permission wake visits each early-paused schedule in
+ * primary-key order. New invalidation restarts the pass; blocked rows cannot
+ * occupy every bounded page and starve later permitted recipients. */
+export class ScheduledPermissionSweep {
+  private revision=0;
+  private cursor:string|undefined;
+  private requested=false;
+  get pending():boolean{return this.requested;}
+  request():void{this.revision++;this.cursor=undefined;this.requested=true;}
+  snapshot():{revision:number;after:string|undefined}|null{
+    return this.requested?{revision:this.revision,after:this.cursor}:null;
+  }
+  finish(snapshot:{revision:number},last:string|undefined,exhausted:boolean):void{
+    if(snapshot.revision!==this.revision||!this.requested)return;
+    if(exhausted){this.requested=false;this.cursor=undefined;}
+    else if(last!==undefined)this.cursor=last;
+  }
+  clear():void{this.revision++;this.requested=false;this.cursor=undefined;}
+}

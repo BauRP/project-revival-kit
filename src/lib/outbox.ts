@@ -1,4 +1,4 @@
-import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState, resumePrivacyPausedSchedule, scheduledSelectionWakeAt, LatestScheduledWakeRead } from "./scheduled-policy";
+import { describeScheduledEntry, matchesScheduledSelection, type ScheduledDisplayEntry, type ScheduledListEntry, nextScheduledRetry, nextBlockedScheduledCheck, scheduledWakeAt, scheduledMaintenanceWakeAt, nextScheduledExpiryRetry, validateScheduledItem, validateStoredScheduledItem, sameScheduledState, canScheduleRecipient, retainDueScheduled, classifyScheduledRow, scheduledExpiryObserved, ScheduledWriteCooldown, ScheduledAttemptLease, scheduledHandoffDisposition, acceleratedScheduledRetry, cancelScheduledSelectionBatch, retryScheduledSelectionBatch, ScheduledBatchHold, ScheduledRuntimeAdmission, readScheduledRecipientState, resumePrivacyPausedSchedule, scheduledSelectionWakeAt, LatestScheduledWakeRead, ScheduledPermissionSweep } from "./scheduled-policy";
 import { protectScheduledItem, revealScheduledItem, isSealedScheduledText, isBoundScheduledText } from "./scheduled-encryption";
 import { isNative } from "./platform";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -7,6 +7,7 @@ import { isLocalSupportPeer } from "./local-only-peer-policy";
 import { reserveScheduledCancellation } from "./scheduled-cancellation";
 import { subscribePrivacyChanges, subscribeOutboundPermissionChanges } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
+import { subscribeContactMembershipChanges } from "./contact-membership-policy";
 // Local outbox for Scheduled Send (Turn 2).
 //
 // Persists pending messages in IndexedDB so a page reload doesn't lose them.
@@ -54,7 +55,8 @@ let migrationRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let stopResume: (() => void) | null = null;
 let stopPrivacyWake: (() => void) | null = null;
 let stopPermissionWake: (() => void) | null = null;
-let permissionWakePending = false;
+const permissionSweep=new ScheduledPermissionSweep();
+let stopMembershipWake:(()=>void)|null=null;
 // All fire/cancel operations in the same WebView serialize through this mutex.
 let mutationTail: Promise<void> = Promise.resolve();
 const scheduleListeners = new Set<() => void>();
@@ -348,6 +350,31 @@ async function dueScheduledBatch(now: number, limit = 64, resumePaused = false):
   });
 }
 
+/** Only early-paused rows, in durable primary-key order. Ordinary due
+ * work retains the existing chronological selection and retry owner. */
+async function earlyPausedBatch(now:number,after:string|undefined):Promise<ScheduledItem[]>{
+  const db=await openDB();
+  return new Promise((resolve,reject)=>{
+    const rows:ScheduledItem[]=[];
+    let failure:unknown;
+    const transaction=db.transaction(STORE,"readonly");
+    const request=transaction.objectStore(STORE).openCursor(after===undefined?undefined:IDBKeyRange.lowerBound(after,true));
+    request.onsuccess=()=>{
+      const cursor=request.result;if(!cursor)return;
+      try{
+        const row=cursor.value as ScheduledItem;
+        if(cursor.primaryKey===row.id&&classifyScheduledRow(row,isNative())==="ready"&&
+            writeCooldown.remaining(row,performance.now())===0&&resumePrivacyPausedSchedule(row,now))
+          rows.push(row);
+        if(rows.length<64)cursor.continue();
+      }catch(error){failure=error;transaction.abort();}
+    };
+    transaction.oncomplete=()=>resolve(rows);
+    transaction.onerror=()=>reject(failure??transaction.error??new Error("Paused schedule scan failed"));
+    transaction.onabort=()=>reject(failure??transaction.error??new Error("Paused schedule scan aborted"));
+  });
+}
+
 export async function enqueue(
   item: Omit<ScheduledItem, "id" | "createdAt"> & { id?: string },
 ): Promise<ScheduledItem> {
@@ -507,14 +534,20 @@ async function fireDue() {
   ++wakeGeneration;
   if (timer) clearTimeout(timer);
   timer = null;
+  let scanFailed=false;
+  const permission=permissionSweep.snapshot();
+  let lastPermissionId:string|undefined;
+  let pageComplete=false;
   try {
   const now = Date.now();
-  const resumePaused = permissionWakePending;
-  permissionWakePending = false;
-  const items = await dueScheduledBatch(now, 64, resumePaused);
+  const resumePaused = permission!==null;
+  const items = permission?await earlyPausedBatch(now,permission.after):await dueScheduledBatch(now,64);
+  let visited=0;
   for (const item of items) {
     if (closed || !runtime.active || batchHold.held) break;
     if (scheduledSelectionWakeAt(item, now, resumePaused) > now) break;
+    visited++;
+    if(permission)lastPermissionId=item.id;
     // A backwards clock adjustment during a long batch must not release future items.
     if (scheduledSelectionWakeAt(item, Date.now(), resumePaused) > Date.now()) continue;
     let authenticatedExpiry = false;
@@ -689,10 +722,18 @@ async function fireDue() {
       attemptLease.finish(signal);
     }
   }
+  pageComplete=visited===items.length&&items.length<64;
+  } catch(error){
+    scanFailed=true;
+    console.warn("[outbox] scheduled scan deferred",error);
   } finally {
+    if(permission)permissionSweep.finish(permission,lastPermissionId,pageComplete);
     firingDue = false;
-    if (permissionWakePending && !closed && runtime.active && !batchHold.held) wakeScheduledOutbox();
-    else scheduleNextWake();
+    if (permissionSweep.pending && !closed && runtime.active && !batchHold.held) {
+      // Yield between bounded pages; a failed read retries with backoff
+      // rather than consuming the explicit unblock or spinning a hot loop.
+      timer=setTimeout(wakeScheduledOutbox,scanFailed?30_000:0);
+    } else scheduleNextWake();
   }
 }
 
@@ -707,7 +748,7 @@ function scheduleNextWake() {
   void wakeReader.request(async () => {
     if (!current()) return;
     try {
-      const wake = await nextScheduledWake();
+      const wake = permissionSweep.pending ? Date.now() : await nextScheduledWake();
       if (!current() || wake === null) return;
       const delay = Math.max(0, wake - Date.now());
       // Periodically re-evaluate wall-clock changes while this runtime lives.
@@ -730,7 +771,8 @@ export async function suspendScheduledOutboxForTransfer():Promise<void>{
   attemptLease.stop();
   stopPrivacyWake?.(); stopPrivacyWake = null;
   stopPermissionWake?.(); stopPermissionWake = null;
-  permissionWakePending = false;
+  stopMembershipWake?.();stopMembershipWake=null;
+  permissionSweep.clear();
   ++wakeGeneration; // invalidate asynchronous wake planners during account wipe
   wakeReader.clearPending();
   if (timer) { clearTimeout(timer); timer = null; }
@@ -822,10 +864,16 @@ export function startScheduledOutbox():void{
   // A committed block/unblock preference wakes due work, but cannot reset
   // the stored retry deadline or bypass the authenticated send admission.
   stopPrivacyWake = subscribePrivacyChanges(wakeScheduledOutbox);
-  stopPermissionWake = subscribeOutboundPermissionChanges(() => {
-    if (closed || !runtime.active) return;
-    permissionWakePending = true;
+  const resumePermissions=()=>{
+    if(closed||!runtime.active)return;
+    permissionSweep.request();
     wakeScheduledOutbox();
+  };
+  stopPermissionWake=subscribeOutboundPermissionChanges(resumePermissions);
+  // Re-adding a contact removes the durable revocation. Wake the same
+  // authenticated privacy-paused schedule pass, not a second sender.
+  stopMembershipWake=subscribeContactMembershipChanges(({added})=>{
+    if(added)resumePermissions();
   });
 }
 

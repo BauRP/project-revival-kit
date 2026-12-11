@@ -657,3 +657,22 @@ it("discards pending schedule reads when identity ownership is revoked",async()=
   reader.clearPending();release();await first;
   expect(pending).not.toHaveBeenCalled();
 });
+
+import { ScheduledPermissionSweep } from "../scheduled-policy";
+it("continues an explicit permission wake beyond the first page without revisiting earlier blocked rows",()=>{
+  const sweep=new ScheduledPermissionSweep();
+  sweep.request();const first=sweep.snapshot()!;
+  expect(first.after).toBeUndefined();
+  sweep.finish(first,"id-064",false);
+  const next=sweep.snapshot()!;expect(next.after).toBe("id-064");
+  sweep.finish(next,"id-128",false);
+  const final=sweep.snapshot()!;expect(final.after).toBe("id-128");
+  sweep.finish(final,"id-129",true);expect(sweep.pending).toBe(false);
+});
+it("keeps a fresh permission change when an older page finishes and revokes on transfer",()=>{
+  const sweep=new ScheduledPermissionSweep();
+  sweep.request();const stale=sweep.snapshot()!;
+  sweep.request();sweep.finish(stale,"id-064",true);
+  expect(sweep.snapshot()?.after).toBeUndefined();expect(sweep.pending).toBe(true);
+  sweep.clear();sweep.finish(stale,"id-064",false);expect(sweep.snapshot()).toBeNull();
+});
