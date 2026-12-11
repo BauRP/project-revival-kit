@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deniedByHistoryProtection } from "../history-protection-policy";
 describe("history protection: local recipient enforcement", () => {
   it("blocks remote edits and delete-for-everyone while enabled", () => {
@@ -187,4 +187,20 @@ it("never delivers an old read to a reopened chat or a removed observer",async()
   releases[0](1);await Promise.resolve();expect(seen).toEqual([]);
   releases[1](2);await Promise.resolve();expect(seen).toEqual([2]);
   next();
+});
+
+it("retries a temporarily unavailable visible history setting and stops retry on close",async()=>{
+  vi.useFakeTimers();
+  try{
+    const seen:boolean[]=[];
+    const read=vi.fn().mockRejectedValueOnce(Error("busy")).mockResolvedValueOnce(true)
+      .mockRejectedValueOnce(Error("busy"));
+    const views=new VisibleHistoryProtection<boolean>(read,()=>{});
+    const stop=views.subscribe("peer",state=>seen.push(state));
+    await vi.advanceTimersByTimeAsync(999);expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);expect(seen).toEqual([true]);
+    views.refresh("peer");await vi.advanceTimersByTimeAsync(0);
+    stop();await vi.advanceTimersByTimeAsync(30000);
+    expect(read).toHaveBeenCalledTimes(3);expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
 });

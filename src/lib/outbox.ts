@@ -745,10 +745,19 @@ function scheduleNextWake() {
     timer = null;
   }
   const current = () => generation === wakeGeneration && !closed && runtime.active && !firingDue && !batchHold.held;
+  // An explicit unblock already supplies the next wake time. Do not wait
+  // behind an obsolete read-only full scan; fireDue still owns all writes.
+  if(permissionSweep.pending){
+    wakeReader.clearPending();
+    timer=setTimeout(()=>{
+      if(current())wakeScheduledOutbox();
+    },0);
+    return;
+  }
   void wakeReader.request(async () => {
     if (!current()) return;
     try {
-      const wake = permissionSweep.pending ? Date.now() : await nextScheduledWake();
+      const wake = await nextScheduledWake();
       if (!current() || wake === null) return;
       const delay = Math.max(0, wake - Date.now());
       // Periodically re-evaluate wall-clock changes while this runtime lives.

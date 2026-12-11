@@ -68,7 +68,7 @@ import {
 } from "@/lib/p2p";
 import { sendReadReceipt, listenForReadReceipts } from "@/lib/sync/peer-sync";
 import { isValidOnion } from "@/lib/onion-id";
-import { getRemoteHistoryProtection, setLocalHistoryProtection, onLocalHistoryProtection, onRemoteHistoryProtection, HISTORY_PROTECTION_NOTICE } from "@/lib/history-protection";
+import { getRemoteHistoryProtection, setLocalHistoryProtection, onLocalHistoryProtection, onRemoteHistoryProtection, HISTORY_PROTECTION_NOTICE, type HistoryProtectionState } from "@/lib/history-protection";
 import {
   subscribeLifecycle,
   editMessage as fsEditMessage,
@@ -274,8 +274,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   const [profileOpen, setProfileOpen] = useState(false);
   // Header three-dot menu (Silent, One-time, Disappearing).
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
-  const [historyProtected, setHistoryProtected] = useState(false);
-  const [peerHistoryProtected, setPeerHistoryProtected] = useState(false);
+  const [localProtectionView,setLocalProtectionView]=useState<{peer:string;state:HistoryProtectionState}|null>(null);
+  const [remoteProtectionView,setRemoteProtectionView]=useState<{peer:string;state:HistoryProtectionState}|null>(null);
+  const currentProtection=localProtectionView?.peer===chatId?localProtectionView.state:null;
+  const historyProtected=currentProtection?.enabled===true;
+  const peerHistoryProtected=remoteProtectionView?.peer===chatId&&remoteProtectionView.state.enabled;
   const [disappearingModalOpen, setDisappearingModalOpen] = useState(false);
   // System bubbles (e.g. "Disappearing messages turned ON") — local, non-erasable.
   const [systemBubbles, setSystemBubbles] = useState<Message[]>([]);
@@ -403,11 +406,11 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
   useEffect(() => {
     // Reset immediately when switching chats; a previous peer's policy must
     // never appear as the new peer's protection state.
-    setHistoryProtected(false);
-    setPeerHistoryProtected(false);
+    setLocalProtectionView(null);
+    setRemoteProtectionView(null);
     if (!isValidOnion(chatId)) return;
-    const offLocal = onLocalHistoryProtection(chatId, (v) => setHistoryProtected(v.enabled));
-    const offRemote = onRemoteHistoryProtection(chatId, (v) => setPeerHistoryProtected(v.enabled));
+    const offLocal = onLocalHistoryProtection(chatId, state => setLocalProtectionView({peer:chatId,state}));
+    const offRemote = onRemoteHistoryProtection(chatId, state => setRemoteProtectionView({peer:chatId,state}));
     return () => { offLocal(); offRemote(); };
   }, [chatId]);
 
@@ -1910,8 +1913,8 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                     type="button"
                     onClick={() => {
                       setHeaderMenuOpen(false);
-                      if (!userId) return;
-                      void setLocalHistoryProtection(userId, chatId, !historyProtected)
+                      if (!userId || !currentProtection) return;
+                      void setLocalHistoryProtection(userId, chatId, !currentProtection.enabled,currentProtection)
                         .then((state) => toast({ title: state.enabled ? "Защита истории переписки включена" : "Защита истории переписки выключена" }))
                         .catch((error) => toast({ title: error instanceof Error ? error.message : "Не удалось изменить защиту", variant: "destructive" }));
                     }}
@@ -1919,7 +1922,7 @@ const ChatRoom = ({ chatId, name: rawName, emoji, onBack }: ChatRoomProps) => {
                   >
                     <ShieldCheck size={16} className={historyProtected ? "text-[#00FFFF]" : "text-muted-foreground"} />
                     <span className="flex-1 text-left">Защита истории переписки</span>
-                    <span className="text-[10px] uppercase font-bold">{historyProtected ? "ВКЛ" : "ВЫКЛ"}</span>
+                    <span className="text-[10px] uppercase font-bold">{currentProtection ? (historyProtected ? "ВКЛ" : "ВЫКЛ") : "…"}</span>
                   </button>}
                   <button
                     type="button"

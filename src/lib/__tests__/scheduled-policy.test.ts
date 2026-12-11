@@ -699,3 +699,15 @@ it("interleaves ordinary due batches with permission pages even during repeated 
   sweep.clear();
   expect(sweep.takePage()).toBeNull();
 });
+
+it("keeps the newest timer planner after an earlier read fails",async()=>{
+  const reader=new LatestScheduledWakeRead();
+  let fail!:(error:Error)=>void;
+  const first=reader.request(()=>new Promise<void>((_,reject)=>{fail=reject;}));
+  await Promise.resolve();
+  const obsolete=vi.fn(async()=>{}),latest=vi.fn(async()=>{});
+  reader.request(obsolete);reader.request(latest);
+  fail(Error("read aborted"));await first;
+  expect(obsolete).not.toHaveBeenCalled();expect(latest).toHaveBeenCalledOnce();
+  await expect(reader.request(async()=>{throw Error("unrecovered");})).rejects.toThrow("unrecovered");
+});

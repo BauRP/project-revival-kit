@@ -124,23 +124,27 @@ export async function recoverHistoryProtectionPage(
 /** One durable read lane per visible chat. A wake invalidates an in-flight
  * result; unmount revokes that lane even if the same peer is opened again. */
 export class VisibleHistoryProtection<T> {
-  private readonly lanes=new Map<string,{listeners:Set<(state:T)=>void>;dirty:boolean;running:boolean}>();
+  private readonly lanes=new Map<string,{listeners:Set<(state:T)=>void>;dirty:boolean;running:boolean;retryDelay:number;retry?:ReturnType<typeof setTimeout>}>();
   constructor(private readonly read:(peer:string)=>Promise<T>,private readonly onError:()=>void){}
   subscribe(peer:string,callback:(state:T)=>void):()=>void{
     let lane=this.lanes.get(peer);
-    if(!lane){lane={listeners:new Set(),dirty:false,running:false};this.lanes.set(peer,lane);}
+    if(!lane){lane={listeners:new Set(),dirty:false,running:false,retryDelay:1000};this.lanes.set(peer,lane);}
     const owned=lane;
     const listener=(state:T)=>callback(state);
     owned.listeners.add(listener);
     this.refresh(peer);
     return ()=>{
       owned.listeners.delete(listener);
-      if(!owned.listeners.size&&this.lanes.get(peer)===owned)this.lanes.delete(peer);
+      if(!owned.listeners.size&&this.lanes.get(peer)===owned){
+        if(owned.retry!==undefined)clearTimeout(owned.retry);
+        this.lanes.delete(peer);
+      }
     };
   }
   refresh(peer:string):void{
     const lane=this.lanes.get(peer);
     if(!lane)return;
+    if(lane.retry!==undefined){clearTimeout(lane.retry);lane.retry=undefined;}
     lane.dirty=true;
     if(lane.running)return;
     lane.running=true;
@@ -151,11 +155,21 @@ export class VisibleHistoryProtection<T> {
           try{
             const state=await this.read(peer);
             if(this.lanes.get(peer)!==lane||lane.dirty)continue;
+            lane.retryDelay=1000;
             for(const listener of [...lane.listeners]){
               if(this.lanes.get(peer)!==lane||lane.dirty)break;
               if(lane.listeners.has(listener))try{listener(state);}catch{this.onError();}
             }
-          }catch{if(this.lanes.get(peer)===lane&&!lane.dirty)this.onError();}
+          }catch{
+            if(this.lanes.get(peer)===lane&&!lane.dirty){
+              this.onError();
+              lane.retry=setTimeout(()=>{
+                lane.retry=undefined;
+                if(this.lanes.get(peer)===lane)this.refresh(peer);
+              },lane.retryDelay);
+              lane.retryDelay=Math.min(30000,lane.retryDelay*2);
+            }
+          }
         }
       }finally{lane.running=false;}
     })();

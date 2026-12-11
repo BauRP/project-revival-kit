@@ -579,7 +579,12 @@ export class LatestScheduledWakeRead {
         while(this.pending){
           const next=this.pending;
           this.pending=null;
-          await next();
+          try{await next();}
+          catch(error){
+            // A newer invalidation still owns the next planner pass.
+            // Preserve the error when no replacement request can recover it.
+            if(!this.pending)throw error;
+          }
         }
       }finally{this.flight=null;}
     });

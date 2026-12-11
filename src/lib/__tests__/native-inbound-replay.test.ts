@@ -248,3 +248,19 @@ it("continues past a failed cluster after useful native inbox progress",async()=
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+it("bounds an inbox snapshot without overlapping bridge reads or committing its late payload",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","performance"]});
+  try{
+    const {replay,io,queue}=fixture([entry(1)]);
+    const entered=deferred(),held=deferred();
+    io.pending.mockImplementationOnce(async()=>{entered.resolve();await held.promise;return {entries:[entry(2)]};});
+    const first=replay.run(),failure=expect(first).rejects.toThrow("snapshot timed out");
+    await entered.promise;await vi.advanceTimersByTimeAsync(5000);await failure;
+    await expect(replay.wake()).rejects.toThrow("snapshot still pending");
+    expect(io.pending).toHaveBeenCalledOnce();expect(io.commit).not.toHaveBeenCalled();
+    held.resolve();await vi.advanceTimersByTimeAsync(0);
+    expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
+    expect(queue).toEqual([]);replay.stop();expect(vi.getTimerCount()).toBe(0);
+  }finally{vi.useRealTimers();}
+});

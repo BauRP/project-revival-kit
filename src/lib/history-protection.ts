@@ -88,15 +88,17 @@ export async function assertRemoteHistoryAllowsChanges(peer: string): Promise<vo
 
 /** Called by the chat menu. Store locally FIRST, then queue a sealed Tor update. */
 export async function setLocalHistoryProtection(
-  self: string, peer: string, enabled: boolean,
+  self: string, peer: string, enabled: boolean, expected?:HistoryProtectionState,
 ): Promise<HistoryProtectionState> {
   if (typeof enabled !== "boolean" || !isValidOnion(self) || !isValidOnion(peer) || self === peer)
     throw new Error("History protection requires a valid peer chat");
   const state = await dxdb.transaction("rw", dxdb.lifecycle, async () => {
     const prev = await dxdb.lifecycle.get(localProtectionKey(peer));
-    const updatedAt = nextProtectionUpdateAt(
-      readHistoryProtectionAuthority(prev, peer, "local")?.updatedAt ?? 0, Date.now(),
-    );
+    const current=readHistoryProtectionAuthority(prev,peer,"local")??{enabled:false,updatedAt:0};
+    if(expected&&(current.updatedAt!==expected.updatedAt||current.enabled!==expected.enabled)){
+      throw new Error("History protection changed; reload the current setting");
+    }
+    const updatedAt = nextProtectionUpdateAt(current.updatedAt, Date.now());
     const record: LifecycleRecord = {
       key: localProtectionKey(peer),
       chatKey: "history-protection-local", messageId: peer,
@@ -107,7 +109,7 @@ export async function setLocalHistoryProtection(
     // atomically replaces old frames only when it is safely committed.
     await dxdb.lifecycle.put(record);
     return { enabled, updatedAt };
-  });
+  }).catch(error=>{localProtectionViews.refresh(peer);throw error;});
   localProtectionViews.refresh(peer);
   // Network availability is not required. The durable sealed outbox retains
   // the newest toggle until the recipient reconnects.

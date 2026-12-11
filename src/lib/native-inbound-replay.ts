@@ -14,6 +14,7 @@ export class NativeInboundReplay {
   private generation = 0;
   private offset = 0;
   private flight: Promise<void> | null = null;
+  private pendingRead:Promise<{entries:NativeInboundEntry[]}>|null=null;
   private wakeGeneration: number | null = null;
   private continuation:ReturnType<typeof setTimeout>|undefined;
   constructor(private readonly io: NativeInboundReplayIO) {}
@@ -114,10 +115,39 @@ export class NativeInboundReplay {
     return task;
   }
 
+  /** Only the read may time out. Keep its actual bridge promise fenced
+   * until settlement, discard late data and wake a fresh snapshot then.
+   * Neither a commit nor a native acknowledgement is abandoned. */
+  private async readPage():Promise<{entries:NativeInboundEntry[]}>{
+    if(this.pendingRead)throw Error("Native inbox snapshot still pending");
+    const read=this.io.pending(this.offset);
+    this.pendingRead=read;
+    let timedOut=false;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const deadline=performance.now()+5000;
+    const settled=()=>{
+      if(this.pendingRead!==read)return;
+      this.pendingRead=null;
+      if(timedOut&&this.enabled)void this.wake().catch(()=>this.io.reportFailure());
+    };
+    void read.then(settled,settled);
+    try{
+      return await Promise.race([
+        read.then(page=>{
+          if(performance.now()>=deadline)throw Error("Native inbox snapshot timed out");
+          return page;
+        }),
+        new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>{timedOut=true;reject(Error("Native inbox snapshot timed out"));},5000);
+        }),
+      ]);
+    }finally{if(timer!==undefined)clearTimeout(timer);}
+  }
+
   private async drain(active: () => boolean): Promise<boolean> {
       let stalledPages = 0, totalProgress=0;
       for (let batch = 0; batch < 32 && active(); batch++) {
-        const { entries } = await this.io.pending(this.offset);
+        const { entries } = await this.readPage();
         if (!active()) return false;
         if (!Array.isArray(entries) || entries.length > 8)
           throw new Error("Invalid native inbox page");

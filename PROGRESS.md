@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-622](https://github.com/BauRP/project-revival-kit/actions/runs/48841331844) exact parent `f5bd7556c22663224ae6f3392ca0093d543feaa5` completed/success; ID20 +1,0 and ID8 +0,8 confirmed, already included. B/A package: visible history-protection reads retry with 1–30s backoff while subscribed, stop on unmount, and ChatRoom binds displayed policy to peer and exact revision. A local toggle now compares the displayed snapshot in its existing durable transaction; unknown state cannot toggle, stale state is rejected and refreshed. ID20 +0,6 preliminary. Native inbound replay bounds the read-only page wait to five seconds, retains ownership of the actual bridge read until settlement, discards late pages and wakes a fresh scan; commit/ACK never timed out. ID5 +0,3 preliminary. Scheduled permission wake bypasses an obsolete timer-planning scan and uses existing fireDue owner; coalesced planner retains latest request on earlier read failure. ID4 +0,6 preliminary. Three focused regressions added; exact CI pending, local full runner unavailable. No new queue/schema/wire/permission changes. Closed-WebView autonomous outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
+
 - [Build-621](https://github.com/BauRP/project-revival-kit/actions/runs/48823454882) exact parent `e31ef059bbe5d5d33051fe944fcd0d6ecd13a395` completed/success; ID2 +0,9 and ID7 +0,7 confirmed, already included. B/A package: local and remote visible history-protection subscriptions own their initial and subsequent durable reads, coalesce invalidations and discard obsolete read generations after updates/unmount/reopen. ChatRoom no longer competes with subscription using independent initial reads. Membership/privacy changes refresh visible peers; closed chats perform no observer read. Existing authoritative destructive-action gates and sealed outbox unchanged. ID20 +1,0 preliminary. Native tray reads used in posted sweep, pending cleanup and individual delivered withdrawal have a five-second elapsed timeout; late read results cannot authorize retention, pending read failure still attempts delivered cleanup, and existing durable cleanup barrier persists until success. Native writes remain awaited. ID8 +0,8 preliminary. Four focused regression cases added. Exact CI pending; local full runner unavailable. Autonomous closed-WebView outbound, cross-store recovery and actual KK speech fixture remain open. 80/20; personal devices excluded.
 
 - [Build-620](https://github.com/BauRP/project-revival-kit/actions/runs/48816818896) exact parent `7f3016a1fa31d8ecec54c71953f15a0be2c05e3c` completed/success; ID2 +0,8 and ID14 +0,5 confirmed, already included. B/E package: recovery checkpoint guard now extends to profile CAS writes, verified legacy-profile cleanup and atomic organization-group commits; each ancillary stage receives its exact checkpoint, ordinary restore requires no active transfer. Existing durable profile readback before legacy deletion preserved, organization legacy migrations remain independent. ID2 +0,9 preliminary; ID3/6 remain 99,9% (cross-store coordination not closed). Offline speech now rechecks cancellation after every stage/progress/preview observer, before submitting native work and before returning final text. ID7 +0,7 preliminary; real Kazakh speech fixture still open. Five focused regression cases added. Exact CI pending; local full runner unavailable. No new storage/schema/wire/permission changes. Autonomous closed-WebView outbound remains open. 80/20; personal devices excluded.
@@ -82,7 +84,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-621 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-622 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -97,19 +99,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,1%** · 0 (Build-617 подтвердил +0,2%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,4%** · 🟩 +0,3% (предв.)
 
 **6. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **98,4%** · 🟩 +1,0% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,0%** · 🟩 +0,6% (предв.; Build-622 подтвердил +1,0%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,0%** · 0 (Build-617 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **88,6%** · 🟩 +0,6% (предв.)
 
 **8. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
 
 **9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 0 (Build-622 подтвердил +0,8%)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **72,4%** · 0 (Build-621 подтвердил +0,9%)
@@ -146,7 +148,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 5, 20, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-621) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +1,0, ID8 +0,8 п.п. (предв.); предыдущие приросты подтверждены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-622) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,6, ID5 +0,3, ID4 +0,6 п.п. (предв.); предыдущие приросты подтверждены. Общий показатель не увеличен.
+
+## 2026-12-11 — восстановление чтения и точный переключатель истории
+
+- B: visible history reads retry only while subscribed; local UI uses peer-bound snapshot and unknown state cannot toggle. Transaction compares expected revision and enabled flag; rejection refreshes current state. ID20 +0,6 preliminary.
+- A: native read-only page budget five seconds; actual bridge read stays fenced until settled, late data discarded, fresh wake; commit-before-ACK remains. ID5 +0,3 preliminary.
+- A: explicit schedule permission wake bypasses old timer scan; newest queued read survives earlier failure. Existing sender ownership unchanged. ID4 +0,6 preliminary.
+- Three focused regressions, Build-622 success, exact new CI pending.
 
 ## 2026-12-11 — актуальность открытого чата и ограничение чтения Android-уведомлений
 
