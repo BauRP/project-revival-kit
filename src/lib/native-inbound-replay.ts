@@ -120,15 +120,18 @@ export class NativeInboundReplay {
    * Neither a commit nor a native acknowledgement is abandoned. */
   private async readPage():Promise<{entries:NativeInboundEntry[]}>{
     if(this.pendingRead)throw Error("Native inbox snapshot still pending");
+    const deadline=performance.now()+5000;
     const read=this.io.pending(this.offset);
     this.pendingRead=read;
     let timedOut=false;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const deadline=performance.now()+5000;
     const settled=()=>{
       if(this.pendingRead!==read)return;
       this.pendingRead=null;
-      if(timedOut&&this.enabled)void this.wake().catch(()=>this.io.reportFailure());
+      // The WebView may delay its timer callback until after the bridge
+      // settles. Both timeout paths must retain a fresh recovery wake.
+      if((timedOut||performance.now()>=deadline)&&this.enabled)
+        void this.wake().catch(()=>this.io.reportFailure());
     };
     void read.then(settled,settled);
     try{

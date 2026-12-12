@@ -193,9 +193,7 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
       .between(after, prefix + "\uffff", false, false).limit(32).toArray();
     if (!active() || !rows.length) break;
     after = rows[rows.length - 1].key;
-    failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state) => {
-      const membership=membershipFlights.capture(peer);
-      const current=()=>active()&&membership.active();
+    failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state,current) => {
       let claim:ReturnType<ProfileReconnectGate["claim"]>=null;
       try {
         if (!current() || !await historyPeerAllowed(peer) || !current()) return;
@@ -208,8 +206,8 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
           publicationFailed++;
           throw error;
         }
-      } finally {membership.release();}
-    },active,4);
+      }
+    },active,4,peer=>membershipFlights.capture(peer));
     if (rows.length < 32) break;
   }
   if (failed && active()) console.warn("[history-protection] some recovery records deferred");

@@ -8,6 +8,12 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Исправления уведомления о членстве и восстановления защиты/очереди (2026-12-12)
+
+- History restore emits membership addition for newly committed non-revoked contacts only after the Dexie transaction, in addition to existing revocation and privacy events. These events invalidate/recover existing subscribers; no direct permission grant or new dispatch owner.
+- History-protection recovery captures selected page peer membership before concurrent workers start; a removed/re-added peer cannot gain a new lease inside an old waiting job. Existing per-peer queue/permission/revision gates remain.
+- Native inbox read deadline starts before the bridge call; elapsed expiry at actual settlement retains a fresh wake even if the timer callback was delayed. No late payload commit, no overlapping reads, no change to commit-before-ACK.
+
 ### Ускорение живой очереди входящих и структурная проверка ZIP (2026-12-11)
 
 - Raw encrypted Dexie inbox live maintenance continues only productive full 16-row pages, up to eight per tracked recovery lane with 50ms yields; productive budget exhaustion admits next poll immediately, all-failed page retains periodic backoff. Existing stop/identity fences, cursor, per-frame ownership and commit-before-ACK unchanged.

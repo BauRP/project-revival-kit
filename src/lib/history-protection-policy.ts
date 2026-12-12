@@ -98,26 +98,33 @@ export async function recoverHistoryProtectionPage(
   rows: readonly {key?:unknown;chatKey?:unknown;messageId?:unknown;updatedAt?:unknown;data?:unknown}[],
   self: string,
   validPeer: (peer:string)=>boolean,
-  publish: (peer:string,state:{enabled:boolean;updatedAt:number})=>Promise<void>,
+  publish: (peer:string,state:{enabled:boolean;updatedAt:number},current:()=>boolean)=>Promise<void>,
   active: ()=>boolean,
   concurrency=1,
+  capture?:(peer:string)=>{active:()=>boolean;release:()=>void},
 ): Promise<number> {
   if(!Number.isSafeInteger(concurrency)||concurrency<1||concurrency>4)
     throw new Error("Invalid history recovery concurrency");
   let failed=0,next=0;
+  // Capture every selected peer before workers can wait behind other peers.
+  const leases=rows.map(row=>active()&&capture&&typeof row.messageId==="string"&&
+    row.messageId!==self&&validPeer(row.messageId)?capture(row.messageId):undefined);
   const worker=async()=>{
     while(active() && next<rows.length){
-      const row=rows[next++];
+      const index=next++,row=rows[index],lease=leases[index];
+      const current=()=>active()&&(!lease||lease.active());
       try {
       const peer=row.messageId;
       if (typeof peer!=="string" || peer===self || !validPeer(peer)) throw new Error("Invalid recovery peer");
       const state=readHistoryProtectionAuthority(row,peer,"local");
       if (!state) throw new Error("Missing recovery state");
-      if (active()) await publish(peer,state);
+      if (current()) await publish(peer,state,current);
       } catch { failed++; }
+      finally{lease?.release();}
     }
   };
-  await Promise.all(Array.from({length:Math.min(concurrency,rows.length)},worker));
+  try{await Promise.all(Array.from({length:Math.min(concurrency,rows.length)},worker));}
+  finally{for(const lease of leases)lease?.release();}
   return failed;
 }
 

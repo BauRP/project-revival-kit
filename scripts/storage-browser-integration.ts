@@ -5,6 +5,8 @@ import { dxdb, importDexieDump, exportDexieDump, getLifecycleMap, type DexieDump
 import { migrateLegacyReactions } from "../src/lib/legacy-reaction-migration";
 import { deletedMessageKey } from "../src/lib/message-deletion-policy";
 import { subscribePrivacyChanges } from "../src/lib/privacy-change-signal";
+import { subscribeContactMembershipChanges } from "../src/lib/contact-membership-policy";
+import { onionFromPublicKey } from "../src/lib/onion-id";
 
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message);
@@ -94,6 +96,21 @@ async function run() {
   check((await getLifecycleMap("alice__bob")).restored?.editedText==="restored edit","valid restored edit not visible");
   check(!(await getLifecycleMap("alice__other")).restored,"cross-chat restored edit exposed");
   off();
+  // Restored membership must wake subscribers only after commit, once.
+  const restoredPeer=onionFromPublicKey(new Uint8Array(32).fill(11));
+  const contactDump={...dump([],[]),contacts:[{onion:restoredPeer,addedAt:1}]};
+  const membershipEvents:string[]=[];
+  const stopMembership=subscribeContactMembershipChanges(({peer,added})=>{
+    if(peer===restoredPeer)membershipEvents.push(added?"added":"removed");
+  });
+  await rejects(()=>importDexieDump(contactDump,async()=>{throw Error("revoked restore");}),"revoked contact restore accepted");
+  check(membershipEvents.join(",")===""&&!await dxdb.contacts.get(restoredPeer),"failed restore announced membership");
+  await importDexieDump(contactDump);
+  check(!!await dxdb.contacts.get(restoredPeer),"restored contact absent");
+  check(membershipEvents.join(",")==="added","restored contact did not announce membership");
+  await importDexieDump(contactDump);
+  check(membershipEvents.join(",")==="added","duplicate restore reannounced existing membership");
+  stopMembership();
   const archive=await exportDexieDump();
   check(archive.lifecycle.some(row=>row.key===reaction("restored").key),"portable export lost restored reaction");
   check(!archive.messages.some(row=>row.id==="removed"),"portable export included deleted content");

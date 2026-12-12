@@ -1320,8 +1320,8 @@ export async function importDexieDump(dump: DexieDump,verify?:()=>Promise<void>)
       for (const row of restoredRemovalRows) {
         if (!obsoleteRestoredRemovals.has(row.key)) revokedContacts.add(row.messageId);
       }
-      await dxdb.contacts.bulkPut(importedContacts.filter((c) =>
-        !localIds.has(c.onion) && !revokedContacts.has(c.onion)));
+      const addedContacts=importedContacts.filter(c=>!localIds.has(c.onion)&&!revokedContacts.has(c.onion));
+      await dxdb.contacts.bulkPut(addedContacts);
       if (revokedContacts.size) {
         await dxdb.contacts.bulkDelete([...revokedContacts]);
         // A restored deletion also cancels sealed profile updates that were
@@ -1484,12 +1484,14 @@ export async function importDexieDump(dump: DexieDump,verify?:()=>Promise<void>)
       return {
         revokedPreviewIds:[...new Set([...revokedFiles,...deniedBackupMedia])],
         revokedPeers:[...revokedContacts].filter(isValidOnion),
+        addedPeers:addedContacts.map(c=>c.onion).filter(isValidOnion),
       };
     },
   );
   // Notify current viewing leases and tray/privacy readers only after the
   // exact merge commits. No permission to send is granted by this signal.
   for(const peer of restoredEffects.revokedPeers)publishContactMembershipChange(peer,false);
+  for(const peer of restoredEffects.addedPeers)publishContactMembershipChange(peer,true);
   publishPrivacyChange();
   const {revokedPreviewIds}=restoredEffects;
   // A successful restore can revoke a file whose URL was already cached

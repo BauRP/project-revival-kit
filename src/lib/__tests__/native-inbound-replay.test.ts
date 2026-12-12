@@ -264,3 +264,17 @@ it("bounds an inbox snapshot without overlapping bridge reads or committing its 
     expect(queue).toEqual([]);replay.stop();expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+it("wakes fresh inbox recovery when the elapsed deadline wins before the timer callback",async()=>{
+  let elapsed=0;
+  const clock=vi.spyOn(performance,"now").mockImplementation(()=>elapsed);
+  try{
+    const {replay,io,queue}=fixture([entry(1)]);
+    io.pending.mockImplementationOnce(async()=>{elapsed=5001;return {entries:[entry(2)]};});
+    await replay.run();
+    expect(io.pending).toHaveBeenCalledTimes(2);
+    expect(io.commit).toHaveBeenCalledExactlyOnceWith("sealed-1");
+    expect(io.reportFailure).toHaveBeenCalledOnce();
+    expect(queue).toEqual([]);replay.stop();
+  }finally{clock.mockRestore();}
+});

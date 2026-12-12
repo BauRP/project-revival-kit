@@ -204,3 +204,24 @@ it("retries a temporarily unavailable visible history setting and stops retry on
     expect(read).toHaveBeenCalledTimes(3);expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+it("revokes a waiting history publication when membership changes before its worker starts",async()=>{
+  const membership=new ProfileMembershipFlights();
+  const row=(peer:string)=>({key:"history-protection::local::"+peer,
+    chatKey:"history-protection-local",messageId:peer,updatedAt:12,data:{enabled:true,updatedAt:12}});
+  let release!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const sent:string[]=[];
+  const work=recoverHistoryProtectionPage([row("a"),row("b"),row("c")],"self",()=>true,
+    async(peer,_state,current)=>{
+      if(peer==="a")await held;
+      if(current())sent.push(peer);
+    },()=>true,1,peer=>membership.capture(peer));
+  membership.invalidate("b");
+  release();
+  expect(await work).toBe(0);
+  expect(sent).toEqual(["a","c"]);
+  await recoverHistoryProtectionPage([row("b")],"self",()=>true,
+    async(peer,_state,current)=>{if(current())sent.push(peer);},()=>true,1,peer=>membership.capture(peer));
+  expect(sent).toEqual(["a","c","b"]);
+});
