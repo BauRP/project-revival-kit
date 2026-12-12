@@ -52,3 +52,32 @@ describe("bounded private audio cancellation", () => {
     expect(await readBoundedWaveformBytes(new Response(stream), 3)).toBeNull();
   });
 });
+
+it("clears exclusively owned speech chunks after assembling the independent result",async()=>{
+  const first=Uint8Array.of(1,2),second=Uint8Array.of(3,4);
+  const stream=new ReadableStream<Uint8Array>({start(c){c.enqueue(first);c.enqueue(second);c.close();}});
+  const result=await readBoundedWaveformBytes(new Response(stream),8,undefined,true);
+  expect(Array.from(new Uint8Array(result!))).toEqual([1,2,3,4]);
+  expect([...first,...second]).toEqual([0,0,0,0]);
+});
+
+it("clears accumulated and oversized owned speech chunks without waiting for cancellation",async()=>{
+  const first=Uint8Array.of(1,2),second=Uint8Array.of(3,4);
+  const stream=new ReadableStream<Uint8Array>({
+    start(c){c.enqueue(first);c.enqueue(second);},
+    cancel(){return new Promise<void>(()=>{});},
+  });
+  expect(await readBoundedWaveformBytes(new Response(stream),3,undefined,true)).toBeNull();
+  expect([...first,...second]).toEqual([0,0,0,0]);
+});
+
+it("cancels a rejected oversized body before reading and leaves shared producer chunks untouched by default",async()=>{
+  let cancelled=false;
+  const rejected=new Response(new ReadableStream({cancel(){cancelled=true;}}),{headers:{"content-length":"100"}});
+  expect(await readBoundedWaveformBytes(rejected,4)).toBeNull();
+  expect(cancelled).toBe(true);
+  const shared=Uint8Array.of(1,2);
+  const result=await readBoundedWaveformBytes(new Response(new ReadableStream({start(c){c.enqueue(shared);c.close();}})),4);
+  expect(Array.from(new Uint8Array(result!))).toEqual([1,2]);
+  expect(Array.from(shared)).toEqual([1,2]);
+});

@@ -54,3 +54,12 @@ it("does not reserve an expired/cancelled ID after another window already commit
   expect(await reserveScheduledCancellation("expired",()=>true)).toBe("cancelled");
   expect(db.add).not.toHaveBeenCalled();
 });
+
+import { ScheduledRuntimeAdmission } from "../scheduled-policy";
+it("does not reserve a cancellation marker when transfer revokes runtime during durable reads",async()=>{
+  const runtime=new ScheduledRuntimeAdmission();
+  runtime.start();
+  db.message.mockImplementationOnce(async()=>{runtime.revoke();return undefined;});
+  await expect(reserveScheduledCancellation("expired",()=>runtime.active)).rejects.toThrow("interrupted");
+  expect(db.add).not.toHaveBeenCalled();
+});

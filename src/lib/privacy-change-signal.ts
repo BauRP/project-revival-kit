@@ -22,3 +22,17 @@ export function publishOutboundPermissionChange(): void {
     try { listener(); } catch { /* settings commit is already durable */ }
   }
 }
+
+/** A newly committed local history protection record from a backup needs
+ * the normal readiness recovery, even if the contact already existed.
+ * The signal conveys neither the restored choice nor send permission. */
+const historyRestoreListeners=new Set<()=>void>();
+export function subscribeRestoredHistoryProtection(listener:()=>void):()=>void{
+  historyRestoreListeners.add(listener);
+  return ()=>{historyRestoreListeners.delete(listener);};
+}
+export function publishRestoredHistoryProtection():void{
+  for(const listener of [...historyRestoreListeners]){
+    try{listener();}catch{/* durable restore remains authoritative */}
+  }
+}

@@ -12,7 +12,7 @@ import { onionOnConnectionChange, onionOnStatus, onionRegisterIncomingListener, 
 import { ProfileReconnectGate, createProfileRecovery, ProfileMembershipFlights, ReconnectPublicationScope } from "./profile-sync-policy";
 import { createTorReadinessObserver } from "./tor-status-policy";
 import { subscribeContactMembershipChanges } from "./contact-membership-policy";
-import { subscribeOutboundPermissionChanges, subscribePrivacyChanges } from "./privacy-change-signal";
+import { subscribeOutboundPermissionChanges, subscribePrivacyChanges, subscribeRestoredHistoryProtection } from "./privacy-change-signal";
 import { watchTransportResume } from "./transport-startup";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
@@ -232,6 +232,7 @@ subscribeContactMembershipChanges(({peer,added})=>{
   if(added)recoverOnReady.requestCurrent();
 });
 subscribeOutboundPermissionChanges(recoverOnReady.requestCurrent);
+subscribeRestoredHistoryProtection(recoverOnReady.requestCurrent);
 
 const localProtectionViews=new VisibleHistoryProtection(getLocalHistoryProtection,
   ()=>console.warn("[history-protection] local status read deferred"));

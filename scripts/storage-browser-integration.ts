@@ -4,7 +4,7 @@ import { dbGetStrict, dbPutStrict, dbPutIfUnchangedStrict, dbDeleteIfUnchangedSt
 import { dxdb, importDexieDump, exportDexieDump, getLifecycleMap, type DexieDump, type StoredMessage, type LifecycleRecord } from "../src/lib/dexie-db";
 import { migrateLegacyReactions } from "../src/lib/legacy-reaction-migration";
 import { deletedMessageKey } from "../src/lib/message-deletion-policy";
-import { subscribePrivacyChanges } from "../src/lib/privacy-change-signal";
+import { subscribePrivacyChanges, subscribeRestoredHistoryProtection } from "../src/lib/privacy-change-signal";
 import { subscribeContactMembershipChanges } from "../src/lib/contact-membership-policy";
 import { onionFromPublicKey } from "../src/lib/onion-id";
 
@@ -111,6 +111,19 @@ async function run() {
   await importDexieDump(contactDump);
   check(membershipEvents.join(",")==="added","duplicate restore reannounced existing membership");
   stopMembership();
+  let restoredProtectionEvents=0;
+  const stopProtection=subscribeRestoredHistoryProtection(()=>{restoredProtectionEvents++;});
+  const protection:LifecycleRecord={key:"history-protection::local::"+restoredPeer,
+    chatKey:"history-protection-local",messageId:restoredPeer,updatedAt:12,data:{enabled:true,updatedAt:12}};
+  const protectionDump=dump([],[protection]);
+  await rejects(()=>importDexieDump(protectionDump,async()=>{throw Error("revoked restore");}),"revoked protection restore accepted");
+  check(Number(restoredProtectionEvents)===0&&!await dxdb.lifecycle.get(protection.key),"failed restore woke history publication");
+  await importDexieDump(protectionDump);
+  check((await dxdb.lifecycle.get(protection.key))?.data.enabled===true,"local protection not restored");
+  check(Number(restoredProtectionEvents)===1,"restored protection did not wake publication");
+  await importDexieDump(protectionDump);
+  check(Number(restoredProtectionEvents)===1,"duplicate restore woke unchanged protection");
+  stopProtection();
   const archive=await exportDexieDump();
   check(archive.lifecycle.some(row=>row.key===reaction("restored").key),"portable export lost restored reaction");
   check(!archive.messages.some(row=>row.id==="removed"),"portable export included deleted content");

@@ -65,7 +65,7 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     check(job.signal);
     const response=await awaitSpeechStep(fetch(src,{signal:job.signal,redirect:"error"}),job.signal,
       late=>{void late.body?.cancel().catch(()=>{});});
-    encoded=await awaitSpeechStep(readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES,job.signal),
+    encoded=await awaitSpeechStep(readBoundedWaveformBytes(response,STT_MAX_COMPRESSED_BYTES,job.signal,true),
       job.signal,late=>{if(late?.byteLength)new Uint8Array(late).fill(0);});
     if(!encoded)throw new Error("Voice recording unavailable or too large");
     check(job.signal);

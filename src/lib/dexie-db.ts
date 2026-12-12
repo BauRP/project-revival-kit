@@ -32,7 +32,7 @@ import { sealDexieContact, openDexieContact, hasProtectedDexieContactName, sameS
 import { removedContactKey, isRemovedContactMarker, hasStoredContactRevocation, createRemovedContactMarker, REMOVED_CONTACT_CHAT_KEY } from "./contact-removal-policy";
 import { isValidOnion } from "./onion-id";
 import { mayCreateContact, hasProfileSharingMembership, publishContactMembershipChange, type ContactMembershipOrigin } from "./contact-membership-policy";
-import { publishPrivacyChange, publishOutboundPermissionChange } from "./privacy-change-signal";
+import { publishPrivacyChange, publishOutboundPermissionChange, publishRestoredHistoryProtection } from "./privacy-change-signal";
 import { remoteProfileDataKey, openRemoteProfile, sealRemoteProfile, looksLikeSealedRemoteProfile } from "./protected-remote-profile";
 import { validateSharedProfile, canPublishProfileToPeer } from "./profile-wire";
 import { prepareEditPatch, openStoredEdit, hasProtectedEdit, mergeStoredEdit } from "./protected-edit-text";
@@ -1485,6 +1485,7 @@ export async function importDexieDump(dump: DexieDump,verify?:()=>Promise<void>)
         revokedPreviewIds:[...new Set([...revokedFiles,...deniedBackupMedia])],
         revokedPeers:[...revokedContacts].filter(isValidOnion),
         addedPeers:addedContacts.map(c=>c.onion).filter(isValidOnion),
+        restoredLocalProtection:ordinaryRows.some(row=>row.chatKey==="history-protection-local"),
       };
     },
   );
@@ -1493,6 +1494,7 @@ export async function importDexieDump(dump: DexieDump,verify?:()=>Promise<void>)
   for(const peer of restoredEffects.revokedPeers)publishContactMembershipChange(peer,false);
   for(const peer of restoredEffects.addedPeers)publishContactMembershipChange(peer,true);
   publishPrivacyChange();
+  if(restoredEffects.restoredLocalProtection)publishRestoredHistoryProtection();
   const {revokedPreviewIds}=restoredEffects;
   // A successful restore can revoke a file whose URL was already cached
   // by this WebView. Release those previews only AFTER durable commit.

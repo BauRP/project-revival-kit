@@ -44,6 +44,7 @@ const writeCooldown = new ScheduledWriteCooldown();
 const attemptLease = new ScheduledAttemptLease();
 const batchHold = new ScheduledBatchHold();
 const runtime = new ScheduledRuntimeAdmission();
+const runtimeCurrent=()=>!closed&&runtime.active;
 let dbPromise: Promise<IDBDatabase> | null = null;
 const senders = new Map<string, Sender>(); // chatId → sender
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -158,6 +159,7 @@ async function tx<T>(
   run: (s: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   const db = await openDB();
+  if(mode==="readwrite"&&!runtimeCurrent())throw Error("Scheduled outbox is not active");
   return new Promise((resolve, reject) => {
     const t = db.transaction(STORE, mode);
     let result: T;
@@ -189,6 +191,7 @@ async function updateScheduledIfCurrent(
   apply: (store: IDBObjectStore, current: ScheduledItem) => void,
 ): Promise<boolean> {
   const db = await openDB();
+  if(!runtimeCurrent())return false;
   return new Promise<boolean>((resolve, reject) => {
     let tx: IDBTransaction;
     try {
@@ -202,7 +205,7 @@ async function updateScheduledIfCurrent(
     let cause: unknown;
     const req = store.get(expected.id) as IDBRequest<ScheduledItem | undefined>;
     req.onsuccess = () => {
-      if (!sameScheduledState(expected, req.result)) return;
+      if (!runtimeCurrent() || !sameScheduledState(expected, req.result)) return;
       try {
         apply(store, req.result!);
         changed = true;
@@ -404,7 +407,7 @@ export async function enqueue(
 }
 
 export async function remove(id: string): Promise<void> {
-  if (closed) throw new Error("Scheduled outbox is closed");
+  if (!runtimeCurrent()) throw new Error("Scheduled outbox is not active");
   await serialized(() => tx("readwrite", (s) => s.delete(id)));
   scheduleNextWake();
 }
@@ -438,6 +441,7 @@ export function getScheduledRecipientState(peer:string){
  * resurrect an erased message or present an already handed-off item as
  * cancellable. No crypto or native calls run inside a live transaction. */
 async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string): Promise<boolean> {
+  if(!runtimeCurrent())return false;
   // Local support uses its deterministic pair commit, without a Tor frame.
   const [{dxdb},{deletedMessageKey,hasStoredDeletedMessageMarker},
     {openMessageBody,sameMessageBody},{ensureLocalIdentity}] = await Promise.all([
@@ -451,19 +455,23 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
     return {message,queued,deleted:hasStoredDeletedMessageMarker(marker)};
   });
   const snapshot=await read();
+  if(!runtimeCurrent())return false;
   if (snapshot.deleted) return true;
   if (isLocalSupportPeer(row.chatId)) {
     if (!snapshot.message) return false;
     const {finishScheduledSupport}=await import("./scheduled-support");
     const text=plaintext ?? await revealScheduledItem(row);
-    return (await finishScheduledSupport({...row,text},()=>!closed))!==null;
+    return (await finishScheduledSupport({...row,text},runtimeCurrent))!==null;
   }
   if (!snapshot.message && !snapshot.queued) return false;
   if (!snapshot.message) throw new Error("Scheduled handoff has no matching history");
   const text=plaintext ?? await revealScheduledItem(row);
+  if(!runtimeCurrent())return false;
   const self=await ensureLocalIdentity();
+  if(!runtimeCurrent())return false;
   const opened=await openMessageBody(snapshot.message);
   const latest=await read();
+  if(!runtimeCurrent())return false;
   if (latest.deleted) return true;
   if (!latest.message || !sameMessageBody(snapshot.message,latest.message) ||
       !sameMessageBody(latest.message,snapshot.message))
@@ -471,17 +479,17 @@ async function reconcileScheduledHandoff(row: ScheduledItem, plaintext?: string)
   const state=scheduledHandoffDisposition({...row,text},self,
     {...opened,status:latest.message.status},latest.queued,false);
   if (state==="conflict") throw new Error("Scheduled handoff identity conflict");
-  if (state==="committed" && !closed) {
+  if (state==="committed" && runtimeCurrent()) {
     // The message/frame already belong to Dexie. Finish the local preview
     // before retiring this schedule, including recovery after a crash.
     // No second send and no contact membership change.
     const { recordScheduledChatSummary } = await import("./p2p");
-    if (!closed) await recordScheduledChatSummary({
+    if (runtimeCurrent()) await recordScheduledChatSummary({
       friendId:row.chatId, friendName:row.chatId.slice(0,8),
       messageId:row.id, text, timestamp:row.scheduledAt,
-    }, () => !closed);
+    }, runtimeCurrent);
   }
-  return state==="committed";
+  return runtimeCurrent()&&state==="committed";
 }
 
 let firingDue = false;
@@ -552,6 +560,7 @@ async function fireDue() {
     if (scheduledSelectionWakeAt(item, Date.now(), resumePaused) > Date.now()) continue;
     let authenticatedExpiry = false;
     const signal = attemptLease.begin(item);
+    const currentAttempt=()=>runtimeCurrent()&&!signal.aborted;
     try {
       await serialized(async () => {
         if (closed || !runtime.active || signal.aborted || batchHold.held) return;
@@ -576,14 +585,14 @@ async function fireDue() {
         const retireExpired = async (): Promise<boolean> => {
           if (!scheduledExpiryObserved(dispatch)) return false;
           authenticatedExpiry = true;
-          if (closed) return true;
+          if (!currentAttempt()) return true;
           // Reserve the existing canonical tombstone BEFORE removing an
           // authenticated expired schedule. A concurrent late handoff may
           // already own history; never erase that history here.
           const latest = await tx<ScheduledItem | undefined>("readonly",
             store => store.get(current.id) as IDBRequest<ScheduledItem | undefined>);
-          if (closed || !sameScheduledState(current, latest)) return true;
-          await reserveScheduledCancellation(current.id, () => !closed);
+          if (!currentAttempt() || !sameScheduledState(current, latest)) return true;
+          await reserveScheduledCancellation(current.id, currentAttempt);
           if (!closed) await updateScheduledIfCurrent(current, store => { store.delete(current.id); });
           return true;
         };
@@ -612,14 +621,14 @@ async function fireDue() {
         // durable row and block setting as close to dispatch as possible.
         // This also prevents a late callback from starting a send after wipe.
         const stillAllowed = async (): Promise<boolean> => {
-          if (closed || signal.aborted) return false;
+          if (!currentAttempt()) return false;
           const latest = await tx<ScheduledItem | undefined>(
             "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
           );
-          if (closed || signal.aborted || !latest || !sameScheduledState(current, latest) ||
+          if (!currentAttempt() || !latest || !sameScheduledState(current, latest) ||
               scheduledWakeAt(latest) > Date.now()) return false;
           const allowed = await scheduledRecipientAvailable(current.chatId);
-          if (closed || signal.aborted || await retireExpired()) return false;
+          if (!currentAttempt() || await retireExpired() || !currentAttempt()) return false;
           if (!allowed) {
             await updateScheduledIfCurrent(current, (store, row) => {
               store.put(nextBlockedScheduledCheck(row, Date.now(), true));
@@ -632,7 +641,7 @@ async function fireDue() {
           const finalRow = await tx<ScheduledItem | undefined>(
             "readonly", (store) => store.get(current.id) as IDBRequest<ScheduledItem | undefined>,
           );
-          if (closed || signal.aborted || !finalRow || !sameScheduledState(current, finalRow) ||
+          if (!currentAttempt() || !finalRow || !sameScheduledState(current, finalRow) ||
               scheduledWakeAt(finalRow) > Date.now()) return false;
           if (scheduledExpiryObserved(dispatch)) { await retireExpired(); return false; }
           return true;
@@ -654,14 +663,14 @@ async function fireDue() {
           const [{ ensureLocalIdentity }, { sendP2PMessage }] = await Promise.all([
             import("./onion-engine"), import("./p2p"),
           ]);
-          if (closed) return;
+          if (!currentAttempt()) return;
           if (!canScheduleRecipient(item.chatId))
             throw new Error("Scheduled recipient is not a valid Tor address");
           const self = await ensureLocalIdentity();
           if (!await stillAllowed()) return;
           if (isLocalSupportPeer(dispatch.chatId)) {
             const {finishScheduledSupport}=await import("./scheduled-support");
-            if (await finishScheduledSupport(dispatch,()=>!closed && !signal.aborted,stillAllowed,signal)===null) {
+            if (await finishScheduledSupport(dispatch,currentAttempt,stillAllowed,signal)===null) {
               if (!closed && !signal.aborted) await updateScheduledIfCurrent(current,(store,row)=>{
                 store.put(nextBlockedScheduledCheck(row,Date.now()));
               });
@@ -681,6 +690,7 @@ async function fireDue() {
         // Both mounted and headless Tor sends finish through the same
         // authenticated reconciliation. A failed preview write leaves the
         // schedule for recovery, never creates another outgoing frame.
+        if(!runtimeCurrent())return;
         if (!isLocalSupportPeer(current.chatId) &&
             !await reconcileScheduledHandoff(current,decrypted))
           throw new Error("Scheduled handoff not durably committed");
@@ -997,7 +1007,7 @@ export async function retryChatSchedule(selection: ScheduledListEntry): Promise<
 export async function cancelChatSchedulePage(chatId:string, entries:readonly ScheduledListEntry[],
   active:()=>boolean) {
   return batchHold.run(
-    ()=>cancelScheduledSelectionBatch(chatId,entries,cancelChatSchedule,()=>!closed&&active()),
+    ()=>cancelScheduledSelectionBatch(chatId,entries,cancelChatSchedule,()=>runtimeCurrent()&&active()),
     wakeScheduledOutbox);
 
 }
@@ -1005,7 +1015,7 @@ export async function cancelChatSchedulePage(chatId:string, entries:readonly Sch
 export async function retryChatSchedulePage(chatId:string, entries:readonly ScheduledListEntry[],
   active:()=>boolean) {
   return batchHold.run(
-    ()=>retryScheduledSelectionBatch(chatId,entries,retryChatSchedule,()=>!closed&&active()),
+    ()=>retryScheduledSelectionBatch(chatId,entries,retryChatSchedule,()=>runtimeCurrent()&&active()),
     wakeScheduledOutbox);
 
 }
