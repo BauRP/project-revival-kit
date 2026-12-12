@@ -4,13 +4,13 @@ vi.mock("@capacitor/core",()=>({registerPlugin:()=>bridge}));
 vi.mock("../platform",()=>({platform:()=>"android",hasNativePlugin:()=>true}));
 import { transcribeLocalSpeech } from "../offline-speech";
 
-function wave():ArrayBuffer{
-  const bytes=new ArrayBuffer(46),v=new DataView(bytes);
-  v.setUint32(0,0x52494646);v.setUint32(4,38,true);v.setUint32(8,0x57415645);
+function wave(rate=16000,frames=1):ArrayBuffer{
+  const bytes=new ArrayBuffer(44+frames*2),v=new DataView(bytes);
+  v.setUint32(0,0x52494646);v.setUint32(4,bytes.byteLength-8,true);v.setUint32(8,0x57415645);
   v.setUint32(12,0x666d7420);v.setUint32(16,16,true);
-  v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);
-  v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
-  v.setUint32(36,0x64617461);v.setUint32(40,2,true);return bytes;
+  v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,rate,true);
+  v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  v.setUint32(36,0x64617461);v.setUint32(40,frames*2,true);return bytes;
 }
 const src="blob:https://localhost/fixture";
 beforeEach(()=>{
@@ -41,4 +41,14 @@ it("does not finalize cancelled audio or return a transcript cancelled by the fi
   })).rejects.toMatchObject({name:"AbortError"});
   expect(bridge.finish).toHaveBeenCalledOnce();
   await expect(transcribeLocalSpeech(src,"ru",new AbortController().signal)).resolves.toBe("fixture");
+});
+
+
+it("recognizes 44.1 kHz PCM through bounded native chunks without Web Audio decoding",async()=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response(wave(44100,44101))));
+  await expect(transcribeLocalSpeech(src,"kk",new AbortController().signal)).resolves.toBe("fixture");
+  expect(bridge.begin).toHaveBeenCalledOnce();
+  expect(bridge.append).toHaveBeenCalledTimes(2);
+  expect(bridge.append.mock.calls.map(([args])=>atob(args.pcm).length)).toEqual([32000,2]);
+  expect(bridge.finish).toHaveBeenCalledOnce();
 });

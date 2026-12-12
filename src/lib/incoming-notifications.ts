@@ -12,7 +12,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage, startNativeNotificationRecovery } from "./notifications";
-import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, type NotificationPolicyInput } from "./notification-policy";
+import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
 import { openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 
 type Policy = Omit<NotificationPolicyInput, "enabled">;
@@ -79,10 +79,14 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       };
     };
     try {
-      const policy = await recheck();
-      if (!policy || !shouldNotifyChat({ ...policy, enabled: true })) return;
-      const meta = await getChatMeta(message.from);
-      if (!active) return;
+      // The initial privacy read precedes system notification admission.
+      // Bound it as well; unknown privacy state never posts.
+      const policy = await readNotificationSnapshot(recheck);
+      if (!policy || !active || !shouldNotifyChat({ ...policy, enabled: true })) return;
+      // Optional display metadata cannot block delivery indefinitely.
+      // The final system-notification privacy recheck stays authoritative.
+      const meta = await readNotificationSnapshot(() => getChatMeta(message.from)).catch(() => undefined);
+      if (!active || !shouldNotifyChat({ ...policy, enabled: true })) return;
       // Do not expose the name of a one-time attachment in a system preview.
       const labels = notificationLabels(currentNotificationLanguage());
       const body = message.oneTimeView === true

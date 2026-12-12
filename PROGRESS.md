@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-627](https://github.com/BauRP/project-revival-kit/actions/runs/48921046472) exact parent `15eba46004ad022692e38bb09bc67e21d56c1381` completed/success (audit/build/API29/33/35/publish, 394s jobs span). ID4 +1,2, ID20 +0,3, ID7 +0,9 confirmed, already included. A/E package: initial workspace notification privacy reads use existing five-second monotonic read-only deadline; unavailable contact metadata falls back to generic app name; expiry/teardown checked before admission, final native/browser privacy recheck unchanged. ID8 +0,6 preliminary. Local mono/stereo 44.1 kHz PCM16 WAV uses direct phase-aligned bounded 441:160 weighted averaging chunks, preserving final partial sample, without full Web Audio decoding; existing rates and fallback retained. ID7 +1,0 preliminary. Five focused regression cases; exact CI pending, local full runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open. No new permissions, schema, queue, protocol or dependency. 80/20; personal devices excluded.
+
 - [Build-626](https://github.com/BauRP/project-revival-kit/actions/runs/48916201874) exact parent `a625c665d4aeec2d677e0aa04107a6b60ff3c67a` completed/success; ID5 +0,1, ID20 +0,5, ID10 +0,5 confirmed, already included. A/B/E package: scheduled writes revalidate active runtime at actual IndexedDB admission and CAS callback; transfer revokes pending expiry marker, preview reconciliation, support handoff and batch mutations, preserving committed work and retained schedules. ID4 +1,2 preliminary. Newly committed local history-protection records restored into an existing chat wake normal readiness publication, without re-announcing unchanged records or granting send permission. ID20 +0,3 preliminary (99,8%, remaining release criterion not waived). Private speech fetch consumes and clears exclusively owned streamed audio chunks after copy, failure or cancellation; oversized/rejected body is cancelled early, default shared producer data remains untouched. ID7 +0,9 preliminary. Four unit regressions and one real IndexedDB integration extension; exact new CI pending, local full runner unavailable. ID3/6 stay 99,9%, autonomous closed-WebView outbound and full cross-store recovery remain open, real KK speech fixture remains open. No new durable queue/schema/wire/permissions. 80/20; personal devices excluded.
 
 - [Build-625](https://github.com/BauRP/project-revival-kit/actions/runs/48853533840) exact parent `2e87ef93b0e22e469b6ef1817d778f003a467f5c` completed/success; ID5 +0,2, ID15 +0,6, ID9 +1,0 confirmed, already included. Bug-fix B/C/A package: Dexie restore publishes actual added-contact membership after commit, alongside existing revocation signals; no notification for existing or rejected restore. ID10 +0,5 preliminary. History protection recovery captures bounded page peer membership before worker admission, and passes the original active guard to publication; remove/re-add revokes waiting old work. ID20 +0,5 preliminary. Native inbox snapshot expiration by elapsed clock before timer callback now retains fresh wake, deadline starts before bridge admission; ID5 +0,1 preliminary. Two unit regressions and one actual IndexedDB integration extension; exact new CI pending, local runner unavailable. ID3/6 stay 99,9%, no cross-store atomicity or autonomous closed-WebView outbound claim; KK audio fixture still open. No new queue/schema/wire/permissions. Personal-device checks excluded.
@@ -92,7 +94,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-626 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-627 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -107,19 +109,19 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,8%** · 🟩 +0,3% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,8%** · 0 (Build-627 подтвердил +0,3%)
 
 **6. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-626 подтвердил +0,1%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **89,8%** · 🟩 +1,2% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **89,8%** · 0 (Build-627 подтвердил +1,2%)
 
-**8. Разрешения Android**  
+**8. Уведомления**  
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,0%** · 🟩 +0,6% (предв.)
+
+**9. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
-
-**9. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,4%** · 0 (Build-622 подтвердил +0,8%)
 
 **10. Локальная БД и ключи**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **73,0%** · 0 (Build-624 подтвердил +0,6%)
@@ -128,7 +130,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,5%** · 0 (Build-620 подтвердил +0,5%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **69,2%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,2%** · 🟩 +1,0% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
@@ -154,9 +156,15 @@
 **20. Жалобы и модерация** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
 
-<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 17, 8, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
+<!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 10, 9, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-626) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +1,2, ID20 +0,3, ID7 +0,9 п.п. (предв.); предыдущие приросты подтверждены Build-626 и повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-627) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,6, ID7 +1,0 п.п. (предв.); предыдущие приросты подтверждены Build-627 и повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-12 — своевременные уведомления и прямой WAV 44,1 кГц
+
+- A: bounded initial read-only notification admission; generic title on optional metadata failure, final live privacy check retained. ID8 +0,6 preliminary.
+- E: direct 44.1 kHz mono/stereo PCM16 path with exact 441:160 phase and bounded weighted sample conversion. ID7 +1,0 preliminary.
+- Five regression cases, exact CI pending; prior Build-627 success. No local full runner.
 
 ## 2026-12-12 — границы отложенной отправки, восстановление защиты и очистка аудио
 

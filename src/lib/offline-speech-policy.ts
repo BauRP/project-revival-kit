@@ -120,15 +120,15 @@ export function appendSpeechPreview(previous:string,segment:string):string {
   return next;
 }
 
-/** Direct PCM16 view for mono/stereo RIFF/WAVE at an integer multiple
- * of the recognizer rate. Nonmatching formats retain Web Audio fallback. */
-export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;channels:1|2;rate:16000|32000|48000}|null{
+/** Direct PCM16 view for mono/stereo RIFF/WAVE at 16/32/44.1/48 kHz.
+ * Nonmatching formats retain Web Audio fallback. */
+export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;channels:1|2;rate:16000|32000|44100|48000}|null{
   if(buffer.byteLength<12)return null;
   const view=new DataView(buffer);
   const four=(offset:number)=>view.getUint32(offset,false);
   if(four(0)!==0x52494646 || four(8)!==0x57415645)return null;
   if(view.getUint32(4,true)!==buffer.byteLength-8)throw new Error("Invalid WAV length");
-  let channels:1|2|undefined,rate:16000|32000|48000|undefined,pcm:Uint8Array|undefined;
+  let channels:1|2|undefined,rate:16000|32000|44100|48000|undefined,pcm:Uint8Array|undefined;
   let chunks=0,offset=12;
   while(offset<buffer.byteLength){
     if(++chunks>4096 || offset+8>buffer.byteLength)throw new Error("Invalid WAV chunk");
@@ -139,7 +139,7 @@ export function directSpeechWaveFrames(buffer:ArrayBuffer):{pcm:Uint8Array;chann
       if(channels||size<16)throw new Error("Invalid WAV format");
       const count=view.getUint16(start+2,true),sampleRate=view.getUint32(start+4,true);
       if(view.getUint16(start,true)!==1 || (count!==1&&count!==2) ||
-         (sampleRate!==16000&&sampleRate!==32000&&sampleRate!==48000) || view.getUint16(start+14,true)!==16)return null;
+         (sampleRate!==16000&&sampleRate!==32000&&sampleRate!==44100&&sampleRate!==48000) || view.getUint16(start+14,true)!==16)return null;
       if(view.getUint32(start+8,true)!==sampleRate*2*count||view.getUint16(start+12,true)!==2*count)
         throw new Error("Invalid WAV PCM format");
       channels=count;rate=sampleRate;
@@ -187,4 +187,29 @@ export function downsampleSpeechWaveChunk(bytes:Uint8Array,channels:1|2,ratio:2|
     dest.setInt16(i*2,Math.round(sum/((end-start)*channels)),true);
   }
   return out;
+}
+
+
+/** 44.1 kHz PCM to 16 kHz using exact 441:160 sample-time units.
+ * Non-final callers pass whole 441-frame groups to preserve phase.
+ * The final partial sample averages only available input. */
+export function resampleSpeech44100Chunk(bytes:Uint8Array,channels:1|2):Uint8Array{
+  if((channels!==1&&channels!==2)||!bytes.length||bytes.length%(channels*2)!==0)
+    throw new Error("Invalid 44.1 kHz speech PCM");
+  const frames=bytes.length/(channels*2),duration=frames*160;
+  const count=Math.ceil(duration/441);
+  if(count*2>STT_CHUNK_BYTES)throw new Error("Speech output chunk too large");
+  const source=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  const output=new Uint8Array(count*2),dest=new DataView(output.buffer);
+  for(let i=0;i<count;i++){
+    const start=i*441,end=Math.min(duration,start+441);
+    let sum=0;
+    for(let frame=Math.floor(start/160);frame<Math.ceil(end/160);frame++){
+      const weight=Math.min(end,(frame+1)*160)-Math.max(start,frame*160);
+      for(let channel=0;channel<channels;channel++)
+        sum+=source.getInt16((frame*channels+channel)*2,true)*weight;
+    }
+    dest.setInt16(i*2,Math.round(sum/((end-start)*channels)),true);
+  }
+  return output;
 }

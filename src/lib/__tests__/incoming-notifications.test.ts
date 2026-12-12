@@ -225,3 +225,50 @@ it("does not show or retain a notification for an already read incoming message"
     await receive(message);expect(calls.notify).toHaveBeenCalledOnce();
   }finally{stop();}
 });
+
+
+describe("bounded incoming notification admission", () => {
+  it("never posts on a stalled initial privacy read or its late success", async () => {
+    vi.useFakeTimers();
+    const stop = startIncomingNotificationMonitor(self);
+    let resolve!: (value: P2PMessage) => void;
+    calls.message.mockImplementationOnce(() => new Promise<P2PMessage>(done => { resolve = done; }));
+    try {
+      const pending = receive(message);
+      await vi.advanceTimersByTimeAsync(5000);
+      await pending;
+      expect(calls.notify).not.toHaveBeenCalled();
+      resolve(message);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.notify).not.toHaveBeenCalled();
+    } finally { stop(); vi.useRealTimers(); }
+  });
+  it("uses a generic name when optional contact metadata stalls and ignores its late reply", async () => {
+    vi.useFakeTimers();
+    const stop = startIncomingNotificationMonitor(self);
+    let resolve!: (value: {friendName:string}) => void;
+    calls.meta.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    try {
+      const pending = receive(message);
+      await vi.advanceTimersByTimeAsync(5000);
+      await pending;
+      expect(calls.notify).toHaveBeenCalledExactlyOnceWith("Trivo Chat", "test text", expect.any(Object), expect.any(Function));
+      resolve({friendName:"Late private name"});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls.notify).toHaveBeenCalledOnce();
+    } finally { stop(); vi.useRealTimers(); }
+  });
+  it("does not post an expired message after waiting for optional metadata", async () => {
+    vi.useFakeTimers();
+    const stop = startIncomingNotificationMonitor(self);
+    try {
+      const expiring = {...message, deleteAt: Date.now()+1000};
+      calls.message.mockResolvedValue(expiring);
+      calls.meta.mockImplementationOnce(() => new Promise(() => {}));
+      const pending = receive(expiring);
+      await vi.advanceTimersByTimeAsync(5000);
+      await pending;
+      expect(calls.notify).not.toHaveBeenCalled();
+    } finally { stop(); vi.useRealTimers(); }
+  });
+});
