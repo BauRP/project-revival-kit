@@ -133,6 +133,38 @@ function fitsCompoundFileHeader(header:Uint8Array,size:number):boolean{
   return true;
 }
 
+/** Check every complete top-level box header available in the bounded
+ * prefix, not just the first atom. Skip payload by declared extent; do
+ * not parse nested boxes, decode media or allocate based on file sizes. */
+function fitsIsoBmffPrefix(header:Uint8Array,size:number):boolean{
+  const view=new DataView(header.buffer,header.byteOffset,header.byteLength);
+  let at=0;
+  while(at<size){
+    const remaining=size-at;
+    if(remaining<8)return false;
+    if(at+8>header.length)return true;
+    const type=view.getUint32(at+4),length=view.getUint32(at);
+    const uuid=type===0x75756964,ftyp=type===0x66747970;
+    let base=8,extent=length;
+    if(length===1){
+      base=16;
+      if(remaining<base)return false;
+      if(at+base>header.length)return true;
+      extent=view.getUint32(at+8)*0x100000000+view.getUint32(at+12);
+    }else if(length===0){
+      if(ftyp)return false;
+      extent=remaining;
+    }
+    const minimum=base+(uuid?16:ftyp?8:0);
+    if(!Number.isSafeInteger(extent)||extent<minimum||extent>remaining)return false;
+    at+=extent;
+    // Further headers may be beyond the fixed prefix. They are not claimed
+    // verified; only the visible extents and actual file bounds are known.
+    if(at>header.length)return at===size||size-at>=8;
+  }
+  return true;
+}
+
 function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
@@ -230,6 +262,7 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
       if (header.length < 8) return false;
       const type = ascii(4, 4);
       if (!["ftyp", "moov", "mdat", "free", "skip", "wide"].includes(type)) return false;
+      if(sizeBytes!==undefined&&!fitsIsoBmffPrefix(header,sizeBytes))return false;
       const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
       const size = view.getUint32(0);
       // A zero-size box extends to EOF; ftyp needs an explicit major brand

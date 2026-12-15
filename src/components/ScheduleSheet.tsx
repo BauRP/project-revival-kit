@@ -92,25 +92,32 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
     if (!open) return;
     let live = true;
     setLoading(true); setListError(null); setEntries([]);setRecipientState("unknown");
-    void Promise.all([listChatSchedules(chatId,page*30),getScheduledRecipientState(chatId)]).then(([result,state])=>{
-      if (!live) return;
-      setRecipientState(state);
+    const current = () => live && scope.current.open && scope.current.chatId === chatId;
+    // Reading the recipient is only an advisory retry hint. It must never
+    // block the independent list or the user's right to cancel a schedule.
+    void getScheduledRecipientState(chatId).then(state => {
+      if (current()) setRecipientState(state);
+    }).catch(() => { if (current()) setRecipientState("unknown"); });
+    void listChatSchedules(chatId,page*30).then(result => {
+      if (!current()) return;
       setEntries(result.entries); setTotal(result.total);
       if (page > 0 && page * 30 >= result.total) setPage(Math.max(0, Math.ceil(result.total / 30) - 1));
-    }).catch(() => { if (live) setListError("read"); }).finally(() => { if (live) setLoading(false); });
+    }).catch(() => { if (current()) setListError("read"); }).finally(() => { if (current()) setLoading(false); });
     return () => { live = false; };
   }, [open, chatId, page, revision]);
   const cancelEntry = async (entry: ScheduledDisplayEntry) => {
     if (cancelBusy.current || entry.chatId !== chatId) return;
+    const epoch = batchEpoch.current;
+    const current = () => batchEpoch.current === epoch && scope.current.open && scope.current.chatId === entry.chatId;
     cancelBusy.current = true; setCancelling(entry.id); setListError(null);
     try {
       const cancelled = await cancelChatSchedule(entry);
-      if (!scope.current.open || scope.current.chatId !== entry.chatId) return;
+      if (!current()) return;
       if (!cancelled) setListError("gone");
       setEntries(old => old.filter(row => row.id !== entry.id));
       refresh(v => v + 1);
     } catch {
-      if (scope.current.open && scope.current.chatId === entry.chatId) setListError("cancel");
+      if (current()) setListError("cancel");
     }
     finally { cancelBusy.current = false; setCancelling(null); }
   };
@@ -137,14 +144,16 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
   };
   const retryEntry = async (entry: ScheduledDisplayEntry) => {
     if (cancelBusy.current || entry.chatId !== chatId || !entry.canRetrySooner || recipientState!=="available") return;
+    const epoch = batchEpoch.current;
+    const current = () => batchEpoch.current === epoch && scope.current.open && scope.current.chatId === entry.chatId;
     cancelBusy.current = true; setCancelling(entry.id); setListError(null);
     try {
       const changed = await retryChatSchedule(entry);
-      if (!scope.current.open || scope.current.chatId !== entry.chatId) return;
+      if (!current()) return;
       if (!changed) setListError("retryUnavailable");
       else refresh(v => v + 1);
     } catch {
-      if (scope.current.open && scope.current.chatId === entry.chatId) setListError("retryFailed");
+      if (current()) setListError("retryFailed");
     } finally { cancelBusy.current = false; setCancelling(null); }
   };
   const [custom, setCustom] = useState("");
@@ -159,6 +168,8 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
       setSaveError(localeCopy.future);
       return;
     }
+    const epoch = batchEpoch.current;
+    const current = () => batchEpoch.current === epoch && scope.current.open && scope.current.chatId === chatId;
     saveBusy.current = true;
     setSaving(true);
     setSaveError(null);
@@ -166,13 +177,12 @@ const ScheduleSheet = ({ open, chatId, canCreate, onClose, onConfirm }: Schedule
       // The text must be encrypted and durably written BEFORE the sheet
       // closes and implies that a send is scheduled.
       await onConfirm(ts);
-      if (scope.current.open && scope.current.chatId === chatId) {
+      if (current()) {
         setCustom("");
         onClose();
       }
     } catch (error) {
-      if (scope.current.open && scope.current.chatId === chatId)
-        setSaveError(localeCopy.saveFailed);
+      if (current()) setSaveError(localeCopy.saveFailed);
     } finally {
       saveBusy.current = false;
       setSaving(false);

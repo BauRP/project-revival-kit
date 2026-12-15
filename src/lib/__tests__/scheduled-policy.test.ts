@@ -711,3 +711,18 @@ it("keeps the newest timer planner after an earlier read fails",async()=>{
   expect(obsolete).not.toHaveBeenCalled();expect(latest).toHaveBeenCalledOnce();
   await expect(reader.request(async()=>{throw Error("unrecovered");})).rejects.toThrow("unrecovered");
 });
+
+
+it("keeps the scheduled management retry hint unknown on a stalled or late privacy read",async()=>{
+  vi.useFakeTimers();
+  let resolve!:(value:boolean)=>void;
+  try{
+    const result=readScheduledRecipientState(()=>new Promise<boolean>(done=>{resolve=done;}));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await result).toBe("unknown");
+    resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await result).toBe("unknown");
+    expect(await readScheduledRecipientState(async()=>undefined as unknown as boolean)).toBe("unknown");
+  }finally{vi.useRealTimers();}
+});

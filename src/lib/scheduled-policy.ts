@@ -561,8 +561,16 @@ export class ScheduledRuntimeAdmission {
 export type ScheduledRecipientState="available"|"paused"|"unknown";
 /** A management hint, never authority to bypass the actual send check. */
 export async function readScheduledRecipientState(check:()=>Promise<boolean>):Promise<ScheduledRecipientState>{
-  try{return await check()===true?"available":"paused";}
-  catch{return "unknown";}
+  const budget=5000,deadline=performance.now()+budget;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    return await Promise.race([
+      Promise.resolve().then(check).then((allowed):ScheduledRecipientState=>
+        performance.now()>=deadline?"unknown":allowed===true?"available":allowed===false?"paused":"unknown"),
+      new Promise<ScheduledRecipientState>(resolve=>{timer=setTimeout(()=>resolve("unknown"),budget);}),
+    ]);
+  }catch{return "unknown";}
+  finally{if(timer!==undefined)clearTimeout(timer);}
 }
 
 /** Serialize read-only timer planning. Bursts of edits, registration and

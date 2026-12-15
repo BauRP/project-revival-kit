@@ -691,3 +691,24 @@ it("walks every bounded ZIP central record, not just the first signature",async(
   const wrongOffset=second.slice();new DataView(wrongOffset.buffer).setUint32(42,62,true);
   expect(await scan(wrongOffset)).toBe(false);
 });
+
+
+it("checks subsequent ISO BMFF box extents inside the bounded file prefix",async()=>{
+  const atom=(size:number,type:string,payload=0)=>{
+    const data=new Uint8Array(8+payload);
+    new DataView(data.buffer).setUint32(0,size);
+    data.set(new TextEncoder().encode(type),4);return data;
+  };
+  const first=atom(16,"ftyp",8);
+  const scan=async(...parts:Uint8Array[])=>(await inspectAttachmentBlob("video.mp4","video/mp4",
+    new Blob(parts.map(part=>part.slice().buffer as ArrayBuffer)))).safe;
+  expect(await scan(first,atom(12,"mdat",4))).toBe(true);
+  expect(await scan(first,atom(0,"mdat",4))).toBe(true);
+  expect(await scan(first,atom(100,"mdat",4))).toBe(false);
+  expect(await scan(first,atom(4,"free"))).toBe(false);
+  expect(await scan(first,atom(1,"mdat",4))).toBe(false);
+  expect(await scan(first,atom(8,"uuid"))).toBe(false);
+  expect(await scan(first,new Uint8Array(3))).toBe(false);
+  const huge=atom(4096,"mdat",4088);
+  expect(await scan(first,huge,atom(8,"free"))).toBe(true);
+});
