@@ -81,14 +81,17 @@ export class PeerRetrySelection {
  * rereads the durable row and uses the authoritative per-frame send gate. */
 export class PeerRetryWindow {
   private readonly cursors = new Map<string, PeerRetryItem>();
-  clear(): void { this.cursors.clear(); }
+  private generation=0;
+  clear(): void { this.generation++;this.cursors.clear(); }
   select(peer:string):PeerRetrySelection{
     return new PeerRetrySelection(this.cursors.get(peer));
   }
   async run(peer: string, queue: readonly PeerRetryItem[], active: () => boolean,
     attempt: (item: PeerRetryItem) => Promise<OutboxAttemptOutcome>,
     report: () => void): Promise<void> {
-    if (!active()) return;
+    const generation=this.generation;
+    const current=()=>active()&&generation===this.generation;
+    if (!current()) return;
     const sorted = [...queue].sort(compareRetryItems);
     const previous = this.cursors.get(peer);
     const start = previous ? sorted.findIndex(item => compareRetryItems(item, previous) > 0) : 0;
@@ -96,20 +99,20 @@ export class PeerRetryWindow {
     let examined = 0, charged = 0;
     let last: PeerRetryItem | undefined;
     for (let i = index; i < sorted.length; i++) {
-      if (!active()) return;
+      if (!current()) return;
       const item = sorted[i];
       examined++;
       last = item;
       try {
         const outcome = await attempt(item);
-        if (!active()) return;
+        if (!current()) return;
         if (shouldStopPeerDrain(outcome)) {
           this.cursors.delete(peer);
           return; // genuine network failure: preserve normal peer backoff
         }
         if (outcome !== "skipped") charged++;
       } catch {
-        if (!active()) return;
+        if (!current()) return;
         // A failed local check/result write is not proof of a network
         // failure. Charge it conservatively but let other frames advance.
         charged++;
@@ -127,7 +130,7 @@ export class PeerRetryWindow {
         return;
       }
     }
-    if (active()) this.cursors.delete(peer);
+    if (current()) this.cursors.delete(peer);
   }
 }
 

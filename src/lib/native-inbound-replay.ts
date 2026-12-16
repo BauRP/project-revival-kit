@@ -14,6 +14,7 @@ export class NativeInboundReplay {
   private generation = 0;
   private offset = 0;
   private flight: Promise<void> | null = null;
+  private flightGeneration = -1;
   private pendingRead:Promise<{entries:NativeInboundEntry[]}>|null=null;
   private wakeGeneration: number | null = null;
   private continuation:ReturnType<typeof setTimeout>|undefined;
@@ -24,10 +25,8 @@ export class NativeInboundReplay {
     this.enabled = true;
     this.generation++;
     this.offset = 0;
-    // A restart can occur while a revoked generation is still completing
-    // its durable commit. Retain one fresh pass even if callers use run()
-    // rather than an explicit arrival wake.
-    if(this.flight)this.wakeGeneration=this.generation;
+    // Starting alone does not authorize replay. A new poll or explicit
+    // arrival must request work for this generation.
   }
 
   stop(): void {
@@ -79,13 +78,17 @@ export class NativeInboundReplay {
 
   run(): Promise<void> {
     if (!this.enabled) return Promise.resolve();
-    if (this.flight) return this.flight;
+    if (this.flight) {
+      if(this.flightGeneration!==this.generation)this.wakeGeneration=this.generation;
+      return this.flight;
+    }
     this.cancelContinuation();
     const generation = this.generation;
     let more=false;
     const drainGeneration = async (revision: number): Promise<void> => {
       const active = () => this.enabled && this.generation === revision;
       if (!active()) return;
+      this.flightGeneration=revision;
       if (this.wakeGeneration === revision) this.wakeGeneration = null;
       more=false;
       more=await this.drain(active);
@@ -107,10 +110,12 @@ export class NativeInboundReplay {
         throw firstError;
       }
     });
+    this.flightGeneration=generation;
     this.flight = task;
     const finish=()=>{
       if(this.flight!==task)return;
       this.flight=null;
+      this.flightGeneration=-1;
       // A wake during the second pass or a productive full budget must
       // not wait for the periodic poll. Yield between bounded flights.
       if(this.enabled&&(this.wakeGeneration===this.generation||more))this.continueSoon();

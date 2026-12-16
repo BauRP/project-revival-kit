@@ -239,3 +239,21 @@ it("withdraws a browser notification whose original retention expires during fin
     expect(close).toHaveBeenCalledOnce();
   }finally{await clearPrivateNotifications();vi.useRealTimers();}
 });
+
+
+it("preserves the incoming event's original elapsed expiry in the posted browser alert",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  vi.setSystemTime(10000);
+  const close=vi.fn();
+  vi.stubGlobal("document",new EventTarget());vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification{static permission="granted";close=close;}
+  vi.stubGlobal("Notification",AllowedNotification);vi.stubGlobal("localStorage",{getItem:()=>null});
+  const stop=startNativeNotificationRecovery();
+  try{
+    const expires=performance.now()+1000;
+    await vi.advanceTimersByTimeAsync(500);vi.setSystemTime(5000);
+    await notifyIncomingMessage("Peer","Private",{expiresAt:11000,elapsedExpiresAt:expires},async()=>({}));
+    await vi.advanceTimersByTimeAsync(499);expect(close).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);expect(close).toHaveBeenCalledOnce();
+  }finally{stop();await clearPrivateNotifications();vi.useRealTimers();}
+});

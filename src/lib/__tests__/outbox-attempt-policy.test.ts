@@ -123,3 +123,19 @@ it("defers local socket refusal for one peer without changing other peers or the
   expect(admission.allowed("a",2201)).toBe(true);
   expect(admission.allowed("a",NaN)).toBe(false);
 });
+
+
+it("does not let an old retry page advance a reset fairness cursor after a late attempt",async()=>{
+  const gate=new PeerRetryWindow(),rows=queueItems(70);
+  let release!:(outcome:"skipped")=>void;
+  const seen:string[]=[];
+  const old=gate.run("peer",rows,()=>true,async item=>{
+    seen.push(item.id);
+    return item.id==="63"?new Promise<"skipped">(done=>{release=done;}):"skipped";
+  },()=>{});
+  for(let i=0;i<100&&!release;i++)await Promise.resolve();
+  expect(seen).toHaveLength(64);
+  gate.clear();release("skipped");await old;
+  const next=gate.select("peer");for(const row of rows)next.offer(row);
+  expect(next.items()[0].id).toBe("0");
+});

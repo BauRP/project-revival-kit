@@ -5,6 +5,9 @@ export interface NotificationPolicyInput {
   blocked?: boolean;
   silent?: boolean;
   expiresAt?: number;
+  /** Process-local retention bound from the initial authenticated event.
+   * Never persisted, sent over the wire or used to extend wall expiry. */
+  elapsedExpiresAt?: number;
 }
 export function shouldNotifyChat(input: NotificationPolicyInput, now: number = Date.now()): boolean {
   if (input.enabled !== true || !Number.isSafeInteger(now) || now < 0) return false;
@@ -127,11 +130,12 @@ export function watchNotificationExpiry(deadline:number, wake:()=>void, captured
 /** An unavailable or stalled read is not permission to retain a preview.
  * This bounds read-only privacy checks, never abandons an OS write. */
 export const POSTED_NOTIFICATION_CHECK_MS=5_000;
-export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>,deadline?:number):Promise<boolean>{
+export async function checkPostedNotificationPrivacy(check:()=>Promise<boolean>,deadline?:number,capturedElapsed?:number):Promise<boolean>{
   let timer:ReturnType<typeof setTimeout>|undefined;
   if(deadline!==undefined&&(!Number.isSafeInteger(deadline)||deadline<=Date.now()))return false;
-  const elapsedDeadline=performance.now()+Math.min(POSTED_NOTIFICATION_CHECK_MS,
-    deadline===undefined?POSTED_NOTIFICATION_CHECK_MS:Math.max(0,deadline-Date.now()));
+  const elapsedDeadline=Math.min(capturedElapsed??Infinity,performance.now()+Math.min(POSTED_NOTIFICATION_CHECK_MS,
+    deadline===undefined?POSTED_NOTIFICATION_CHECK_MS:Math.max(0,deadline-Date.now())));
+  if(!(performance.now()<elapsedDeadline))return false;
   const current=()=>performance.now()<elapsedDeadline&&
     (deadline===undefined||Date.now()<deadline);
   const wait=Math.max(0,elapsedDeadline-performance.now());

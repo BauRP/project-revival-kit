@@ -241,3 +241,19 @@ it("bounds a stalled read-only native snapshot and rejects a late successful res
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+
+it("bounds final notification checks by the original elapsed retention after clock rollback",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  try{
+    vi.setSystemTime(10000);
+    const check=vi.fn(()=>new Promise<boolean>(()=>{}));
+    const expires=performance.now()+1000;
+    await vi.advanceTimersByTimeAsync(500);vi.setSystemTime(5000);
+    const pending=checkPostedNotificationPrivacy(check,11000,expires);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await pending).toBe(false);expect(check).toHaveBeenCalledOnce();
+    expect(await checkPostedNotificationPrivacy(check,11000,expires)).toBe(false);
+    expect(check).toHaveBeenCalledOnce();
+  }finally{vi.useRealTimers();}
+});

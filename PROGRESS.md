@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-634](https://github.com/BauRP/project-revival-kit/actions/runs/49726845162) exact parent `afbb4a7140716c98b24d5579738566622018beca` failed one native inbox regression (1213/1214 unit tests passed; audit green; Android not reached). Correct runtime semantics: restart alone does not request work; ordinary run in a newer generation retains a fresh wake behind an old flight; explicit wake unchanged. Existing regression retained unmodified. [Build-633](https://github.com/BauRP/project-revival-kit/actions/runs/49725803939) success confirms ID4 +0,6 and ID16 +1,1 already included. ID5 +0,1 and ID8 +0,7 remain preliminary, not re-awarded. A package: carry original incoming elapsed expiry into notification admission and actual posted timer, shorten final privacy read to that bound and track native expiry even without a separate recheck. ID8 +0,5 preliminary. Reset revokes old peer fairness cursor updates, no new sender; ID5 remains 99,9 preliminary, no additional increment. Three regression cases; full local runner unavailable, exact new CI pending. Autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No schema/wire/dependency/permission changes. 80/20; personal devices excluded.
+
 - [Build-633](https://github.com/BauRP/project-revival-kit/actions/runs/49725803939) exact parent `d356276cfdeea0ed80acbe3b5749b7006a2c87aa` in_progress at entry; ID4 +0,6 and ID16 +1,1 remain preliminary, not re-awarded. A package: notification expiry captured before initial asynchronous preview preparation and OS admission, original elapsed deadline survives clock rollback, final browser withdrawal and posted expiry retain that deadline. ID8 +0,7 preliminary. Native encrypted inbound replay start retains a fresh generation wake when old commit is still tracked, even with ordinary polling instead of explicit arrival; ID5 +0,1 preliminary. B/C integration: history queue compaction verifies active admission before/after retirement, reaction legacy ID repair checks current membership after asynchronous reads; no separate percentage for these small guards. Three regression cases; exact new CI pending, local full runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new durable sender, schema, permission, dependency or wire format. 80/20; personal devices excluded.
 
 - [Build-632](https://github.com/BauRP/project-revival-kit/actions/runs/49717207368) exact parent `ba1ee3865c68f8630d87edfe89ed8557b6330f91` completed/success; CI source fix and ID5 +0,1, ID14 +0,7, ID11 +0,9, ID7 +1,0 confirmed, already included. A/F package: optional cover traffic now bounds peer membership/privacy reads independently of queue reads, holds a stalled read until actual settlement and rejects elapsed-late permission before the timer callback; current session, reachability and transport priority remain required. ID16 +1,1 preliminary. Scheduled local support response uses elapsed deadline before and after asynchronous completion and refuses cancelled admission before the existing atomic history write; no new sender or rollback after commit. ID4 +0,6 preliminary. Two targeted regression cases added; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No schema, wire, permission or dependency changes. 80/20; personal devices excluded.
@@ -106,7 +108,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-632 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-633 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -127,10 +129,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 🟩 +0,1% (предв.)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **91,2%** · 🟩 +0,6% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **91,2%** · 0 (Build-633 подтвердил +0,6%)
 
 **8. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,7%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **77,2%** · 🟩 +0,5% (предв.; предыдущие +0,7 ожидают CI)
 
 **9. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -160,7 +162,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 0 (Build-610 подтвердил +1,8%)
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **26,8%** · 🟩 +1,1% (предв.)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **26,8%** · 0 (Build-633 подтвердил +1,1%)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -170,7 +172,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-632) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,1, ID8 +0,7 п.п. (предв.); ID4 +0,6 и ID16 +1,1 ожидают CI 633/потомка, повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-633) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID8 +0,5 п.п. (предв.); ID5 +0,1 и ID8 +0,7 из Build-634 остаются предварительными, ID4/16 подтверждены Build-633, повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-16 — исправление restart и перенос исходного срока уведомления
+
+- A: ordinary poll after restart requests fresh inbox work; passive start alone does not; existing regression preserved.
+- A: transfer original process-local expiry from incoming event through OS admission, privacy wait and actual expiry; ID8 +0,5 preliminary. Reset invalidates old fairness cursor work, no new increment for ID5.
+- Three targeted regression cases; Build-634 1213/1214 passed, one failure addressed; Build-633 success; exact new CI pending.
 
 ## 2026-12-16 — неизменяемый срок уведомления и восстановление native inbox
 

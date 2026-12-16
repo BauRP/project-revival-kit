@@ -331,7 +331,9 @@ export async function notifyIncomingMessage(
     return;
   }
   const revision = notificationRevision;
-  const elapsedExpiry=captureNotificationExpiry(policy.expiresAt);
+  const localExpiry=captureNotificationExpiry(policy.expiresAt);
+  const elapsedExpiry=localExpiry===undefined?undefined:
+    Math.min(localExpiry,policy.elapsedExpiresAt??Infinity);
   const unexpired=()=>notificationExpiryCurrent(policy.expiresAt,elapsedExpiry);
   // Separate tray-wide ownership from admission. A concurrent withdrawal
   // failure revokes admission but does not itself own other posted alerts.
@@ -343,7 +345,7 @@ export async function notifyIncomingMessage(
       shouldNotifyChat({enabled:true,expiresAt:policy.expiresAt}) &&
       shouldNotifyChat({...current,enabled:preference("trivo-notifications", true)});
   };
-  if (!shouldNotifyChat({ ...policy, enabled: preference("trivo-notifications", true) })) return;
+  if (!unexpired() || !shouldNotifyChat({ ...policy, enabled: preference("trivo-notifications", true) })) return;
   if (!isNative()) {
     // Browser notifications are best-effort UI side effects, not delivery or
     // persistence of the message itself. An unavailable or revoked browser
@@ -351,7 +353,7 @@ export async function notifyIncomingMessage(
     try {
       if (typeof window === "undefined" || !("Notification" in window) ||
           Notification.permission !== "granted") return;
-      if (!await checkPostedNotificationPrivacy(allowedNow,policy.expiresAt) ||
+      if (!await checkPostedNotificationPrivacy(allowedNow,policy.expiresAt,elapsedExpiry) ||
           !stillCurrent() || Notification.permission !== "granted") return;
       const hidePreview = preference("trivo-hide-content", true);
       const { title: safeTitle, body: safeBody } =
@@ -379,7 +381,7 @@ export async function notifyIncomingMessage(
         try {
           allowed = await checkPostedNotificationPrivacy(async()=>await allowedNow() &&
             Notification.permission === "granted" &&
-            (hidePreview || !preference("trivo-hide-content", true)),policy.expiresAt);
+            (hidePreview || !preference("trivo-hide-content", true)),policy.expiresAt,elapsedExpiry);
         } catch { /* fail closed */ }
         if ((!allowed || !stillCurrent()) && ownsWithdrawal() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
@@ -406,7 +408,7 @@ export async function notifyIncomingMessage(
     const admitted=await checkPostedNotificationPrivacy(async()=>{
       const permission=await LocalNotifications.checkPermissions();
       return permission.display==="granted" && stillCurrent() && await allowedNow();
-    },policy.expiresAt);
+    },policy.expiresAt,elapsedExpiry);
     if (!admitted || !stillCurrent()) return;
     const hidePreview = preference("trivo-hide-content", true);
     const { title: safeTitle, body: safeBody } =
@@ -444,10 +446,10 @@ export async function notifyIncomingMessage(
           const permission = await LocalNotifications.checkPermissions();
           return permission.display === "granted" && await allowedNow() &&
             (hidePreview || !preference("trivo-hide-content", true));
-        },policy.expiresAt);
+        },policy.expiresAt,elapsedExpiry);
       } catch { /* fail closed */ }
       if ((!allowed || !stillCurrent()) && ownsWithdrawal()) await withdrawNativeNotification(id);
-      else if (allowed && stillCurrent() && recheck && nativePrivacyOwners > 0) {
+      else if (allowed && stillCurrent() && nativePrivacyOwners > 0 && (recheck || policy.expiresAt!==undefined)) {
         nativePrivacyChecks.set(id, async () => await allowedNow() &&
           (hidePreview || !preference("trivo-hide-content", true)));
         trackExpiry(id,policy.expiresAt,elapsedExpiry);

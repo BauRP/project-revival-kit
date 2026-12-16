@@ -77,7 +77,7 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       return {
         mutedUntil: prefs.mutedUntil, blocked: prefs.blocked,
         silent: stored.silent as boolean | undefined,
-        ...(typeof stored.deleteAt==="number"?{expiresAt:stored.deleteAt}:{}),
+        ...(typeof stored.deleteAt==="number"?{expiresAt:stored.deleteAt,elapsedExpiresAt:elapsedExpiry}:{}),
       };
     };
     try {
