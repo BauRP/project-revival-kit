@@ -396,6 +396,7 @@ function coverTransportIdle(): boolean {
     outboxFlights.size, dispatchInFlight.size, blobRequests.size, false);
 }
 const coverIdleReader=new CoverIdleReader();
+const coverPeerReader=new CoverIdleReader();
 function coverQueueIdle():Promise<boolean>{
   return coverIdleReader.read(readCoverQueueIdle);
 }
@@ -434,16 +435,11 @@ export async function onionSendCoverFrame(active: () => boolean = () => true): P
   const candidates = coverPeerCandidates(
     [...reachability.keys()].filter(onionIsConnectedTo), owner,
     crypto.getRandomValues(new Uint32Array(1))[0]);
-  const allowed = async (peer: string) => {
-    try {
-      return permitted() && onionIsConnectedTo(peer) &&
-        await hasActiveProfileContact(peer) &&
-        chatAllowsOutbound(await getChatPreferences(peer)) &&
-        permitted() && onionIsConnectedTo(peer);
-    } catch {
-      return false;
-    }
-  };
+  const allowed = (peer: string) => coverPeerReader.read(async current => {
+    const eligible=()=>current()&&permitted()&&onionIsConnectedTo(peer);
+    return eligible() && await hasActiveProfileContact(peer) &&
+      eligible() && chatAllowsOutbound(await getChatPreferences(peer)) && eligible();
+  });
   for (const peer of candidates) {
     if (!permitted()) return false;
     if (!await allowed(peer)) continue;

@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-632](https://github.com/BauRP/project-revival-kit/actions/runs/49717207368) exact parent `ba1ee3865c68f8630d87edfe89ed8557b6330f91` completed/success; CI source fix and ID5 +0,1, ID14 +0,7, ID11 +0,9, ID7 +1,0 confirmed, already included. A/F package: optional cover traffic now bounds peer membership/privacy reads independently of queue reads, holds a stalled read until actual settlement and rejects elapsed-late permission before the timer callback; current session, reachability and transport priority remain required. ID16 +1,1 preliminary. Scheduled local support response uses elapsed deadline before and after asynchronous completion and refuses cancelled admission before the existing atomic history write; no new sender or rollback after commit. ID4 +0,6 preliminary. Two targeted regression cases added; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No schema, wire, permission or dependency changes. 80/20; personal devices excluded.
+
 - [Build-631](https://github.com/BauRP/project-revival-kit/actions/runs/49708872297) exact parent `fe740b53963f4e5e1ed89b6adf2eaf681026c7b6` failed at bundled speech fixture preparation: all three models verified, unrelated Microsoft APT source returned HTTP 403, espeak-ng absent; Android build/smoke/publish not reached. ID5 +0,1, ID14 +0,7, ID11 +0,9 remain preliminary, not re-awarded. Fix CI package installation to use the runner's official Ubuntu sources only for the required espeak-ng dependency, retaining authenticated APT, explicit failure and mandatory speech fixtures. E package: direct mono/stereo PCM16 WAV at 22.05/24 kHz now uses bounded exact fractional-rate resampling to 16 kHz and phase-aligned one-second chunks, retaining 44.1 kHz compatibility and all other paths. ID7 +1,0 preliminary. Three focused test cases; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. No new runtime dependency, permission, schema or queue. 80/20; personal devices excluded.
 
 - [Build-630](https://github.com/BauRP/project-revival-kit/actions/runs/49702383975) exact parent `814772859a21d3fdf969e04c0eb45db8ff4beb1d` completed/success; ID20 +0,1, ID10 +0,6, ID9 +0,8 confirmed, already included. A/B/C package: encrypted live inbox recovery now revokes pending page reads and cursor updates on explicit reset, rejects invalid/non-advancing pages without mutating rows. ID5 +0,1 preliminary. One-time viewing revokes the preparation lease on failed/timed-out native flag admission, refuses elapsed-late success and skips native enable if cancelled before admission; original native cleanup fence retained. ID14 +0,7 preliminary. Reaction recovery captures canonical page membership before workers start and retains that lease through row read and handoff; immediate broadcast captures before identity lookup. Revoked old operations cannot re-enter after removal/re-add; independent current peers continue. ID11 +0,9 preliminary. Five focused regression cases; exact new CI pending, full local runner unavailable. ID3/6 stay 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new durable store, wire, permissions or dependency. 80/20; personal devices excluded.
@@ -102,7 +104,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-630 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-632 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -120,10 +122,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,9%** · 0 (Build-630 подтвердил +0,1%)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 🟩 +0,1% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 (Build-632 подтвердил +0,1%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **90,6%** · 0 (Build-629 подтвердил +0,8%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **91,2%** · 🟩 +0,6% (предв.)
 
 **8. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,0%** · 0 (Build-628 подтвердил +0,6%)
@@ -135,13 +137,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **73,0%** · 0 (Build-624 подтвердил +0,6%)
 
 **11. Одноразовые вложения**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 🟩 +0,7% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 0 (Build-632 подтвердил +0,7%)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 🟩 +1,0% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 0 (Build-632 подтвердил +1,0%)
 
 **13. Реакции**  
-`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **62,6%** · 🟩 +0,9% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **62,6%** · 0 (Build-632 подтвердил +0,9%)
 
 **14. Проверка файлов**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **60,0%** · 0 (Build-630 подтвердил +0,8%)
@@ -156,7 +158,7 @@
 `▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **32,5%** · 0 (Build-610 подтвердил +1,8%)
 
 **18. Маскировка трафика**  
-`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **25,7%** · 0 (Build-608 подтвердил +0,7%)
+`▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **26,8%** · 🟩 +1,1% (предв.)
 
 **19. Постквантовое шифрование** (на паузе)  
 `▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱▱` **0%** · 0
@@ -166,7 +168,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-630) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID7 +1,0 п.п. (предв.); ID5 +0,1, ID14 +0,7, ID11 +0,9 остаются предварительными после Build-631 failure, повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-632) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,6, ID16 +1,1 п.п. (предв.); предыдущие приросты подтверждены Build-632, повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-16 — ограничение допуска cover и отложенного ответа
+
+- F: independent bounded peer authorization and queue read, elapsed deadline rejects stale optional traffic admission. ID16 +1,1 preliminary.
+- A: scheduled support elapsed response deadline and cancellation fence before existing history transaction. ID4 +0,6 preliminary.
+- Two regression cases, Build-632 success, exact new CI pending.
 
 ## 2026-12-16 — восстановление сборки и прямой PCM 22,05/24 кГц
 

@@ -158,12 +158,14 @@ export class CoverIdleReader {
     if(this.inFlight)return false;
     this.inFlight=true;
     let allowed=true;
+    const deadline=performance.now()+this.timeoutMs;
+    const current=()=>allowed&&performance.now()<deadline;
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const task=Promise.resolve().then(()=>work(()=>allowed));
+    const task=Promise.resolve().then(()=>current()?work(current):false);
     void task.then(()=>{this.inFlight=false;},()=>{this.inFlight=false;});
     try{
       return await Promise.race([
-        task.then(result=>allowed&&result===true,()=>false),
+        task.then(result=>current()&&result===true,()=>false),
         new Promise<boolean>(resolve=>{
           timer=setTimeout(()=>{allowed=false;resolve(false);},this.timeoutMs);
         }),

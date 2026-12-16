@@ -8,6 +8,11 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Ограничение допуска cover и отложенного ответа (2026-12-16)
+
+- Optional cover peer permission reads now have an independent single-flight five-second budget, and both idle and peer readers enforce monotonic elapsed deadlines even if timeout callbacks are delayed. Stalled reads cannot accumulate or grant late permission. Existing budget, real traffic priority, session and reachability checks unchanged.
+- Scheduled local support rejects elapsed-late responses and checks the cancellation signal with the existing runtime guard before history admission. Committed durable effects remain authoritative; no additional sender or storage change.
+
 ### Восстановление сборки и прямой PCM 22,05/24 кГц (2026-12-16)
 
 - CI speech fixture generation installs espeak-ng only from the runner's official Ubuntu sources when absent; authenticated repository verification and failure gates remain enabled. No system source mutation, no skipped fixture.

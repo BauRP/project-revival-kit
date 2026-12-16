@@ -447,9 +447,14 @@ export async function boundedScheduledSupportReply(
   let abort: (() => void) | undefined;
   const cancelled = () => new DOMException("Scheduled support cancelled", "AbortError");
   if (signal?.aborted) throw cancelled();
+  const deadline=performance.now()+timeoutMs;
+  const check=()=>{
+    if(signal?.aborted)throw cancelled();
+    if(performance.now()>=deadline)throw new Error("Scheduled support response timed out");
+  };
   try {
-    return await Promise.race([
-      Promise.resolve().then(() => { if (signal?.aborted) throw cancelled(); return reply(); }),
+    const result=await Promise.race([
+      Promise.resolve().then(() => {check();return reply();}).then(value=>{check();return value;}),
       new Promise<never>((_, reject) => {
         abort = () => reject(cancelled());
         signal?.addEventListener("abort",abort,{once:true});
@@ -457,6 +462,8 @@ export async function boundedScheduledSupportReply(
         timer = setTimeout(() => reject(new Error("Scheduled support response timed out")), timeoutMs);
       }),
     ]);
+    check();
+    return result;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
     if (abort) signal?.removeEventListener("abort",abort);

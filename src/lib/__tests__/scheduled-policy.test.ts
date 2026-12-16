@@ -726,3 +726,17 @@ it("keeps the scheduled management retry hint unknown on a stalled or late priva
     expect(await readScheduledRecipientState(async()=>undefined as unknown as boolean)).toBe("unknown");
   }finally{vi.useRealTimers();}
 });
+
+
+it("does not accept a scheduled reply after its elapsed deadline when the timer is delayed",async()=>{
+  const now=vi.spyOn(performance,"now").mockReturnValue(1000);
+  let finish!:(value:string)=>void;
+  try{
+    const pending=boundedScheduledSupportReply(()=>new Promise<string>(done=>{finish=done;}),100);
+    const rejected=expect(pending).rejects.toThrow("timed out");
+    await Promise.resolve();
+    now.mockReturnValue(1101);finish("late response");
+    await rejected;
+    await expect(boundedScheduledSupportReply(async()=>"current",100)).resolves.toBe("current");
+  }finally{now.mockRestore();}
+});

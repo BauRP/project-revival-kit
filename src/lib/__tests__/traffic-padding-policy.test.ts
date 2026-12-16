@@ -182,3 +182,21 @@ it("bounds cover-only reads without creating duplicate native work or admitting 
     expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
 });
+
+
+it("rejects elapsed-late cover authorization even before the timer callback and preserves read ownership",async()=>{
+  const now=vi.spyOn(performance,"now").mockReturnValue(1000);
+  const reader=new CoverIdleReader(100);
+  let finish!:(value:boolean)=>void,guard=()=>true;
+  try{
+    const pending=reader.read(current=>{
+      guard=current;return new Promise<boolean>(done=>{finish=done;});
+    });
+    await Promise.resolve();
+    now.mockReturnValue(1101);
+    expect(guard()).toBe(false);
+    expect(await reader.read(async()=>true)).toBe(false);
+    finish(true);expect(await pending).toBe(false);
+    expect(await reader.read(async()=>true)).toBe(true);
+  }finally{now.mockRestore();}
+});

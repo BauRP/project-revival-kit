@@ -26,7 +26,8 @@ export async function finishScheduledSupport(
 ): Promise<P2PMessage[] | null> {
   if (!isLocalSupportPeer(item.chatId)) throw new Error("Not the local support chat");
   validateScheduledItem(item);
-  if (!active()) return null;
+  const current=()=>active()&&!signal?.aborted;
+  if (!current()) return null;
   const self = await ensureLocalIdentity();
   const replyId = await scheduledSupportReplyId(item.id);
   if (replyId === item.id) throw new Error("Scheduled support reply ID collision");
@@ -40,6 +41,7 @@ export async function finishScheduledSupport(
       replyDeleted:hasStoredDeletedMessageMarker(replyMarker),userFrame,replyFrame};
   });
   const before = await read();
+  if (!current()) return null;
   if (before.userDeleted) return [];
   if (before.userFrame || before.replyFrame) throw new Error("Local support conflicts with a Tor frame");
   if (!before.user && (before.reply || before.replyDeleted))
@@ -55,7 +57,7 @@ export async function finishScheduledSupport(
   if (!before.reply && !before.replyDeleted) {
     if (!admission) return null;
     await assertTextHandoffAllowed(admission);
-    if (!active()) return null;
+    if (!current()) return null;
     let lang:BotLang|undefined;
     try {const value=localStorage.getItem("app-language");if(value==="ru"||value==="en")lang=value;} catch {}
     let text:string;
@@ -72,11 +74,11 @@ export async function finishScheduledSupport(
     preparedReply=await prepareMessageBody(reply);
     await assertTextHandoffAllowed(admission);
   }
-  if (!active()) return null;
+  if (!current()) return null;
   const committed=await dxdb.transaction("rw",[dxdb.messages,dxdb.lifecycle,dxdb.outbox],async()=>{
     const latest=await read();
     if (latest.userDeleted) return [];
-    if (!active()) throw new Error("Scheduled support stopped");
+    if (!current()) throw new Error("Scheduled support stopped");
     if (latest.userFrame || latest.replyFrame ||
         !exact(before.user,latest.user) || !exact(before.reply,latest.reply) ||
         before.replyDeleted!==latest.replyDeleted)
@@ -87,6 +89,7 @@ export async function finishScheduledSupport(
       throw new Error("Unexpected local support delivery status");
     if ((!latest.user && preparedUser) || (preparedReply && !latest.reply && !latest.replyDeleted))
       assertScheduledCommitDue(item.scheduledAt);
+    if (!current()) throw new Error("Scheduled support stopped");
     if (!latest.user && preparedUser) await dxdb.messages.add(preparedUser);
     if (preparedReply && !latest.reply && !latest.replyDeleted) await dxdb.messages.add(preparedReply);
     const result=[{...user,status:latest.user?.status??user.status}];
