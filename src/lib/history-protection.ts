@@ -17,7 +17,7 @@ import { watchTransportResume } from "./transport-startup";
 import { removedContactKey, hasStoredContactRevocation } from "./contact-removal-policy";
 import { getChatPreferences, chatAllowsOutbound } from "./chat-preferences";
 import { KeyedSerialQueue } from "./keyed-serial-queue";
-import { readHistoryProtectionAuthority, recoverHistoryProtectionPage, VisibleHistoryProtection } from "./history-protection-policy";
+import { readHistoryProtectionAuthority, recoverHistoryProtectionPage, VisibleHistoryProtection, publishCurrentHistoryChoice } from "./history-protection-policy";
 
 export interface HistoryProtectionState {
   enabled: boolean;
@@ -138,20 +138,21 @@ async function historyPeerAllowed(peer:string):Promise<boolean>{
   return !hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) &&
     chatAllowsOutbound(await getChatPreferences(peer));
 }
-async function publishHistoryProtection(peer: string, state: HistoryProtectionState, permitted: () => boolean = () => true): Promise<void> {
+async function publishHistoryProtection(peer: string, state: HistoryProtectionState, permitted: () => boolean = () => true, deduplicate = false): Promise<void> {
   const flight=membershipFlights.capture(peer);
   const active=()=>flight.active()&&permitted();
   try {
     await publishQueue.run(peer, async () => {
-      if (!active() || !await historyPeerAllowed(peer)) return;
-      const current = await getLocalHistoryProtection(peer);
-      if (!active() || current.updatedAt !== state.updatedAt || current.enabled !== state.enabled) return;
-      await onionSendDispatch(peer, {
-        type: "history_protection",
-        id: crypto.randomUUID(),
-        enabled: state.enabled,
-        updatedAt: state.updatedAt,
-      }, true, active);
+      await publishCurrentHistoryChoice(state,active,()=>historyPeerAllowed(peer),
+        ()=>getLocalHistoryProtection(peer),deduplicate?()=>reconnectGate.claim(peer,state.updatedAt,Date.now()):undefined,
+        async()=>{
+          await onionSendDispatch(peer, {
+            type: "history_protection",
+            id: crypto.randomUUID(),
+            enabled: state.enabled,
+            updatedAt: state.updatedAt,
+          }, true, active);
+        });
     });
   } finally {flight.release();}
 }
@@ -165,13 +166,7 @@ onionOnConnectionChange((peer, connected) => {
       if(!scope.active() || !await historyPeerAllowed(peer) || !scope.active())return;
       const state = await getLocalHistoryProtection(peer);
       if (!scope.active() || state.updatedAt === 0) return;
-      const claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
-      if(!claim)return;
-      try { await publishHistoryProtection(peer, state, scope.active); }
-      catch (error) {
-        claim.failed();
-        if(scope.active())throw error;
-      }
+      await publishHistoryProtection(peer, state, scope.active, true);
     } catch(error) {
       if(scope.active()&&scope.owner)recoverOnReady.requestRetry(scope.owner);
       if(scope.active())throw error;
@@ -194,14 +189,9 @@ const recoverOnReady = createProfileRecovery(async (self, epochActive) => {
     if (!active() || !rows.length) break;
     after = rows[rows.length - 1].key;
     failed += await recoverHistoryProtectionPage(rows,self,isValidOnion,async (peer,state,current) => {
-      let claim:ReturnType<ProfileReconnectGate["claim"]>=null;
       try {
-        if (!current() || !await historyPeerAllowed(peer) || !current()) return;
-        claim=reconnectGate.claim(peer,state.updatedAt,Date.now());
-        if(!claim)return;
-        await publishHistoryProtection(peer,state,current);
+        await publishHistoryProtection(peer,state,current,true);
       } catch (error) {
-        claim?.failed();
         if(current()){
           publicationFailed++;
           throw error;
@@ -231,7 +221,10 @@ subscribeContactMembershipChanges(({peer,added})=>{
   remoteProtectionViews.refresh(peer);
   if(added)recoverOnReady.requestCurrent();
 });
-subscribeOutboundPermissionChanges(recoverOnReady.requestCurrent);
+subscribeOutboundPermissionChanges(()=>{
+  reconnectGate.reset();
+  recoverOnReady.requestCurrent();
+});
 subscribeRestoredHistoryProtection(recoverOnReady.requestCurrent);
 
 const localProtectionViews=new VisibleHistoryProtection(getLocalHistoryProtection,

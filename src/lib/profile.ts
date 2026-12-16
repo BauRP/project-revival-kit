@@ -478,7 +478,10 @@ subscribeContactMembershipChanges(({peer,added})=>{
       void hydrateRemoteProfile(peer).catch(()=>console.warn("[profile] re-added contact hydration deferred"));
   }
 });
-subscribeOutboundPermissionChanges(recoverProfileOnReady.requestCurrent);
+subscribeOutboundPermissionChanges(()=>{
+  profileReconnectGate.reset();
+  recoverProfileOnReady.requestCurrent();
+});
 
 onionRegisterIncomingListener((payload) => {
   if (payload.type !== "profile_update") return;

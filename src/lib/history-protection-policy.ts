@@ -183,3 +183,27 @@ export class VisibleHistoryProtection<T> {
   }
   refreshAll():void{for(const peer of this.lanes.keys())this.refresh(peer);}
 }
+
+
+/** Admit the reconnect cooldown only inside the serialized publisher, after
+ * current permission and the exact durable choice are verified. A skipped
+ * publication must not suppress a subsequent explicit unblock recovery. */
+export async function publishCurrentHistoryChoice(
+  expected:{enabled:boolean;updatedAt:number},active:()=>boolean,
+  allowed:()=>Promise<boolean>,read:()=>Promise<{enabled:boolean;updatedAt:number}>,
+  claim:(()=>{failed:()=>void}|null)|undefined,publish:()=>Promise<void>,
+):Promise<boolean>{
+  if(!active()||!await allowed()||!active())return false;
+  const current=await read();
+  if(!active()||current.enabled!==expected.enabled||current.updatedAt!==expected.updatedAt||
+      !await allowed()||!active())return false;
+  const owned=claim?.();
+  if(claim&&!owned)return false;
+  try{
+    await publish();
+    return true;
+  }catch(error){
+    owned?.failed();
+    throw error;
+  }
+}

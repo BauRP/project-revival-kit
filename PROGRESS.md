@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-629](https://github.com/BauRP/project-revival-kit/actions/runs/49469638545) exact parent `a6183772235ea1d3bd44f284944f5af040084029` completed/success; ID4 +0,8 and ID9 +0,8 confirmed, already included. B/C/F package: history-protection recovery now claims reconnect suppression only inside serialized publication after exact current choice and repeated permission checks; skipped or failed queue admission cannot suppress a new eligible recovery. Explicit committed outbound permission wake clears profile/history advisory cooldown and requests existing authorized recovery (no new sender). ID20 +0,1 preliminary, ID10 +0,6 preliminary. Actual-size EBML WebM/Matroska attachment validation checks known header extent, bounded child sizes and complete visible DocType, without segment/codec parsing or claiming full-file verification. ID9 +0,8 preliminary. Three focused regression cases added; exact new CI pending, full local runner unavailable. ID3/6 stay 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new schema, queue, protocol, permission or dependency. 80/20; personal devices excluded.
+
 - [Build-628](https://github.com/BauRP/project-revival-kit/actions/runs/48970980976) exact parent `4cafad75eabb96718a4e6ec7a122573fea2b72ce` completed/success; ID8 +0,6 and ID7 +1,0 confirmed, already included. A/F package: scheduled management loads durable rows independently of recipient privacy hint, so cancellation stays available while retry remains disabled on unknown permission; hint has five-second monotonic read-only deadline, and individual save/retry/cancel callbacks cannot update a reopened panel from a previous session. ID4 +0,8 preliminary. Actual-size ISO BMFF (MP4/M4A/MOV/3GP) validation now walks subsequent top-level box extents visible in the bounded prefix, including extended and UUID header sizes; rejects impossible/truncated boxes without decoding or claiming whole-file verification. ID9 +0,8 preliminary. Two targeted regression cases added; exact new CI pending. Local checkout blocked by DNS, full local tests unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open. No storage, permissions, protocol, dependency or durable queue change. 80/20; personal devices excluded.
 
 - [Build-627](https://github.com/BauRP/project-revival-kit/actions/runs/48921046472) exact parent `15eba46004ad022692e38bb09bc67e21d56c1381` completed/success (audit/build/API29/33/35/publish, 394s jobs span). ID4 +1,2, ID20 +0,3, ID7 +0,9 confirmed, already included. A/E package: initial workspace notification privacy reads use existing five-second monotonic read-only deadline; unavailable contact metadata falls back to generic app name; expiry/teardown checked before admission, final native/browser privacy recheck unchanged. ID8 +0,6 preliminary. Local mono/stereo 44.1 kHz PCM16 WAV uses direct phase-aligned bounded 441:160 weighted averaging chunks, preserving final partial sample, without full Web Audio decoding; existing rates and fallback retained. ID7 +1,0 preliminary. Five focused regression cases; exact CI pending, local full runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and actual KK fixture remain open. No new permissions, schema, queue, protocol or dependency. 80/20; personal devices excluded.
@@ -96,7 +98,7 @@
 
 ## Актуальный график направлений
 
-> Подтверждённая историческая инженерная оценка **99,8%**, Build-628 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
+> Подтверждённая историческая инженерная оценка **99,8%**, Build-629 success. Предварительно **99,8%**, без нового общего начисления; exact CI текущего пакета ожидается. Оценка не среднее и не доказательство готовности к выпуску; 16 направлений остаются активными. Реальный прирост отражён в затронутом направлении.
 
 **1. 🟢 Память и медиа**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰` **100%** · 0
@@ -111,13 +113,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 0 (Build-600/601 подтвердили +0,2%)
 
 **5. Защита истории переписки**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,8%** · 0 (Build-627 подтвердил +0,3%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,9%** · 🟩 +0,1% (предв.)
 
 **6. Фоновый Tor**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,7%** · 0 (Build-626 подтвердил +0,1%)
 
 **7. Отложенная отправка**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **90,6%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **90,6%** · 0 (Build-629 подтвердил +0,8%)
 
 **8. Уведомления**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,0%** · 0 (Build-628 подтвердил +0,6%)
@@ -138,10 +140,10 @@
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **61,7%** · 0 (Build-616 подтвердил +1,8%)
 
 **14. Проверка файлов**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **59,2%** · 🟩 +0,8% (предв.)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **60,0%** · 🟩 +0,8% (предв.)
 
 **15. Синхронизация профилей**  
-`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **58,7%** · 0 (Build-626 подтвердил +0,5%)
+`▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **59,3%** · 🟩 +0,6% (предв.)
 
 **16. Статус Tor**  
 `▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱` **56,8%** · 0 (Build-625 подтвердил +0,6%)
@@ -160,7 +162,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-628) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,8, ID9 +0,8 п.п. (предв.); предыдущие приросты подтверждены Build-628 и повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-629) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID20 +0,1, ID10 +0,6, ID9 +0,8 п.п. (предв.); предыдущие приросты подтверждены Build-629 и повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-16 — восстановление публикации после разрешения и проверка EBML
+
+- B/C: exact durable choice and current permission before history reconnect claim; explicit outbound permission wake resets advisory history/profile cooldown. ID20 +0,1, ID10 +0,6 preliminary.
+- F: actual EBML header extent and visible child/DocType validation. ID9 +0,8 preliminary.
+- Three focused regression cases, Build-629 success, exact new CI pending.
 
 ## 2026-12-15 — независимое управление расписанием и проверка ISO BMFF
 

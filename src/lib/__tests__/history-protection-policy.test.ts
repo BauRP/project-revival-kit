@@ -225,3 +225,30 @@ it("revokes a waiting history publication when membership changes before its wor
     async(peer,_state,current)=>{if(current())sent.push(peer);},()=>true,1,peer=>membership.capture(peer));
   expect(sent).toEqual(["a","c","b"]);
 });
+
+
+import { publishCurrentHistoryChoice } from "../history-protection-policy";
+import { ProfileReconnectGate } from "../profile-sync-policy";
+it("does not consume history publication cooldown on a blocked or obsolete choice",async()=>{
+  const gate=new ProfileReconnectGate(),choice={enabled:true,updatedAt:12};
+  const send=vi.fn(async()=>{});
+  const claim=()=>gate.claim("peer",12,1000);
+  let checks=0;
+  expect(await publishCurrentHistoryChoice(choice,()=>true,async()=>++checks===1,
+    async()=>choice,claim,send)).toBe(false);
+  expect(await publishCurrentHistoryChoice(choice,()=>true,async()=>true,
+    async()=>({...choice,enabled:false}),claim,send)).toBe(false);
+  expect(await publishCurrentHistoryChoice(choice,()=>true,async()=>true,
+    async()=>choice,claim,send)).toBe(true);
+  expect(await publishCurrentHistoryChoice(choice,()=>true,async()=>true,
+    async()=>choice,claim,send)).toBe(false);
+  expect(send).toHaveBeenCalledOnce();
+});
+it("releases a failed sealed history publication for immediate recovery",async()=>{
+  const gate=new ProfileReconnectGate(),choice={enabled:false,updatedAt:12};
+  const claim=()=>gate.claim("peer",12,1000);
+  const run=(publish:()=>Promise<void>)=>publishCurrentHistoryChoice(choice,()=>true,
+    async()=>true,async()=>choice,claim,publish);
+  await expect(run(async()=>{throw Error("queue unavailable");})).rejects.toThrow("queue unavailable");
+  expect(await run(async()=>{})).toBe(true);
+});

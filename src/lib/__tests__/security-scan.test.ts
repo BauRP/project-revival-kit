@@ -712,3 +712,21 @@ it("checks subsequent ISO BMFF box extents inside the bounded file prefix",async
   const huge=atom(4096,"mdat",4088);
   expect(await scan(first,huge,atom(8,"free"))).toBe(true);
 });
+
+
+it("validates actual WebM and Matroska EBML header lengths and document types",async()=>{
+  const make=(type:string)=>{
+    const name=new TextEncoder().encode(type);
+    return new Uint8Array([0x1a,0x45,0xdf,0xa3,0x80+3+name.length,
+      0x42,0x82,0x80+name.length,...name,0x18,0x53,0x80,0x67,0xff]);
+  };
+  const scan=async(data:Uint8Array)=>(await inspectAttachmentBlob("video.webm","video/webm",
+    new Blob([data.slice().buffer as ArrayBuffer]))).safe;
+  expect(await scan(make("webm"))).toBe(true);
+  expect(await scan(make("matroska"))).toBe(true);
+  expect(await scan(make("fake"))).toBe(false);
+  const unknown=make("webm");unknown[4]=255;expect(await scan(unknown)).toBe(false);
+  const truncated=make("webm");truncated[4]=0xfe;expect(await scan(truncated)).toBe(false);
+  const child=make("webm");child[7]=0x89;expect(await scan(child)).toBe(false);
+  expect(await scan(make("webm").slice(0,12))).toBe(false);
+});

@@ -165,6 +165,54 @@ function fitsIsoBmffPrefix(header:Uint8Array,size:number):boolean{
   return true;
 }
 
+/** EBML variable-length size, with all-ones unknown size represented
+ * separately. Never allocate or seek based on an unbounded integer. */
+function ebmlSize(bytes:Uint8Array,at:number):{width:number;value:number;unknown:boolean}|null{
+  if(at>=bytes.length||bytes[at]===0)return null;
+  let mask=128,width=1;
+  while(!(bytes[at]&mask)){mask>>=1;width++;}
+  if(at+width>bytes.length)return null;
+  let value=bytes[at]&(mask-1),unknown=value===mask-1;
+  for(let i=1;i<width;i++){
+    value=value*256+bytes[at+i];
+    unknown=unknown&&bytes[at+i]===255;
+  }
+  return {width,value,unknown};
+}
+/** Validate the actual EBML header extent and its bounded child records.
+ * The EBML header itself must have a known size, and a complete visible
+ * header must identify WebM or Matroska. No segment/codec decoding. */
+function fitsEbmlHeader(bytes:Uint8Array,size:number):boolean{
+  const length=ebmlSize(bytes,4);
+  if(!length||length.unknown||!Number.isSafeInteger(length.value)||length.value===0)return false;
+  const end=4+length.width+length.value;
+  if(end>size||size-end<5)return false;
+  let at=4+length.width,documentType=false;
+  while(at<end){
+    if(at>=bytes.length)return true; // outside the bounded prefix
+    let mask=128,width=1;
+    if(bytes[at]===0)return false;
+    while(!(bytes[at]&mask)){mask>>=1;width++;}
+    if(width>4||at+width>=end)return false;
+    if(at+width>=bytes.length)return end>bytes.length;
+    const type=width===2&&bytes[at]===0x42&&bytes[at+1]===0x82;
+    const child=ebmlSize(bytes,at+width);
+    if(!child)return end>bytes.length&&bytes[at+width]!==0;
+    if(child.unknown||!Number.isSafeInteger(child.value))return false;
+    const start=at+width+child.width,next=start+child.value;
+    if(next>end)return false;
+    if(type){
+      if(documentType||!(child.value===4||child.value===8))return false;
+      if(next>bytes.length)return true;
+      const name=String.fromCharCode(...bytes.subarray(start,next));
+      if(name!=="webm"&&name!=="matroska")return false;
+      documentType=true;
+    }
+    at=next;
+  }
+  return documentType;
+}
+
 function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): boolean {
   const ascii = (at: number, length: number) =>
     String.fromCharCode(...header.subarray(at, at + length));
@@ -282,7 +330,8 @@ function matchesFamily(family: Family, header: Uint8Array, sizeBytes?: number): 
     }
     case "ebml":
       return header.length >= 4 && header[0] === 0x1a && header[1] === 0x45 &&
-        header[2] === 0xdf && header[3] === 0xa3;
+        header[2] === 0xdf && header[3] === 0xa3 &&
+        (sizeBytes===undefined||fitsEbmlHeader(header,sizeBytes));
     case "mpeg":
       if (ascii(0, 3) === "ID3") return header.length >= 10 &&
         (sizeBytes===undefined || validId3Prefix(header,sizeBytes));
