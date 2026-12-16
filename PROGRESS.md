@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-633](https://github.com/BauRP/project-revival-kit/actions/runs/49725803939) exact parent `d356276cfdeea0ed80acbe3b5749b7006a2c87aa` in_progress at entry; ID4 +0,6 and ID16 +1,1 remain preliminary, not re-awarded. A package: notification expiry captured before initial asynchronous preview preparation and OS admission, original elapsed deadline survives clock rollback, final browser withdrawal and posted expiry retain that deadline. ID8 +0,7 preliminary. Native encrypted inbound replay start retains a fresh generation wake when old commit is still tracked, even with ordinary polling instead of explicit arrival; ID5 +0,1 preliminary. B/C integration: history queue compaction verifies active admission before/after retirement, reaction legacy ID repair checks current membership after asynchronous reads; no separate percentage for these small guards. Three regression cases; exact new CI pending, local full runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new durable sender, schema, permission, dependency or wire format. 80/20; personal devices excluded.
+
 - [Build-632](https://github.com/BauRP/project-revival-kit/actions/runs/49717207368) exact parent `ba1ee3865c68f8630d87edfe89ed8557b6330f91` completed/success; CI source fix and ID5 +0,1, ID14 +0,7, ID11 +0,9, ID7 +1,0 confirmed, already included. A/F package: optional cover traffic now bounds peer membership/privacy reads independently of queue reads, holds a stalled read until actual settlement and rejects elapsed-late permission before the timer callback; current session, reachability and transport priority remain required. ID16 +1,1 preliminary. Scheduled local support response uses elapsed deadline before and after asynchronous completion and refuses cancelled admission before the existing atomic history write; no new sender or rollback after commit. ID4 +0,6 preliminary. Two targeted regression cases added; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No schema, wire, permission or dependency changes. 80/20; personal devices excluded.
 
 - [Build-631](https://github.com/BauRP/project-revival-kit/actions/runs/49708872297) exact parent `fe740b53963f4e5e1ed89b6adf2eaf681026c7b6` failed at bundled speech fixture preparation: all three models verified, unrelated Microsoft APT source returned HTTP 403, espeak-ng absent; Android build/smoke/publish not reached. ID5 +0,1, ID14 +0,7, ID11 +0,9 remain preliminary, not re-awarded. Fix CI package installation to use the runner's official Ubuntu sources only for the required espeak-ng dependency, retaining authenticated APT, explicit failure and mandatory speech fixtures. E package: direct mono/stereo PCM16 WAV at 22.05/24 kHz now uses bounded exact fractional-rate resampling to 16 kHz and phase-aligned one-second chunks, retaining 44.1 kHz compatibility and all other paths. ID7 +1,0 preliminary. Three focused test cases; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. No new runtime dependency, permission, schema or queue. 80/20; personal devices excluded.
@@ -122,13 +124,13 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱` **99,9%** · 0 (Build-630 подтвердил +0,1%)
 
 **6. Фоновый Tor**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,8%** · 0 (Build-632 подтвердил +0,1%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱` **99,9%** · 🟩 +0,1% (предв.)
 
 **7. Отложенная отправка**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱` **91,2%** · 🟩 +0,6% (предв.)
 
 **8. Уведомления**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,0%** · 0 (Build-628 подтвердил +0,6%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **76,7%** · 🟩 +0,7% (предв.)
 
 **9. Разрешения Android**  
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱` **75,7%** · 0 (Build-605 подтвердил +1,4%)
@@ -168,7 +170,14 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-632) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID4 +0,6, ID16 +1,1 п.п. (предв.); предыдущие приросты подтверждены Build-632, повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-632) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,1, ID8 +0,7 п.п. (предв.); ID4 +0,6 и ID16 +1,1 ожидают CI 633/потомка, повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-16 — неизменяемый срок уведомления и восстановление native inbox
+
+- A: capture elapsed expiry before preview preparation and retain it across native/browser admission, final recheck and posted expiry. ID8 +0,7 preliminary.
+- A: native inbox restart retains a fresh wake behind revoked in-flight commit, including ordinary poll. ID5 +0,1 preliminary.
+- B/C: current-generation guards before/after history compaction and before legacy reaction repair/dispatch. Integration without additional progress.
+- Three targeted regression cases; Build-633 pending at entry, exact new CI pending.
 
 ## 2026-12-16 — ограничение допуска cover и отложенного ответа
 

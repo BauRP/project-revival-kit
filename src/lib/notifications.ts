@@ -7,7 +7,7 @@ import {
 } from "@/lib/translation-config";
 import { isNative } from "@/lib/platform";
 import { isStorageAvailable } from "@/lib/safe-storage";
-import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, checkPostedNotificationPrivacy, visitPostedAlerts, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
+import { safeNotificationText, shouldNotifyChat, nextLocalNotificationId, notificationPreferenceUnavailable, readNotificationPreference, currentNotificationLanguage, NATIVE_TRAY_CLEANUP_KEY, NATIVE_TRAY_OWNER_KEY, storedTrayCleanupRequired, watchNotificationExpiry, captureNotificationExpiry, notificationExpiryCurrent, checkPostedNotificationPrivacy, visitPostedAlerts, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
 
 import { publishPrivacyChange, subscribePrivacyChanges } from "./privacy-change-signal";
 
@@ -52,7 +52,7 @@ function forgetExpiry(key:number|Notification):void {
   expiryWatches.get(key)?.();
   expiryWatches.delete(key);
 }
-function trackExpiry(key:number|Notification,deadline:number|undefined):void {
+function trackExpiry(key:number|Notification,deadline:number|undefined,elapsed?:number):void {
   forgetExpiry(key);
   if(deadline===undefined)return;
   expiryWatches.set(key,watchNotificationExpiry(deadline,()=>{
@@ -70,7 +70,7 @@ function trackExpiry(key:number|Notification,deadline:number|undefined):void {
       browserNotifications.delete(key);
       try{key.close();}catch{/* already closed */}
     }
-  }));
+  },elapsed));
 }
 function clearExpiryWatches():void {
   for(const stop of expiryWatches.values())stop();
@@ -331,10 +331,12 @@ export async function notifyIncomingMessage(
     return;
   }
   const revision = notificationRevision;
+  const elapsedExpiry=captureNotificationExpiry(policy.expiresAt);
+  const unexpired=()=>notificationExpiryCurrent(policy.expiresAt,elapsedExpiry);
   // Separate tray-wide ownership from admission. A concurrent withdrawal
   // failure revokes admission but does not itself own other posted alerts.
   const ownsWithdrawal = () => revision === notificationRevision && !clearingNotifications;
-  const stillCurrent = () => !notificationAdmissionClosed && ownsWithdrawal() && (!isNative() || !trayCleanupRequired());
+  const stillCurrent = () => !notificationAdmissionClosed && ownsWithdrawal() && (!isNative() || !trayCleanupRequired()) && unexpired();
   const allowedNow = async (): Promise<boolean> => {
     const current = recheck ? await recheck() : policy;
     return stillCurrent() && current !== null &&
@@ -372,14 +374,14 @@ export async function notifyIncomingMessage(
           }
         }
       }
-      if (stillCurrent()) {
+      if (ownsWithdrawal()) {
         let allowed = false;
         try {
           allowed = await checkPostedNotificationPrivacy(async()=>await allowedNow() &&
             Notification.permission === "granted" &&
             (hidePreview || !preference("trivo-hide-content", true)),policy.expiresAt);
         } catch { /* fail closed */ }
-        if (!allowed && stillCurrent() && typeof notification.close === "function") {
+        if ((!allowed || !stillCurrent()) && ownsWithdrawal() && typeof notification.close === "function") {
           browserNotifications.delete(notification);
           browserPrivacyChecks.delete(notification);
           forgetExpiry(notification);
@@ -388,7 +390,7 @@ export async function notifyIncomingMessage(
             browserNotifications.has(notification)) {
           browserPrivacyChecks.set(notification, async () => await allowedNow() &&
             (hidePreview || !preference("trivo-hide-content", true)));
-          trackExpiry(notification,policy.expiresAt);
+          trackExpiry(notification,policy.expiresAt,elapsedExpiry);
         }
       }
     } catch (error) {
@@ -448,7 +450,7 @@ export async function notifyIncomingMessage(
       else if (allowed && stillCurrent() && recheck && nativePrivacyOwners > 0) {
         nativePrivacyChecks.set(id, async () => await allowedNow() &&
           (hidePreview || !preference("trivo-hide-content", true)));
-        trackExpiry(id,policy.expiresAt);
+        trackExpiry(id,policy.expiresAt,elapsedExpiry);
         if (nativePrivacyChecks.size > 128) {
           const oldest = nativePrivacyChecks.keys().next().value;
           if (oldest !== undefined) {

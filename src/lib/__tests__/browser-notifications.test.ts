@@ -218,3 +218,24 @@ it("does not post a browser alert after its initial durable privacy read times o
     expect(shown).not.toHaveBeenCalled();
   }finally{vi.useRealTimers();}
 });
+
+
+it("withdraws a browser notification whose original retention expires during final admission despite clock rollback",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  vi.setSystemTime(10000);
+  const close=vi.fn();
+  vi.stubGlobal("window",{Notification:true});
+  class AllowedNotification {static permission="granted";close=close;}
+  vi.stubGlobal("Notification",AllowedNotification);
+  vi.stubGlobal("localStorage",{getItem:()=>null});
+  let finish!:(value:{})=>void;
+  const recheck=vi.fn().mockResolvedValueOnce({}).mockImplementationOnce(()=>new Promise(done=>{finish=done;}));
+  try{
+    const pending=notifyIncomingMessage("Peer","Private",{expiresAt:11000},recheck);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.setSystemTime(5000);
+    await vi.advanceTimersByTimeAsync(500);
+    finish({});await pending;
+    expect(close).toHaveBeenCalledOnce();
+  }finally{await clearPrivateNotifications();vi.useRealTimers();}
+});

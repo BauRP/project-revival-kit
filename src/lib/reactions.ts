@@ -236,6 +236,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
           current.data.reactorId !== self || current.data.outboundPending !== true ||
           hasReactionDeletionMarker(marker) || !canReactToVisibleMessage(parent, peer, self, marker?.data))
         return undefined;
+      if (!permitted()) return undefined;
       if (current.data.outboundEventId !== undefined) return current;
       const repaired = { ...current, data: { ...current.data, outboundEventId: candidate } };
       await dxdb.lifecycle.put(repaired);
@@ -248,7 +249,7 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
   if (emoji !== null && (typeof emoji !== "string" || !emoji.length || emoji.length > 24)) return false;
   const eventId = stored.data.outboundEventId;
   if (!isValidDispatchId(eventId) || !permitted() ||
-      hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer)))) return false;
+      hasStoredContactRevocation(await dxdb.lifecycle.get(removedContactKey(peer))) || !permitted()) return false;
   // A false result means Tor delivery is pending, not that the durable
   // encrypted outbox failed. Only rejected writes leave the marker intact.
   const payload = {

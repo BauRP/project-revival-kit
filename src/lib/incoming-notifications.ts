@@ -12,7 +12,7 @@ import { removedContactKey, hasStoredContactRevocation } from "./contact-removal
 import { isMessageWithinRetention } from "./message-retention";
 import { isValidOnion } from "./onion-id";
 import { notifyIncomingMessage, startNativeNotificationRecovery } from "./notifications";
-import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
+import { shouldNotifyChat, notificationLabels, currentNotificationLanguage, captureNotificationExpiry, notificationExpiryCurrent, readNotificationSnapshot, type NotificationPolicyInput } from "./notification-policy";
 import { openMessageBody, hasProtectedMessageBody, sameMessageBody, useAuthenticatedBody } from "./protected-message-body";
 
 type Policy = Omit<NotificationPolicyInput, "enabled">;
@@ -28,9 +28,11 @@ export function startIncomingNotificationMonitor(self: string): () => void {
         !isMessageWithinRetention(message) || shouldBlockIncoming(message.from) ||
         typeof message.id !== "string" || !message.id || message.id.length > 128 ||
         attempted.has(message.id) || inFlight.has(message.id)) return;
+    const elapsedExpiry=captureNotificationExpiry(message.deleteAt);
+    const unexpired=()=>notificationExpiryCurrent(message.deleteAt,elapsedExpiry);
     inFlight.add(message.id);
     const recheck = async (): Promise<Policy | null> => {
-      if (!active || shouldBlockIncoming(message.from)) return null;
+      if (!active || !unexpired() || shouldBlockIncoming(message.from)) return null;
       const readCurrent = () => dxdb.transaction("r", [dxdb.messages, dxdb.lifecycle], async () => {
         const current = await dxdb.messages.get(message.id);
         if (!current || hasStoredDeletedMessageMarker(
@@ -68,7 +70,7 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       if (!sameMessageBody(event, stored) || !sameMessageBody(stored, event)) return null;
       // Do not show content captured before deletion, expiry or identity
       // changes, even when Android permission checks take a long time.
-      if (!active || !stored || stored.from !== message.from || stored.to !== self ||
+      if (!active || !unexpired() || !stored || stored.from !== message.from || stored.to !== self ||
           stored.text !== message.text || stored.timestamp !== message.timestamp ||
           !isMessageWithinRetention(stored) ||
           shouldBlockIncoming(message.from)) return null;
@@ -82,11 +84,11 @@ export function startIncomingNotificationMonitor(self: string): () => void {
       // The initial privacy read precedes system notification admission.
       // Bound it as well; unknown privacy state never posts.
       const policy = await readNotificationSnapshot(recheck);
-      if (!policy || !active || !shouldNotifyChat({ ...policy, enabled: true })) return;
+      if (!policy || !active || !unexpired() || !shouldNotifyChat({ ...policy, enabled: true })) return;
       // Optional display metadata cannot block delivery indefinitely.
       // The final system-notification privacy recheck stays authoritative.
       const meta = await readNotificationSnapshot(() => getChatMeta(message.from)).catch(() => undefined);
-      if (!active || !shouldNotifyChat({ ...policy, enabled: true })) return;
+      if (!active || !unexpired() || !shouldNotifyChat({ ...policy, enabled: true })) return;
       // Do not expose the name of a one-time attachment in a system preview.
       const labels = notificationLabels(currentNotificationLanguage());
       const body = message.oneTimeView === true

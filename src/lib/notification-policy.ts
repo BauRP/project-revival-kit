@@ -99,11 +99,20 @@ export function storedTrayCleanupRequired(storage: Pick<Storage,"getItem">): boo
 /** Schedule an expiry recheck while the workspace lives. Long delays are
  * bounded to notice forward clock changes; backwards adjustments cannot
  * extend the original elapsed retention window. No message data retained. */
-export function watchNotificationExpiry(deadline:number, wake:()=>void):()=>void {
+export function captureNotificationExpiry(deadline:number|undefined):number|undefined {
+  if(deadline===undefined)return undefined;
+  return Number.isSafeInteger(deadline)&&deadline>0
+    ?performance.now()+Math.max(0,deadline-Date.now()):Number.NEGATIVE_INFINITY;
+}
+export function notificationExpiryCurrent(deadline:number|undefined,elapsed:number|undefined):boolean{
+  return deadline===undefined?elapsed===undefined:
+    Number.isSafeInteger(deadline)&&Date.now()<deadline&&elapsed!==undefined&&performance.now()<elapsed;
+}
+export function watchNotificationExpiry(deadline:number, wake:()=>void, capturedElapsed?:number):()=>void {
   if(!Number.isSafeInteger(deadline)||deadline<=0)throw new Error("Invalid notification expiry");
   let timer:ReturnType<typeof setTimeout>|undefined;
   let stopped=false;
-  const elapsedDeadline=performance.now()+Math.max(0,deadline-Date.now());
+  const elapsedDeadline=Math.min(capturedElapsed??Infinity,performance.now()+Math.max(0,deadline-Date.now()));
   const remainingTime=()=>Math.min(deadline-Date.now(),elapsedDeadline-performance.now());
   const tick=()=>{
     if(stopped)return;

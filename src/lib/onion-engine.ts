@@ -739,7 +739,9 @@ async function queueDispatch(
           .filter(row => row.kind === "history_protection").toArray();
         const action = chooseHistoryProtectionQueueAction(
           pending, payload.enabled as boolean, payload.updatedAt as number);
+        if (!active() || accountDeletionPending) throw new Error("History protection publication cancelled");
         await dxdb.outbox.bulkDelete(action.retireIds);
+        if (!active() || accountDeletionPending) throw new Error("History protection publication cancelled");
         if (action.reuseId !== undefined) return action.reuseId;
       }
       if (!active() || accountDeletionPending) throw new Error("Dispatch cancelled");

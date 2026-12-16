@@ -272,3 +272,23 @@ describe("bounded incoming notification admission", () => {
     } finally { stop(); vi.useRealTimers(); }
   });
 });
+
+
+it("does not extend incoming message notification retention during a backwards clock change",async()=>{
+  vi.useFakeTimers({toFake:["setTimeout","clearTimeout","Date","performance"]});
+  const stop=startIncomingNotificationMonitor(self);
+  try{
+    vi.setSystemTime(10000);
+    const expiring={...message,deleteAt:11000};
+    calls.message.mockResolvedValue(expiring);
+    let finish!:(value:{friendName:string})=>void;
+    calls.meta.mockImplementationOnce(()=>new Promise(done=>{finish=done;}));
+    const pending=receive(expiring);
+    await vi.advanceTimersByTimeAsync(500);
+    vi.setSystemTime(5000);
+    await vi.advanceTimersByTimeAsync(500);
+    finish({friendName:"Old peer"});
+    await pending;
+    expect(calls.notify).not.toHaveBeenCalled();
+  }finally{stop();vi.useRealTimers();}
+});

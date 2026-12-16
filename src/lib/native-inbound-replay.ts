@@ -24,6 +24,10 @@ export class NativeInboundReplay {
     this.enabled = true;
     this.generation++;
     this.offset = 0;
+    // A restart can occur while a revoked generation is still completing
+    // its durable commit. Retain one fresh pass even if callers use run()
+    // rather than an explicit arrival wake.
+    if(this.flight)this.wakeGeneration=this.generation;
   }
 
   stop(): void {

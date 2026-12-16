@@ -278,3 +278,19 @@ it("wakes fresh inbox recovery when the elapsed deadline wins before the timer c
     expect(queue).toEqual([]);replay.stop();
   }finally{clock.mockRestore();}
 });
+
+
+it("recovers after stop/start followed by ordinary polling while the old commit is still settling",async()=>{
+  const {replay,io,queue}=fixture([entry(1)]);
+  const entered=deferred(),finish=deferred();
+  io.commit.mockImplementationOnce(async()=>{entered.resolve();await finish.promise;});
+  const old=replay.run();
+  await entered.promise;
+  replay.stop();replay.start();
+  expect(replay.run()).toBe(old);
+  finish.resolve();await old;
+  expect(io.commit).toHaveBeenCalledTimes(2);
+  expect(io.acknowledge).toHaveBeenCalledOnce();
+  expect(queue).toEqual([]);
+  replay.stop();
+});
