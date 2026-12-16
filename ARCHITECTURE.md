@@ -8,6 +8,11 @@
 - CI: независимая job audit (тот же inventory + полный ESLint report) и build (unit, TypeScript, real IndexedDB, Web, Android JVM, APK и instrumentation, SDK, signature, Tor ABI). Build создаёт один набор APK и SHA256SUMS с исходным SHA; три matrix jobs API 29/33/35 скачивают тот же immutable artifact и проверяют хеш манифеста/файлов и source SHA. На API35 остаются offline speech, SecureVault и NativeBridge instrumentation. Publish зависит от всех job, повторно проверяет тот же артефакт и target_commitish exact source SHA; prerelease APK как раньше. Signing key остаётся только в build; глобальная сериализация workflow для стабильного signer не снимается. Artifact retention 1 день, compression 0; при истечении повторить полный workflow. Audit-only ручной режим не выпускает APK, документационные изменения только трёх рабочих документов не запускают APK.
 - Параллельность CI не означает параллельную несовместимую запись кода/БД. Все границы безопасности, форматы, миграции, разрешения, протокол и функции сохраняются. Изменения в этом пакете относятся к разработке/CI, не к производительности приложения на телефоне. Измерить фактическое время нового CI; исходный Build-518 ~9:34, матрица потенциально сокращает wall time, но добавляет передачу ~214 МБ APK и runner quota cost.
 
+### Восстановление сборки и прямой PCM 22,05/24 кГц (2026-12-16)
+
+- CI speech fixture generation installs espeak-ng only from the runner's official Ubuntu sources when absent; authenticated repository verification and failure gates remain enabled. No system source mutation, no skipped fixture.
+- Direct offline PCM16 WAV accepts 22.05 and 24 kHz mono/stereo, using exact 441:320 and 3:2 sample-time units with bounded phase-aligned one-second chunks. Existing 44.1 kHz helper, other direct rates, buffer wiping and fallback stay unchanged. This does not establish real Kazakh recognition accuracy.
+
 ### Восстановление входящих, одноразовый просмотр и реакции (2026-12-16)
 
 - Raw encrypted inbox recovery reset revokes the generation and cursor before asynchronous reads complete. Old work cannot admit later rows or advance the new cursor; valid ordered bounded pages continue existing recovery. No change to durable frame ownership, commit or ACK.

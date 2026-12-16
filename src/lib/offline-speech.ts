@@ -1,7 +1,7 @@
 import { registerPlugin } from "@capacitor/core";
 import { hasNativePlugin, platform } from "./platform";
 import { readBoundedWaveformBytes } from "./waveform-policy";
-import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, directSpeechWaveFrames, mixStereoWavePcm, downsampleSpeechWaveChunk, resampleSpeech44100Chunk, isLocalSpeechAudio, validateSpeechAudioShape,
+import { encodeSpeechPcmChunk, encodeStereoSpeechPcmChunk, directSpeechWaveFrames, mixStereoWavePcm, downsampleSpeechWaveChunk, resampleSpeechFractionalChunk, speechFractionalRatio, isLocalSpeechAudio, validateSpeechAudioShape,
   STT_CHUNK_BYTES, STT_MAX_COMPRESSED_BYTES, STT_MAX_SECONDS, STT_RATE, STT_TIMEOUT_MS,
   awaitSpeechStep, isOfflineSpeechLanguage, OfflineSpeechFailure, watchSpeechPageExit, speechConfirmedSegment, appendSpeechPreview, type SpeechStage, type SpeechFailureReason, type OfflineSpeechLanguage } from "./offline-speech-policy";
 import { clearCachedTranscriptions, subscribeTranscriptionInvalidation } from "./stt-cache";
@@ -113,18 +113,19 @@ export async function transcribeLocalSpeech(src:string, language:OfflineSpeechLa
     const samples=mono?.getChannelData(0);
     const right=stereoChunks?mono!.getChannelData(1):null;
     const ratio=direct?.rate===48000?3:direct?.rate===32000?2:1;
-    const fractional=direct?.rate===44100;
+    const fractionalRate=direct?.rate===22050||direct?.rate===24000||direct?.rate===44100?direct.rate:null;
+    const fractional=fractionalRate===null?null:speechFractionalRatio(fractionalRate);
     const sourceFrames=direct?direct.pcm.length/(2*direct.channels):0;
-    const frames=direct?Math.ceil(fractional?sourceFrames*160/441:sourceFrames/ratio):samples!.length;
-    // Full chunks align to 100 complete 441:160 groups; only the tail is partial.
+    const frames=direct?Math.ceil(fractional?sourceFrames*fractional[1]/fractional[0]:sourceFrames/ratio):samples!.length;
+    // Full one-second chunks align exactly for every supported rate.
     const step=fractional?16000:STT_CHUNK_BYTES/2;
     for(let i=0;i<frames;i+=step){
       check(job.signal);
       const end=Math.min(i+step,frames);
       const sourceBytes=direct?.pcm.subarray(
-        (fractional?i*441/160:i*ratio)*2*direct.channels,
-        (fractional?Math.min(sourceFrames,Math.ceil(end*441/160)):end*ratio)*2*direct.channels);
-      const bytes=sourceBytes?(fractional?resampleSpeech44100Chunk(sourceBytes,direct!.channels):
+        (fractional?i*fractional[0]/fractional[1]:i*ratio)*2*direct.channels,
+        (fractional?Math.min(sourceFrames,Math.ceil(end*fractional[0]/fractional[1])):end*ratio)*2*direct.channels);
+      const bytes=sourceBytes?(fractionalRate!==null?resampleSpeechFractionalChunk(sourceBytes,direct!.channels,fractionalRate):
         ratio===1?(direct!.channels===2?mixStereoWavePcm(sourceBytes):sourceBytes):
         downsampleSpeechWaveChunk(sourceBytes,direct!.channels,ratio)):
         right?encodeStereoSpeechPcmChunk(samples!.subarray(i,end),right.subarray(i,end)):

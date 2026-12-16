@@ -52,3 +52,12 @@ it("recognizes 44.1 kHz PCM through bounded native chunks without Web Audio deco
   expect(bridge.append.mock.calls.map(([args])=>atob(args.pcm).length)).toEqual([32000,2]);
   expect(bridge.finish).toHaveBeenCalledOnce();
 });
+
+
+it.each([22050,24000])("recognizes %i Hz WAV through phase-aligned bounded PCM chunks",async rate=>{
+  vi.stubGlobal("fetch",vi.fn(async()=>new Response(wave(rate,rate+1))));
+  await expect(transcribeLocalSpeech(src,"kk",new AbortController().signal)).resolves.toBe("fixture");
+  expect(bridge.begin).toHaveBeenCalledOnce();
+  expect(bridge.append.mock.calls.map(([args])=>atob(args.pcm).length)).toEqual([32000,2]);
+  expect(bridge.finish).toHaveBeenCalledOnce();
+});

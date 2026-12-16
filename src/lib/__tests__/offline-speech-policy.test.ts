@@ -146,3 +146,24 @@ it("resamples 44.1 kHz PCM with exact phase, stereo weighting and a partial fina
   expect(()=>resampleSpeech44100Chunk(new Uint8Array(3),1)).toThrow();
   expect(()=>resampleSpeech44100Chunk(new Uint8Array(100000),1)).toThrow();
 });
+
+
+import { resampleSpeechFractionalChunk } from "../offline-speech-policy";
+it("converts 22.05 and 24 kHz WAV to 16 kHz with exact weighted partial samples",()=>{
+  for(const [rate,frames,count] of [[22050,441,320],[24000,3,2]] as const){
+    const wave=directSpeechWaveFrames(speechWave(Array(frames).fill(-1234),rate))!;
+    expect(wave.rate).toBe(rate);
+    const result=new DataView(resampleSpeechFractionalChunk(wave.pcm,1,rate).buffer);
+    expect(result.byteLength).toBe(count*2);
+    for(let i=0;i<count;i++)expect(result.getInt16(i*2,true)).toBe(-1234);
+  }
+  const wave=directSpeechWaveFrames(speechWave([0,300,600,900],24000))!;
+  const result=new DataView(resampleSpeechFractionalChunk(wave.pcm,1,24000).buffer);
+  expect(Array.from({length:3},(_,i)=>result.getInt16(i*2,true))).toEqual([100,500,900]);
+  const stereo=speechWave([300,-300,900,300,1200,600],22050);
+  const h=new DataView(stereo);h.setUint16(22,2,true);h.setUint16(32,4,true);h.setUint32(28,88200,true);
+  const mixed=new DataView(resampleSpeechFractionalChunk(directSpeechWaveFrames(stereo)!.pcm,2,22050).buffer);
+  expect(mixed.getInt16(0,true)).toBe(Math.round(121*600/441));
+  expect(mixed.getInt16(4,true)).toBe(900);
+  expect(()=>resampleSpeechFractionalChunk(new Uint8Array(100000),1,22050)).toThrow();
+});

@@ -5,6 +5,8 @@
 
 ## Актуальная точка продолжения — единственный текущий план
 
+- [Build-631](https://github.com/BauRP/project-revival-kit/actions/runs/49708872297) exact parent `fe740b53963f4e5e1ed89b6adf2eaf681026c7b6` failed at bundled speech fixture preparation: all three models verified, unrelated Microsoft APT source returned HTTP 403, espeak-ng absent; Android build/smoke/publish not reached. ID5 +0,1, ID14 +0,7, ID11 +0,9 remain preliminary, not re-awarded. Fix CI package installation to use the runner's official Ubuntu sources only for the required espeak-ng dependency, retaining authenticated APT, explicit failure and mandatory speech fixtures. E package: direct mono/stereo PCM16 WAV at 22.05/24 kHz now uses bounded exact fractional-rate resampling to 16 kHz and phase-aligned one-second chunks, retaining 44.1 kHz compatibility and all other paths. ID7 +1,0 preliminary. Three focused test cases; exact new CI pending, full local runner unavailable. ID3/6 remain 99,9%; autonomous closed-WebView outbound, cross-store recovery and real KK fixture remain open. No new runtime dependency, permission, schema or queue. 80/20; personal devices excluded.
+
 - [Build-630](https://github.com/BauRP/project-revival-kit/actions/runs/49702383975) exact parent `814772859a21d3fdf969e04c0eb45db8ff4beb1d` completed/success; ID20 +0,1, ID10 +0,6, ID9 +0,8 confirmed, already included. A/B/C package: encrypted live inbox recovery now revokes pending page reads and cursor updates on explicit reset, rejects invalid/non-advancing pages without mutating rows. ID5 +0,1 preliminary. One-time viewing revokes the preparation lease on failed/timed-out native flag admission, refuses elapsed-late success and skips native enable if cancelled before admission; original native cleanup fence retained. ID14 +0,7 preliminary. Reaction recovery captures canonical page membership before workers start and retains that lease through row read and handoff; immediate broadcast captures before identity lookup. Revoked old operations cannot re-enter after removal/re-add; independent current peers continue. ID11 +0,9 preliminary. Five focused regression cases; exact new CI pending, full local runner unavailable. ID3/6 stay 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new durable store, wire, permissions or dependency. 80/20; personal devices excluded.
 
 - [Build-629](https://github.com/BauRP/project-revival-kit/actions/runs/49469638545) exact parent `a6183772235ea1d3bd44f284944f5af040084029` completed/success; ID4 +0,8 and ID9 +0,8 confirmed, already included. B/C/F package: history-protection recovery now claims reconnect suppression only inside serialized publication after exact current choice and repeated permission checks; skipped or failed queue admission cannot suppress a new eligible recovery. Explicit committed outbound permission wake clears profile/history advisory cooldown and requests existing authorized recovery (no new sender). ID20 +0,1 preliminary, ID10 +0,6 preliminary. Actual-size EBML WebM/Matroska attachment validation checks known header extent, bounded child sizes and complete visible DocType, without segment/codec parsing or claiming full-file verification. ID9 +0,8 preliminary. Three focused regression cases added; exact new CI pending, full local runner unavailable. ID3/6 stay 99,9%; autonomous closed-WebView outbound, full cross-store recovery and real KK fixture remain open. No new schema, queue, protocol, permission or dependency. 80/20; personal devices excluded.
@@ -136,7 +138,7 @@
 `▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 🟩 +0,7% (предв.)
 
 **12. Офлайн-распознавание речи**  
-`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **70,2%** · 0 (Build-628 подтвердил +1,0%)
+`▰▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱` **71,2%** · 🟩 +1,0% (предв.)
 
 **13. Реакции**  
 `▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱` **62,6%** · 🟩 +0,9% (предв.)
@@ -164,7 +166,13 @@
 
 <!-- Постоянные технические ID в порядке отображения: 12, 18, 3, 6, 20, 5, 4, 8, 17, 2, 14, 7, 11, 9, 10, 15, 19, 16, 1, 13. Номера строк не являются ID. -->
 
-**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-630) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID5 +0,1, ID14 +0,7, ID11 +0,9 п.п. (предв.); предыдущие приросты подтверждены Build-630 и повторно не начислены. Общий показатель не увеличен.
+**Завершено:** 2/20 · **В разработке:** 16/20 · **На паузе:** 2/20 · **Подтверждённая историческая оценка:** 99,8% (Build-630) · **Предварительная:** 99,8% · **Прирост текущего пакета:** ID7 +1,0 п.п. (предв.); ID5 +0,1, ID14 +0,7, ID11 +0,9 остаются предварительными после Build-631 failure, повторно не начислены. Общий показатель не увеличен.
+
+## 2026-12-16 — восстановление сборки и прямой PCM 22,05/24 кГц
+
+- Build-631 stopped on unrelated Microsoft APT HTTP 403, not a reported application test failure; isolate official Ubuntu package sources for espeak-ng, keep all publication gates.
+- E: direct PCM16 22.05/24 kHz with exact bounded rational conversion and one-second alignment, ID7 +1,0 preliminary.
+- Three focused test cases; prior package remains preliminary pending exact successful CI.
 
 ## 2026-12-16 — восстановление входящих, одноразовый просмотр и реакции
 
