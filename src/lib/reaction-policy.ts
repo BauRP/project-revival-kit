@@ -191,7 +191,8 @@ export function hydrateCanonicalReaction(
  * picked up on the next wake. Workers re-read current rows. */
 export async function recoverPagedReactionIntents(
   readPage:(after:string)=>Promise<readonly string[]>,
-  active:()=>boolean,recover:(key:string)=>Promise<boolean>,onError:()=>void,
+  active:()=>boolean,recover:(key:string,current:()=>boolean)=>Promise<boolean>,onError:()=>void,
+  capture?:(key:string)=>{active:()=>boolean;release:()=>void}|undefined,
 ):Promise<number>{
   const prefix='["reaction",';
   let after=prefix,total=0;
@@ -202,7 +203,18 @@ export async function recoverPagedReactionIntents(
       !key.startsWith(prefix) || key<=(i===0?after:keys[i-1])))
       throw new Error("Invalid reaction recovery page");
     after=keys[keys.length-1];
-    total+=await recoverReactionBatches(keys,active,recover,onError);
+    // Capture the selected page before workers wait. A contact removal and
+    // re-addition cannot grant a new lease to an old waiting key.
+    const leases=keys.map(key=>capture?.(key));
+    try{
+      total+=await recoverReactionBatches(keys.map((key,index)=>({key,lease:leases[index]})),active,
+        async({key,lease})=>{
+          const current=()=>active()&&(!lease||lease.active());
+          try{return current()&&await recover(key,current);}
+          catch(error){if(current())throw error;return false;}
+          finally{lease?.release();}
+        },onError);
+    }finally{for(const lease of leases)lease?.release();}
     if(keys.length<128)break;
   }
   return total;

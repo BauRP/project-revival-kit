@@ -194,3 +194,30 @@ it("rejects privacy permission returned after its elapsed deadline even if the t
     expect(close).toHaveBeenCalledOnce();expect(session.signal.aborted).toBe(true);
   }finally{now.mockRestore();await session.release();}
 });
+
+
+it("never reveals a one-time attachment on a late native protection success",async()=>{
+  const now=vi.spyOn(performance,"now").mockReturnValue(1000);
+  const calls:boolean[]=[];
+  let release!:()=>void;
+  const session=new OneTimeViewSession(async enabled=>{
+    calls.push(enabled);
+    if(enabled)await new Promise<void>(done=>{release=done;});
+  },()=>{});
+  try{
+    const pending=expect(session.awaitProtection()).rejects.toThrow("timed out");
+    await Promise.resolve();
+    now.mockReturnValue(1000+ONE_TIME_PROTECTION_WAIT_MS+1);
+    release();await pending;
+    expect(session.signal.aborted).toBe(true);
+    expect(()=>session.assertActive()).toThrow();
+    await session.release();expect(calls).toEqual([true,false]);
+  }finally{now.mockRestore();await session.release();}
+});
+it("does not enable screen protection after its viewing lease was cancelled before native admission",async()=>{
+  const calls:boolean[]=[];
+  const session=new OneTimeViewSession(async enabled=>{calls.push(enabled);},()=>{});
+  const pending=expect(session.protect()).rejects.toThrow("cancelled");
+  session.cancel();await pending;await session.release();
+  expect(calls).toEqual([false]);
+});

@@ -53,3 +53,33 @@ it("signals productive full pages for immediate bounded continuation, but backs 
   expect(pending).toHaveLength(0);
   expect(await recovery.run(()=>true)).toBe(false);
 });
+
+
+it("revokes old inbox cursor and work admission on reset during an outstanding page read",async()=>{
+  const {io,recovery}=fixture(20);
+  let release!:(keys:string[])=>void;
+  io.keys.mockImplementationOnce(()=>new Promise<string[]>(done=>{release=done;}));
+  const old=recovery.run(()=>true);
+  recovery.reset();
+  release(["015","016"]);
+  expect(await old).toBe(false);
+  expect(io.process).not.toHaveBeenCalled();
+  expect(await recovery.run(()=>true)).toBe(true);
+  expect(io.keys.mock.calls[1][0]).toBeUndefined();
+  expect(io.process.mock.calls[0][0]).toBe("000");
+});
+it("does not advance a restarted cursor from a late old processing completion",async()=>{
+  const {io,recovery}=fixture(20);
+  let release!:()=>void,guard=()=>true;
+  io.process.mockImplementationOnce(async(_id,active)=>{
+    guard=active;await new Promise<void>(done=>{release=done;});
+  });
+  const old=recovery.run(()=>true);
+  await Promise.resolve();
+  recovery.reset();
+  expect(guard()).toBe(false);
+  release();expect(await old).toBe(false);
+  expect(await recovery.run(()=>true)).toBe(true);
+  expect(io.keys.mock.calls[1][0]).toBeUndefined();
+  expect(io.process.mock.calls[1][0]).toBe("000");
+});

@@ -80,3 +80,26 @@ it("rejects non-advancing or foreign reaction recovery pages",async()=>{
   await expect(recoverPagedReactionIntents(async()=>[key,key],()=>true,async()=>true,()=>{})).rejects.toThrow();
   await expect(recoverPagedReactionIntents(async()=>["foreign"],()=>true,async()=>true,()=>{})).rejects.toThrow();
 });
+
+
+import { ProfileMembershipFlights } from "../profile-sync-policy";
+it("revokes waiting and running reaction recovery on membership change without blocking independent peers",async()=>{
+  const membership=new ProfileMembershipFlights();
+  const peers=["a","b","c","d","e","f"];
+  const keys=peers.map(peer=>JSON.stringify(["reaction",peer,"m","self"]));
+  const sent:string[]=[];
+  let release!:()=>void;
+  const held=new Promise<void>(done=>{release=done;});
+  const task=recoverPagedReactionIntents(async()=>keys,()=>true,async(key,current)=>{
+    await held;
+    if(!current())return false;
+    sent.push(JSON.parse(key)[1]);return true;
+  },()=>{},key=>membership.capture(JSON.parse(key)[1]));
+  await Promise.resolve();
+  membership.invalidate("a");membership.invalidate("e");
+  release();
+  expect(await task).toBe(4);
+  expect(sent.sort()).toEqual(["b","c","d","f"]);
+  expect(await recoverPagedReactionIntents(async()=>[keys[4]],()=>true,async(_key,current)=>current(),
+    ()=>{},key=>membership.capture(JSON.parse(key)[1]))).toBe(1);
+});

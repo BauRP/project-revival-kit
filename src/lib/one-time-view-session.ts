@@ -107,22 +107,34 @@ export class OneTimeViewSession {
   }
   protect(): Promise<void> {
     this.assertActive();
-    if (!this.protection) this.protection = Promise.resolve().then(() => this.setSecure(true));
+    if (!this.protection) this.protection = Promise.resolve().then(() => {
+      this.assertActive();
+      return this.setSecure(true);
+    });
     return this.protection;
   }
   /** The UI can cancel or time out without releasing the native flag
    * owner's fence. release() still awaits the actual native operation,
    * so a late enable can never interfere with a subsequent viewing lease. */
   async awaitProtection():Promise<void>{
+    const deadline=performance.now()+ONE_TIME_PROTECTION_WAIT_MS;
     let timer:ReturnType<typeof setTimeout>|undefined;
     try{
       await awaitOneTimePreparation(Promise.race([
-        this.protect(),
+        this.protect().then(()=>{
+          if(performance.now()>=deadline)throw new Error("Screen protection timed out");
+        }),
         new Promise<never>((_,reject)=>{
           timer=setTimeout(()=>reject(new Error("Screen protection timed out")),ONE_TIME_PROTECTION_WAIT_MS);
         }),
       ]),this.signal);
+      if(performance.now()>=deadline)throw new Error("Screen protection timed out");
       this.assertActive();
+    }catch(error){
+      // A failed preparation cannot be reused to reveal already private
+      // media. release() still waits for the native write to settle.
+      this.cancel();
+      throw error;
     }finally{if(timer!==undefined)clearTimeout(timer);}
   }
   cancel(): void {

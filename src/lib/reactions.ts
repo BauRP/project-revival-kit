@@ -270,9 +270,11 @@ async function persistReactionToOutbox(peer: string, messageId: string, self: st
 
 export function broadcastReaction(peer: string, messageId: string, _emoji: string | null): void {
   if (!isValidOnion(peer)) return;
+  const lease=reactionMembership.capture(peer);
   void ensureLocalIdentity().then((self) =>
-    persistReactionToOutbox(peer, messageId, self))
-    .catch((error) => { console.warn("[reactions] encrypted dispatch failed; will retry", error); requestReactionRecovery(); });
+    persistReactionToOutbox(peer, messageId, self,lease.active))
+    .catch((error) => { if(lease.active()){console.warn("[reactions] encrypted dispatch failed; will retry", error); requestReactionRecovery();} })
+    .finally(lease.release);
 }
 
 /** Recover reactions committed immediately before WebView death or a crash. */
@@ -294,15 +296,24 @@ export async function recoverPendingReactionSync(
       if(typeof key!=="string")throw new Error("Invalid reaction key");
       return key;
     });
-  }, active, async key => {
-    if (!active() || typeof key !== "string") return false;
+  }, active, async (key,current) => {
+    if (!current() || typeof key !== "string") return false;
     const row = await dxdb.lifecycle.get(key);
-    if (!active() || !row || !isRecoverableReactionRow(row, self)) return false;
+    if (!current() || !row || !isRecoverableReactionRow(row, self)) return false;
     const peer = row.chatKey.slice("reaction::".length);
     if (!isValidOnion(peer) || key !== reactionRecordKey(peer, row.messageId, self))
       return false;
-    return persistReactionToOutbox(peer, row.messageId, self, active, true);
-  }, () => { failed = true; });
+    return persistReactionToOutbox(peer, row.messageId, self, current, true);
+  }, () => { failed = true; },key=>{
+    // Parse only the canonical index key for lease ownership; durable row
+    // and authenticated parent checks still authorize the actual handoff.
+    let parts:unknown;
+    try{parts=JSON.parse(key);}catch{return undefined;}
+    if(!Array.isArray(parts)||typeof parts[1]!=="string"||!isValidOnion(parts[1]))return undefined;
+    const peer=parts[1],ids=canonicalReactionKeyParts(key,peer);
+    if(!ids||ids[1]!==self)return undefined;
+    return reactionMembership.capture(peer);
+  });
   // Complete independent healthy records before requesting a bounded retry
   // of the remaining durable intents. No retry for cancelled/blocked rows.
   if (failed && active()) throw new Error("Pending reaction recovery incomplete");
